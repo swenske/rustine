@@ -1,2 +1,6 @@
-🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler : aux manettes, ou automatiquement si tu ne le fais pas. Puis tu reprends ta ligne.
-🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste : presque plat en bas, de plus en plus pentu vers le haut.
+👥 Des joueurs virtuels roulent avec toi : ils refont de vraies sorties de membres, sous des noms inventés. Tu peux les décocher, et garder tes sorties pour toi dans ton profil.
+🗺️ La liste des parcours dit combien de cyclistes, et de joueurs virtuels, y roulent en ce moment.
+🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler, aux manettes ou automatiquement, puis tu reprends ta ligne.
+🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste.
+👋 Au premier lancement, le jeu demande ton poids, ton année de naissance, ton sexe, ta FTP et ta FC max, et dit à quoi ils servent.
+🔧 Corrigé : le vélodrome montre ses meilleurs temps dans Parcours.

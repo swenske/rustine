@@ -7,11 +7,17 @@
 //! earlier one. A seat is on the track, or in a route's room (named by a
 //! digest of the route, which tells the server nothing of it): riders
 //! hear only those of their own.
+//!
+//! But the virtual riders (`virtual_riders.rs`), which the server plays
+//! back in a room for the games that ask (`?virtual=1`), from the moment
+//! the first of them says where its rider is, around them, until the
+//! last of them leaves.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
@@ -19,17 +25,18 @@ use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::{
-    ClientMessage, EMOTE_EVERY_S, Emote, Position, Rider, RiderState, STATES_PER_SECOND,
-    ServerMessage, valid_room,
+    ClientMessage, EMOTE_EVERY_S, Emote, Position, Rider, RiderState, RoomCount, STATES_PER_SECOND,
+    ServerMessage, track_room, valid_room,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::db::User;
+use crate::db::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Auth, same_origin};
 use crate::state::AppState;
+use crate::virtual_riders::{self, Dice, Lap, Pack};
 
 /// Riders on the track and the routes at once.
 const MAX_RIDERS: usize = 64;
@@ -54,6 +61,8 @@ struct Seat {
     outbox: mpsc::Sender<ServerMessage>,
     /// When it last sent a sign that went on.
     emoted: Option<Instant>,
+    /// Whether its game asked for the virtual riders of its room.
+    virtual_riders: bool,
 }
 
 #[derive(Default)]
@@ -61,9 +70,41 @@ struct Seats {
     last_id: u64,
     taken: HashMap<u64, Seat>,
     closed: bool,
+    /// The virtual riders of each room where a game asked for them.
+    packs: HashMap<Option<String>, Pack>,
 }
 
 impl Seats {
+    /// Whether a game of `room` still asks for its virtual riders.
+    fn asked_in(&self, room: &Option<String>) -> bool {
+        self.taken
+            .values()
+            .any(|seat| seat.virtual_riders && seat.room == *room)
+    }
+
+    /// Tells the games of `room` that asked for its virtual riders; one
+    /// that cannot take the message loses its seat.
+    fn tell_asking(&mut self, room: &Option<String>, message: &ServerMessage) {
+        let gone: Vec<u64> = self
+            .taken
+            .iter()
+            .filter(|(_, seat)| seat.virtual_riders && seat.room == *room)
+            .filter(|(_, seat)| seat.outbox.try_send(message.clone()).is_err())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in gone {
+            self.vacate(id);
+        }
+    }
+
+    /// The virtual riders of `room` set off, if they have.
+    fn virtual_of(&self, room: &Option<String>) -> Vec<Rider> {
+        self.packs
+            .get(room)
+            .map(|pack| pack.bots.iter().map(|bot| bot.rider.clone()).collect())
+            .unwrap_or_default()
+    }
+
     /// Tells every rider of `room` but `except`; one that cannot take the
     /// message loses its seat.
     fn tell(&mut self, room: Option<&str>, message: &ServerMessage, except: Option<u64>) {
@@ -82,10 +123,14 @@ impl Seats {
     }
 
     /// Empties a seat and tells the others of its room. Dropping its
-    /// outbox is what ends the connection that held it.
+    /// outbox is what ends the connection that held it. The virtual
+    /// riders of its room go with the last game that asked for them.
     fn vacate(&mut self, id: u64) {
         if let Some(seat) = self.taken.remove(&id) {
             self.tell(seat.room.as_deref(), &ServerMessage::Left { id }, None);
+            if !self.asked_in(&seat.room) {
+                self.packs.remove(&seat.room);
+            }
         }
     }
 }
@@ -109,6 +154,29 @@ impl Room {
         &self,
         user: &User,
         room: Option<String>,
+    ) -> Option<(u64, mpsc::Receiver<ServerMessage>)> {
+        self.seat(user, room, None)
+    }
+
+    /// As [`Room::join`], for a game that asks for the virtual riders of
+    /// its room: those already riding there are welcomed with the others;
+    /// where there are none, they are made of `laps` (the room's,
+    /// `virtual_riders::usable`), to set off once the rider says where
+    /// it is.
+    pub fn join_asking(
+        &self,
+        user: &User,
+        room: Option<String>,
+        laps: Vec<Lap>,
+    ) -> Option<(u64, mpsc::Receiver<ServerMessage>)> {
+        self.seat(user, room, Some(laps))
+    }
+
+    fn seat(
+        &self,
+        user: &User,
+        room: Option<String>,
+        laps: Option<Vec<Lap>>,
     ) -> Option<(u64, mpsc::Receiver<ServerMessage>)> {
         let mut seats = self.seats();
         if seats.closed {
@@ -134,17 +202,31 @@ impl Room {
             display_name: user.display_name.clone(),
             appearance: user.appearance.unwrap_or_default(),
             country: user.country.clone(),
+            virtual_rider: false,
         };
+        let asks = laps.is_some();
+        if let Some(laps) = laps
+            && !seats.packs.contains_key(&room)
+            && let Some(pack) = Pack::new(
+                laps,
+                room.is_none(),
+                std::time::Instant::now(),
+                Dice::fresh(),
+            )
+        {
+            seats.packs.insert(room.clone(), pack);
+        }
         let (outbox, inbox) = mpsc::channel(OUTBOX);
-        let welcome = ServerMessage::Welcome {
-            you: id,
-            riders: seats
-                .taken
-                .values()
-                .filter(|seat| seat.room == room)
-                .map(|seat| seat.rider.clone())
-                .collect(),
-        };
+        let mut riders: Vec<Rider> = seats
+            .taken
+            .values()
+            .filter(|seat| seat.room == room)
+            .map(|seat| seat.rider.clone())
+            .collect();
+        if asks {
+            riders.extend(seats.virtual_of(&room));
+        }
+        let welcome = ServerMessage::Welcome { you: id, riders };
         // An empty outbox takes its first message.
         let _ = outbox.try_send(welcome);
         seats.tell(
@@ -163,6 +245,7 @@ impl Room {
                 state: None,
                 outbox,
                 emoted: None,
+                virtual_riders: asks,
             },
         );
         Some((id, inbox))
@@ -197,11 +280,53 @@ impl Room {
             .collect()
     }
 
-    /// Records where a rider says it is.
+    /// Records where a rider says it is. The first word of a game that
+    /// asks for its room's virtual riders sets them off around it, and
+    /// tells every game that asks of them.
     pub fn update(&self, id: u64, state: RiderState) {
-        if let Some(seat) = self.seats().taken.get_mut(&id) {
-            seat.state = Some(state.bounded());
+        let mut seats = self.seats();
+        let Some(seat) = seats.taken.get_mut(&id) else {
+            return;
+        };
+        let state = state.bounded();
+        seat.state = Some(state);
+        let (room, asks) = (seat.room.clone(), seat.virtual_riders);
+        let Seats { last_id, packs, .. } = &mut *seats;
+        let Some(pack) = packs
+            .get_mut(&room)
+            .filter(|pack| asks && !pack.set_off_yet())
+        else {
+            return;
+        };
+        let came = pack.set_off(state.distance_m, std::time::Instant::now(), last_id);
+        tracing::info!(
+            riders = came.len(),
+            on_a_route = room.is_some(),
+            "virtual riders off"
+        );
+        for rider in came {
+            seats.tell_asking(&room, &ServerMessage::Joined { rider });
         }
+    }
+
+    /// How many ride each room now, and the virtual riders with them:
+    /// every room someone rides, the track's by its board's name.
+    pub fn rooms(&self) -> Vec<RoomCount> {
+        let seats = self.seats();
+        let mut counts: HashMap<Option<String>, u32> = HashMap::new();
+        for seat in seats.taken.values() {
+            *counts.entry(seat.room.clone()).or_default() += 1;
+        }
+        let mut rooms: Vec<RoomCount> = counts
+            .into_iter()
+            .map(|(room, riders)| RoomCount {
+                virtual_riders: seats.packs.get(&room).map_or(0, |p| p.bots.len() as u32),
+                room: room.unwrap_or_else(track_room),
+                riders,
+            })
+            .collect();
+        rooms.sort_by(|a, b| a.room.cmp(&b.room));
+        rooms
     }
 
     /// A rider's sign, to the others of their room: one every
@@ -227,9 +352,17 @@ impl Room {
         }
     }
 
-    /// Tells every rider where the others of their room are.
+    /// Tells every rider where the others of their room are (and its
+    /// virtual riders, to the games that asked).
     pub fn relay(&self) {
         let mut seats = self.seats();
+        let now = std::time::Instant::now();
+        let ridden: HashMap<Option<String>, Vec<Position>> = seats
+            .packs
+            .iter_mut()
+            .filter(|(_, pack)| pack.set_off_yet())
+            .map(|(room, pack)| (room.clone(), pack.states(now)))
+            .collect();
         let positions: Vec<(Option<&str>, Position)> = seats
             .taken
             .iter()
@@ -238,16 +371,21 @@ impl Room {
                     .map(|state| (seat.room.as_deref(), Position { id, state }))
             })
             .collect();
-        if positions.is_empty() {
+        if positions.is_empty() && ridden.is_empty() {
             return;
         }
         let mut gone = Vec::new();
         for (&id, seat) in &seats.taken {
-            let others: Vec<Position> = positions
+            let mut others: Vec<Position> = positions
                 .iter()
                 .filter(|(room, p)| p.id != id && *room == seat.room.as_deref())
                 .map(|(_, p)| *p)
                 .collect();
+            if seat.virtual_riders
+                && let Some(theirs) = ridden.get(&seat.room)
+            {
+                others.extend_from_slice(theirs);
+            }
             if others.is_empty() {
                 continue;
             }
@@ -270,6 +408,7 @@ impl Room {
         let mut seats = self.seats();
         seats.closed = true;
         seats.taken.clear();
+        seats.packs.clear();
     }
 
     #[cfg(test)]
@@ -294,6 +433,34 @@ pub fn spawn(state: AppState) {
 pub struct Where {
     /// A route's room (`rustine_net::ride::route_room`); none, the track.
     route: Option<String>,
+    /// `1`: the game asks for the room's virtual riders.
+    #[serde(rename = "virtual")]
+    virtual_riders: Option<String>,
+}
+
+/// The laps a room's virtual riders are made of: those of its board
+/// (the track's, `room` none) that ride on, of the members who lend
+/// them; none where they do not read.
+fn laps_of(state: &AppState, room: Option<&str>) -> Vec<Lap> {
+    let board = room.map_or_else(track_room, str::to_string);
+    let kept = match db::virtual_laps(&state.db(), &board, virtual_riders::LAPS_LOOKED_AT) {
+        Ok(kept) => kept,
+        Err(e) => {
+            tracing::warn!("the laps of a room do not read: {e:#}");
+            return Vec::new();
+        }
+    };
+    let traces = kept
+        .iter()
+        .filter_map(|data| crate::api::expand_trace(data).ok())
+        .collect();
+    virtual_riders::usable(traces)
+}
+
+/// `GET /ride/rooms`: how many ride each room now, and the virtual riders
+/// with them (`rustine_net::ride::RoomCount`), for a member.
+pub async fn rooms(State(state): State<AppState>, _auth: Auth) -> Json<Vec<RoomCount>> {
+    Json(state.room().rooms())
 }
 
 /// `GET /ride/ws`: the upgrade to the live channel, for a logged-in rider,
@@ -317,15 +484,22 @@ pub async fn connect(
             "not the room of a route",
         ));
     }
+    let asks = place.virtual_riders.as_deref() == Some("1");
     Ok(ws
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| ride(socket, state, auth.user, room)))
+        .on_upgrade(move |socket| ride(socket, state, auth.user, room, asks)))
 }
 
-async fn ride(socket: WebSocket, state: AppState, user: User, room: Option<String>) {
+async fn ride(socket: WebSocket, state: AppState, user: User, room: Option<String>, asks: bool) {
     let on_a_route = room.is_some();
-    let Some((id, mut inbox)) = state.room().join(&user, room) else {
+    let joined = if asks {
+        let laps = laps_of(&state, room.as_deref());
+        state.room().join_asking(&user, room, laps)
+    } else {
+        state.room().join(&user, room)
+    };
+    let Some((id, mut inbox)) = joined else {
         tracing::warn!(username = %user.username, "no seat to ride on");
         return;
     };
@@ -407,6 +581,7 @@ mod tests {
             avatar: None,
             birth_year: None,
             sex: None,
+            virtual_laps: true,
         }
     }
 
@@ -556,6 +731,83 @@ mod tests {
         room.leave(lea);
         assert_eq!(next(&mut ines_inbox), Some(ServerMessage::Left { id: lea }));
         assert_eq!(next(&mut tom_inbox), None);
+    }
+
+    /// Laps of a route 8 km long at 30 km/h, from its line.
+    fn laps() -> Vec<Lap> {
+        let lap: Vec<u32> = (0..=960).map(|s| (s * 250 / 3).min(80_000)).collect();
+        virtual_riders::usable(vec![lap])
+    }
+
+    #[test]
+    fn virtual_riders_ride_for_those_who_ask_while_they_ride() {
+        let room = Room::default();
+        let lac = Some("a".repeat(64));
+        let (lea, mut lea_inbox) = room
+            .join_asking(&user(1, "lea"), lac.clone(), laps())
+            .unwrap();
+        // Nobody yet: they set off once Léa says where she is.
+        assert_eq!(
+            next(&mut lea_inbox),
+            Some(ServerMessage::Welcome {
+                you: lea,
+                riders: vec![]
+            })
+        );
+        assert_eq!(room.rooms()[0].virtual_riders, 0);
+        room.update(lea, at(2_000.0));
+        let mut came = Vec::new();
+        while let Some(ServerMessage::Joined { rider }) = next(&mut lea_inbox) {
+            assert!(rider.virtual_rider);
+            came.push(rider.id);
+        }
+        assert_eq!(came.len(), 3);
+        // Tom rides it too, without them; Max with them, at once.
+        let (tom, mut tom_inbox) = room.join(&user(2, "tom"), lac.clone()).unwrap();
+        let Some(ServerMessage::Welcome { riders, .. }) = next(&mut tom_inbox) else {
+            panic!("no welcome");
+        };
+        assert_eq!(riders.len(), 1);
+        let (max, mut max_inbox) = room
+            .join_asking(&user(3, "max"), lac.clone(), laps())
+            .unwrap();
+        let Some(ServerMessage::Welcome { riders, .. }) = next(&mut max_inbox) else {
+            panic!("no welcome");
+        };
+        assert_eq!(riders.len(), 5, "Léa, Tom and three virtual riders");
+        while next(&mut lea_inbox).is_some() {}
+        while next(&mut tom_inbox).is_some() {}
+        room.update(tom, at(2_100.0));
+        room.update(max, at(2_200.0));
+        room.relay();
+        let Some(ServerMessage::States { riders }) = next(&mut lea_inbox) else {
+            panic!("no states for Léa");
+        };
+        assert_eq!(riders.len(), 2 + 3);
+        let Some(ServerMessage::States { riders }) = next(&mut tom_inbox) else {
+            panic!("no states for Tom");
+        };
+        assert_eq!(riders.len(), 2, "none of them for Tom");
+        assert_eq!(
+            room.rooms(),
+            vec![RoomCount {
+                room: "a".repeat(64),
+                riders: 3,
+                virtual_riders: 3
+            }]
+        );
+        // They stay while Max rides, and go with him.
+        room.leave(lea);
+        assert_eq!(room.rooms()[0].virtual_riders, 3);
+        room.leave(max);
+        assert_eq!(room.rooms()[0].virtual_riders, 0);
+        // None on the track, where there are no laps.
+        let (ines, _inbox) = room
+            .join_asking(&user(4, "ines"), None, Vec::new())
+            .unwrap();
+        room.update(ines, at(10.0));
+        assert!(room.rooms().iter().all(|count| count.virtual_riders == 0));
+        assert!(room.rooms().iter().any(|count| count.room == track_room()));
     }
 
     #[test]

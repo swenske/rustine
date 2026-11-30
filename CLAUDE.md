@@ -196,7 +196,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   the blocking pool, and never while holding the database (`state.db()`
   is not re-entrant: a function that takes it says so). The directory
   never fetches an address it is given; riding together relays and
-  simulates nothing. What a server stores about people is said on its
+  simulates nothing (its virtual riders, `virtual_riders.rs`, play back
+  laps of the boards, under made-up names, of the members who lend
+  them: the owner's wish of 2026-11-30). What a server stores about people is said on its
   privacy page (`web.privacy` in the catalogues): a change to one is a
   change to the other. Whole journeys are tested in `api/*_flows.rs`.
   Each part (accounts, mails, the pages, rides, boards, social, notices,

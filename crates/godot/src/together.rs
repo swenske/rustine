@@ -280,7 +280,12 @@ impl Together {
         }
         presence.tell(now, dt, session);
         let dt = dt.min(0.1);
-        for placed in presence.place(now, dt, route) {
+        let mine = (
+            presence.course().mine(session),
+            session.motion.speed_mps,
+            session.lateral_m,
+        );
+        for placed in presence.place(now, dt, route, Some(mine)) {
             let Some(other) = self.others.get_mut(&placed.id) else {
                 continue;
             };

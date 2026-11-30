@@ -451,7 +451,15 @@ fn others(ridden: &[Other], company: &[Other], presence: &Presence) -> Others {
             country: other.country.clone(),
             gap: gap_text(other.gap_m),
             gap_m: other.gap_m,
-            speed: format!("{:.0} km/h", other.speed_kmh),
+            // A virtual rider says it is one.
+            speed: if other.virtual_rider {
+                tr!(
+                    "hud.virtual_speed",
+                    speed = format!("{:.0}", other.speed_kmh)
+                )
+            } else {
+                format!("{:.0} km/h", other.speed_kmh)
+            },
             ghost: other.ghost,
             emote: other.emote,
         })

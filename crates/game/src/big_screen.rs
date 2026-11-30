@@ -364,7 +364,7 @@ fn tenths_text(ds: u64) -> String {
 }
 
 /// A time of the board: to the tenth where the server knows it.
-fn time_text(time: &Time) -> String {
+pub fn time_text(time: &Time) -> String {
     match time.time_ds {
         Some(ds) => tenths_text(u64::from(ds)),
         None if time.time_s >= 60 => format!("{}:{:02}", time.time_s / 60, time.time_s % 60),

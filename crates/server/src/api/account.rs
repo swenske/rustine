@@ -41,8 +41,9 @@ fn invalid_profile(what: &str) -> ApiError {
 /// rider's colours, their country, where they ride and their page at
 /// Strava (an empty one: they no longer say); what only they and the
 /// administrators read: their names, the language of their mails; and
-/// what only they read: the year they were born and their sex. All of it
-/// is checked before any of it is kept.
+/// what only they read: the year they were born and their sex, whether
+/// the virtual riders may ride their laps again. All of it is checked
+/// before any of it is kept.
 pub async fn update_profile(
     State(state): State<AppState>,
     auth: Auth,
@@ -137,6 +138,9 @@ pub async fn update_profile(
     }
     if let Some(region) = &region {
         db::set_region(&conn, id, region.as_deref())?;
+    }
+    if let Some(lends) = req.virtual_laps {
+        db::set_virtual_laps(&conn, id, lends)?;
     }
     if let Some(url) = &strava {
         db::set_strava_url(&conn, id, url.as_deref())?;

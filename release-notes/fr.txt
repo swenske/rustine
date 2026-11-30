@@ -1,2 +1,3 @@
-Quand tu rattrapes un cycliste, tu te décales pour le doubler, aux manettes ou automatiquement, puis tu reprends ta ligne.
-Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste.
+Des joueurs virtuels refont avec toi de vraies sorties de membres, et la liste des parcours dit combien de cyclistes y roulent.
+Tu te décales pour doubler un cycliste, et les virages du vélodrome se relèvent comme sur une vraie piste.
+Le premier lancement demande ton poids, ton âge, ta FTP et ta FC max. Corrigé : les meilleurs temps du vélodrome dans Parcours.

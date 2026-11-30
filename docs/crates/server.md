@@ -182,11 +182,37 @@ administrators. It never fetches an address it is given.
 
 `presence.rs` is riding together (`rustine_net::ride`, a WebSocket):
 the server relays where each game says its rider is, bounded, and
-simulates nothing; one seat per account, on the track or in the room
+simulates nothing (but plays back its virtual riders, below); one seat
+per account, on the track or in the room
 of a route (`?route=`, a digest of its name and length: the server
 never learns which route), each hearing only those of its own, and
 the signs a rider sends them from the icons' menu (`Emote`, one every
 `EMOTE_EVERY_S` at most, the rest let go).
+
+`virtual_riders.rs` is the virtual riders a room has while a game that
+asks for them (`?virtual=1`) rides there (the owner's wish of
+2026-11-30): made of the latest laps of the room's board whose trace is
+kept (`db::virtual_laps`, the track's under `track_room`; only an
+active member's who lends them, `users.virtual_laps`, yes until they
+untick it on their profile, `Profile::virtual_laps`; a lap that goes
+back, or averages under 12 km/h, let go), as many as the route's
+length says (`how_many`: four on the track, one every 2.5 km of a
+route, 3 to 12), each under a name and a country it draws together
+(`PEOPLE`: common names of fourteen countries, none of a champion's),
+in colours it draws (no climber's dots), with a user name no account
+can have (`~` and its number). `presence.rs` makes them with the
+first game that asks (`Room::join_asking`), sets them off on its first
+word (`Pack::set_off`): ahead and behind it in turn on a route, up to a
+fifth of its length (300 m to 3 km), round the lap on the track, each
+as many seconds into its lap as puts it there; then plays each back,
+lap after lap (on the track from the finish line, `TRACK_FINISH_M`,
+laps adding up; on a route from its start again), to the games that
+ask only, at the relay's pace, with no line (each game chooses it) and
+no watts; a second game that asks finds them where they are; they go
+with the last that asked. `GET /ride/rooms` tells a member how many
+ride each room, and how many virtual riders with them
+(`rustine_net::ride::RoomCount`), nothing of who. Whole journeys in
+`api/boards_flows.rs`.
 
 `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
 each ride itself, so one sent twice is kept once; the session it

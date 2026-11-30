@@ -1,2 +1,6 @@
-🚴 Holst du einen Radfahrer ein, scherst du zum Überholen aus: mit den Controllern, oder von selbst, wenn du es nicht tust. Dann kehrst du auf deine Linie zurück.
-🗺️ Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn: unten fast flach, je höher du fährst, desto steiler.
+👥 Virtuelle Fahrer fahren mit dir: Sie fahren echte Fahrten von Mitgliedern nach, unter erfundenen Namen. Du kannst sie abwählen und deine Fahrten in deinem Profil für dich behalten.
+🗺️ Die Streckenliste zeigt, wie viele Radfahrer und virtuelle Fahrer gerade auf jeder Strecke fahren.
+🚴 Holst du einen Radfahrer ein, scherst du zum Überholen aus, mit den Controllern oder von selbst, und kehrst dann auf deine Linie zurück.
+🗺️ Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn.
+👋 Beim ersten Start fragt das Spiel nach Gewicht, Geburtsjahr, Geschlecht, FTP und max. Herzfrequenz und sagt, wofür sie dienen.
+🔧 Behoben: Die Radrennbahn zeigt ihre Bestzeiten unter Strecken.

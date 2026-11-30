@@ -8,7 +8,6 @@ use godot::classes::{Button, CenterContainer, GridContainer, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, Singleton};
-use rustine_game::clock;
 use rustine_game::company::PACERS;
 use rustine_game::config::GhostPick;
 use rustine_game::config::WarmUp;
@@ -17,12 +16,16 @@ use rustine_game::i18n::{number, t};
 use rustine_game::map::Plan;
 use rustine_game::menus::boards::{Known as Board, room_of};
 use rustine_game::menus::rides::day_of;
-use rustine_game::menus::routes::{COMMUNITY, HOME, Pick, country_key, duration, groups};
+use rustine_game::menus::routes::{
+    COMMUNITY, HOME, Pick, country_key, duration, groups, riding_words,
+};
 use rustine_game::news;
 use rustine_game::overview::{ESTIMATE_W_PER_KG, Ground, Known, estimate_s};
 use rustine_game::route::Found;
 use rustine_game::velodrome::LAP_M;
+use rustine_game::{big_screen, clock};
 use rustine_game::{tr, trn};
+use rustine_net::ride::track_room;
 use rustine_net::routes::ProposalState;
 
 use super::super::Action;
@@ -37,6 +40,7 @@ use super::profile::profile;
 use super::{Cell, Context, card, cell, figure, muted, name_cell, rule, spinner, table_row};
 
 /// The widths of the table's columns, but the name's.
+const RIDING: f32 = 140.0;
 const DISTANCE: f32 = 120.0;
 const CLIMB: f32 = 120.0;
 const TIME: f32 = 130.0;
@@ -133,18 +137,29 @@ fn sort_head(
     b
 }
 
-/// A road's row: what it is ridden on, its name, distance, climb and
-/// time.
-fn cells(name: &str, ground: Option<Ground>, km: String, climb: String, time: String) -> Vec<Cell> {
-    vec![
-        Cell {
-            ground: Some(ground),
-            ..name_cell(name)
-        },
+/// A road's row: what it is ridden on, its name, who rides it now (where
+/// the server says, `riding`), distance, climb and time.
+fn cells(
+    name: &str,
+    ground: Option<Ground>,
+    riding: Option<String>,
+    km: String,
+    climb: String,
+    time: String,
+) -> Vec<Cell> {
+    let mut cells = vec![Cell {
+        ground: Some(ground),
+        ..name_cell(name)
+    }];
+    if let Some(riding) = riding {
+        cells.push(cell(riding, Some(RIDING)));
+    }
+    cells.extend([
         cell(km, Some(DISTANCE)),
         cell(climb, Some(CLIMB)),
         cell(time, Some(TIME)),
-    ]
+    ]);
+    cells
 }
 
 fn km(metres: f32) -> String {
@@ -198,19 +213,46 @@ fn stars_of(context: &Context, route: &Found) -> Option<String> {
     }
 }
 
-/// A route's best times, as far as the server said: each rider's best
+/// The board shown under the list: whose it is, what the server said of
+/// it, and the room its ghosts are of (none on the velodrome's track,
+/// whose times are to the tenth).
+struct Shown<'a> {
+    name: &'a str,
+    known: Option<&'a Board>,
+    ghosts_of: Option<String>,
+}
+
+impl<'a> Shown<'a> {
+    fn route(context: &'a Context, route: &'a Found) -> Self {
+        Self {
+            name: &route.name,
+            known: context.menus.boards.of(route),
+            ghosts_of: Some(room_of(route)),
+        }
+    }
+
+    fn track(context: &'a Context) -> Self {
+        Self {
+            name: t("routes.velodrome"),
+            known: context.menus.track_known(),
+            ghosts_of: None,
+        }
+    }
+}
+
+/// A road's best times, as far as the server said: each rider's best
 /// over the last 90 days or since the beginning, the fastest first, and
 /// the player's own under them when it is not among them.
-fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actions: &Actions) {
+fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, shown: Shown, actions: &Actions) {
     let m = context.menus;
-    let Some(Board::Got(board)) = m.boards.of(route) else {
+    let Some(Board::Got(board)) = shown.known else {
         return;
     };
     let ever = m.boards.ever;
     d.add_child(&rule());
     let mut head = row();
     head.add_child(&strong(
-        &tr!("routes.best_times", route = route.name).to_uppercase(),
+        &tr!("routes.best_times", route = shown.name).to_uppercase(),
         13,
         SOFT,
     ));
@@ -239,8 +281,10 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
         return;
     }
     // Each time a ghost to ride against, where the server gives them.
-    let ghosts = m.server_info.as_ref().is_some_and(|info| info.ghosts);
-    let room = room_of(route);
+    let room = shown.ghosts_of;
+    let ghosts = room.is_some() && m.server_info.as_ref().is_some_and(|info| info.ghosts);
+    // The track's to the tenth, as its big screen says them.
+    let tenths = room.is_none();
     let mut grid = GridContainer::new_alloc();
     grid.set_columns(if ghosts { 5 } else { 4 });
     grid.add_theme_constant_override("h_separation", 24);
@@ -265,9 +309,14 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
             colour,
             actions,
         ));
-        grid.add_child(&strong(&clock::span(time.time_s), 15, colour));
+        let said = if tenths {
+            big_screen::time_text(time)
+        } else {
+            clock::span(time.time_s)
+        };
+        grid.add_child(&strong(&said, 15, colour));
         grid.add_child(&word(&day_of(time.at, None), 13, SOFT));
-        if ghosts {
+        if let Some(room) = room.as_ref().filter(|_| ghosts) {
             let pick = GhostPick {
                 room: room.clone(),
                 rider: time.rider.username.clone(),
@@ -372,6 +421,53 @@ fn pacers(d: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         ));
     }
     d.add_child(&head);
+}
+
+/// The server's virtual riders, ticked unless the player said no, where
+/// the server has them.
+fn virtual_riders(d: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    if !context.menus.counts_riders() {
+        return;
+    }
+    let mut ticked = check(
+        t("routes.virtual_riders"),
+        context.config.company.virtual_riders(),
+        actions,
+        Action::VirtualRiders,
+    );
+    ticked.set_tooltip_text(t("routes.virtual_riders_hint"));
+    let mut r = row();
+    r.add_child(&ticked);
+    if news::is_new(context.config, news::VIRTUAL_RIDERS) {
+        let mut dot = CenterContainer::new_alloc();
+        dot.add_child(&badge(None));
+        r.add_child(&dot);
+    }
+    r.add_child(&spring());
+    d.add_child(&r);
+}
+
+/// What a road's row says of who rides it now, in its column: none where
+/// the server does not say, empty where nobody rides.
+fn riding_cell(context: &Context, room: &str) -> Option<String> {
+    if !context.menus.counts_riders() {
+        return None;
+    }
+    Some(match context.menus.rooms.of(room) {
+        Some((riders, 0)) => riders.to_string(),
+        Some((riders, virtual_riders)) => tr!(
+            "routes.riding_cell",
+            riders = riders,
+            virtual_riders = virtual_riders
+        ),
+        None => String::new(),
+    })
+}
+
+/// What the details of a road say of who rides it now, if anybody does.
+fn riding_said(context: &Context, room: &str) -> Option<String> {
+    let (riders, virtual_riders) = context.menus.rooms.of(room)?;
+    Some(riding_words(riders, virtual_riders))
 }
 
 /// The community's tab: the tracks the player proposed and where each
@@ -485,6 +581,11 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
         sort,
         actions,
     ));
+    if m.counts_riders() {
+        let mut riding_head = strong(t("routes.column_riding"), 13, SOFT);
+        riding_head.set_custom_minimum_size(Vector2::new(RIDING, 0.0));
+        head.add_child(&riding_head);
+    }
     head.add_child(&sort_head(
         t("activity.distance"),
         Some(DISTANCE),
@@ -522,6 +623,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
             &cells(
                 t("routes.velodrome"),
                 Some(Ground::Road),
+                riding_cell(context, &track_room()),
                 lap,
                 "–".to_string(),
                 "–".to_string(),
@@ -543,6 +645,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                 &cells(
                     &name,
                     context.overviews.ground(route),
+                    riding_cell(context, &room_of(route)),
                     km(route.length_m),
                     format!("{:.0} m", route.climb_m),
                     time_of(context, route),
@@ -563,11 +666,16 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     }
     inside.add_child(&scrolled(&rows));
     // The best times of the road picked, under the list.
-    if let Pick::Route(path) = &picked
-        && let Some(route) = found.iter().find(|f| &f.path == path)
-        && !empty_community
-    {
-        best_times(&mut inside, context, route, actions);
+    match &picked {
+        Pick::Route(path) if !empty_community => {
+            if let Some(route) = found.iter().find(|f| &f.path == path) {
+                best_times(&mut inside, context, Shown::route(context, route), actions);
+            }
+        }
+        Pick::Velodrome if country == HOME => {
+            best_times(&mut inside, context, Shown::track(context), actions);
+        }
+        _ => {}
     }
     // The community's: the player's proposals, and the way to another.
     if country == COMMUNITY && m.takes_proposals() {
@@ -605,12 +713,17 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
         Some(match &picked {
             Pick::Velodrome => {
                 d.add_child(&strong(t("routes.velodrome"), 26, TEXT));
-                d.add_child(&word(t(HOME), 16, SOFT));
+                let place = match riding_said(context, &track_room()) {
+                    Some(riding) => format!("{}  ·  {riding}", t(HOME)),
+                    None => t(HOME).to_string(),
+                };
+                d.add_child(&word(&place, 16, SOFT));
                 d.add_child(&text(
                     &tr!("routes.velodrome_detail", lap = format!("{LAP_M:.0}")),
                     17,
                     TEXT,
                 ));
+                virtual_riders(d, context, actions);
                 Action::Ride(None)
             }
             Pick::Route(path) => {
@@ -638,6 +751,10 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                     // What its riders think of it.
                     if let Some(stars) = stars_of(context, route) {
                         said = format!("{said}  ·  {stars}");
+                    }
+                    // Who rides it now.
+                    if let Some(riding) = riding_said(context, &room_of(route)) {
+                        said = format!("{said}  ·  {riding}");
                     }
                     kind.add_child(&word(&said, 16, SOFT));
                     d.add_child(&kind);
@@ -754,6 +871,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                         d.add_child(&keep);
                     }
                     pacers(d, context, actions);
+                    virtual_riders(d, context, actions);
                 }
                 Action::Ride(route.map(|r| r.path.clone()))
             }

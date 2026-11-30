@@ -782,6 +782,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_finish_line_is_where_the_server_s_virtual_laps_begin() {
+        let said = rustine_net::ride::TRACK_FINISH_M;
+        assert!((f64::from(finish_line_m()) - said).abs() < 1e-3, "{said}");
+    }
+
+    #[test]
     fn a_lap_draws_its_250_metres_at_lurenberg() {
         const METRES_A_DEGREE: f64 = 111_320.0;
         let east = METRES_A_DEGREE * LURENBERG.0.to_radians().cos();

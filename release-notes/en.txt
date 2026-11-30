@@ -1,2 +1,3 @@
-When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
-At the velodrome, the bends bank up gradually, as on a real track.
+Virtual riders ride again real rides of members with you, and the list of routes says how many cyclists ride each.
+You move aside to pass a cyclist, and the velodrome's bends bank up as on a real track.
+The first start asks for your weight, age, FTP and max heart rate. Fixed: the velodrome's best times in Routes.

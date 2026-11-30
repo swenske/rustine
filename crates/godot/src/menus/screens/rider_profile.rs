@@ -14,12 +14,30 @@ use rustine_game::menus::rides::day_of;
 use rustine_game::tr;
 
 use super::super::ui::{
-    Actions, Panel, SOFT, Shell, TEXT, button, keyed, link, primary, row, spring, strong, word,
+    Actions, Panel, SOFT, Shell, TEXT, button, check, keyed, link, primary, row, spring, strong,
+    word,
 };
 use super::super::{Action, Field};
 use super::avatar::avatar;
 use super::{Context, card, error, heading, input, muted, spinner};
 use crate::flags;
+
+/// The rider's weight, kilograms, changed as it is typed (the profile's,
+/// and a first start's way round).
+pub(super) fn weight_box(context: &Context, actions: &Actions) -> Gd<SpinBox> {
+    let mut kg = SpinBox::new_alloc();
+    kg.set_min(f64::from(WEIGHT_KG.0));
+    kg.set_max(f64::from(WEIGHT_KG.1));
+    kg.set_step(1.0);
+    let weight = context.config.weight_kg.unwrap_or(DEFAULT_WEIGHT_KG);
+    kg.set_value_no_signal(f64::from(weight.round()));
+    kg.set_suffix("kg");
+    let typed = actions.clone();
+    kg.signals()
+        .value_changed()
+        .connect(move |value: f64| typed.borrow_mut().push(Action::Weight(value as f32)));
+    keyed(kg, "weight")
+}
 
 /// The countries to say one's own from, none first, the one said picked.
 fn country_picker(current: Option<&str>, actions: &Actions) -> Gd<OptionButton> {
@@ -172,19 +190,8 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
     b.add_child(&country_picker(m.country.as_deref(), actions));
     muted(b, t("locker.country_note"));
     heading(b, t("locker.weight"));
-    let mut kg = SpinBox::new_alloc();
-    kg.set_min(f64::from(WEIGHT_KG.0));
-    kg.set_max(f64::from(WEIGHT_KG.1));
-    kg.set_step(1.0);
-    let weight = context.config.weight_kg.unwrap_or(DEFAULT_WEIGHT_KG);
-    kg.set_value_no_signal(f64::from(weight.round()));
-    kg.set_suffix("kg");
-    let typed = actions.clone();
-    kg.signals()
-        .value_changed()
-        .connect(move |value: f64| typed.borrow_mut().push(Action::Weight(value as f32)));
     let mut r = row();
-    r.add_child(&keyed(kg, "weight"));
+    r.add_child(&weight_box(context, actions));
     r.add_child(&spring());
     b.add_child(&r);
     muted(b, t("locker.weight_note"));
@@ -199,6 +206,18 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
         r.add_child(&keyed(open, "fitness"));
         r.add_child(&spring());
         b.add_child(&r);
+    }
+    // Whether the virtual riders may ride their laps again, where the
+    // server has them.
+    if let Some(lends) = m.profile.virtual_laps {
+        heading(b, t("routes.virtual_riders"));
+        b.add_child(&check(
+            t("profile.virtual_laps"),
+            lends,
+            actions,
+            Action::VirtualLaps,
+        ));
+        muted(b, t("profile.virtual_laps_hint"));
     }
     // What they achieve, on a page of its own.
     if m.takes_achievements() {

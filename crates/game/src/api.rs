@@ -750,6 +750,11 @@ impl Client {
         self.get(&format!("/routes/board?route={room}"), Some(token))
     }
 
+    /// How many ride each room now, and the virtual riders with them.
+    pub fn rooms(&self, token: &str) -> Result<Vec<rustine_net::ride::RoomCount>, ApiError> {
+        self.get(rustine_net::ride::ROOMS_PATH, Some(token))
+    }
+
     /// A rider's fastest lap of a route as it went, by its room: over the
     /// last 90 days (`recent`) or since the beginning.
     pub fn ghost(

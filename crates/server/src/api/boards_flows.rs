@@ -639,3 +639,106 @@ async fn the_climbs_of_a_route_have_their_fastest() {
     assert!(climber(&lea).await);
     assert!(!climber(&tom).await);
 }
+
+#[tokio::test]
+async fn virtual_riders_ride_again_the_laps_of_those_who_lend_them() {
+    use rustine_net::api::UserInfo;
+    use rustine_net::ride::{RoomCount, ServerMessage};
+
+    use super::flows::{heard, ride_on, say};
+
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).virtual_riders);
+    // Léa's laps of the route, 200 s each.
+    server
+        .keep_lapping(
+            &lea,
+            lapping(1, db::now() - 86_400, 100, 700, Source::Trainer),
+        )
+        .await;
+    let room = route_room(ROUTE, LENGTH_M as f32);
+    let addr = server.listen().await;
+    let bearer = format!("Bearer {}", tom.token);
+    let asking = format!("?route={room}&virtual=1");
+    let rooms = || async {
+        let (status, rooms) = server
+            .call("GET", "/ride/rooms", Some(&lea.token), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        parse::<Vec<RoomCount>>(rooms)
+    };
+
+    // Tom rides it, asking for them: they come once he says where he is.
+    let mut socket = ride_on(addr, &asking, &[("authorization", &bearer)])
+        .await
+        .unwrap();
+    let ServerMessage::Welcome { riders, .. } = heard(&mut socket, |_| true).await else {
+        panic!("no welcome");
+    };
+    assert!(riders.is_empty());
+    say(&mut socket, 500.0).await;
+    let ServerMessage::Joined { rider } =
+        heard(&mut socket, |m| matches!(m, ServerMessage::Joined { .. })).await
+    else {
+        panic!("nobody came");
+    };
+    // Nobody's: a name made up, not Léa's.
+    assert!(rider.virtual_rider);
+    assert!(!rider.display_name.to_lowercase().contains("lea"));
+    let ServerMessage::States { riders } =
+        heard(&mut socket, |m| matches!(m, ServerMessage::States { .. })).await
+    else {
+        panic!("nowhere");
+    };
+    assert_eq!(riders.len(), 3);
+    // Every member is told how many ride the route; a stranger is not.
+    assert_eq!(
+        rooms().await,
+        vec![RoomCount {
+            room: room.clone(),
+            riders: 1,
+            virtual_riders: 3
+        }]
+    );
+    let (status, _) = server.call("GET", "/ride/rooms", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Gone with him.
+    drop(socket);
+    for _ in 0..50 {
+        if rooms().await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(rooms().await.is_empty());
+
+    // Léa keeps her laps out of them: there is nothing left to ride.
+    let (status, me) = server
+        .call(
+            "PUT",
+            "/me/profile",
+            Some(&lea.token),
+            Some(json!({ "virtual_laps": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<UserInfo>(me).virtual_laps, Some(false));
+    let mut socket = ride_on(addr, &asking, &[("authorization", &bearer)])
+        .await
+        .unwrap();
+    heard(&mut socket, |_| true).await;
+    say(&mut socket, 500.0).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        rooms().await,
+        vec![RoomCount {
+            room,
+            riders: 1,
+            virtual_riders: 0
+        }]
+    );
+}

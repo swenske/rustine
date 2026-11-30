@@ -147,15 +147,16 @@ impl Menus {
         self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.boards)
     }
 
-    /// Every frame: the board of the route whose details show is asked
-    /// for, once.
+    /// Every frame: the board of the road whose details show is asked
+    /// for, once (the velodrome's, its track's).
     pub fn want_board(&mut self, found: &[Found], sort: RouteSort, token: Option<&str>) {
         if self.screen != Screen::Routes || !self.takes_boards() {
             return;
         }
-        let super::routes::Pick::Route(path) = self.picked(found, sort, |key| t(key).to_string())
-        else {
-            return;
+        let path = match self.picked(found, sort, |key| t(key).to_string()) {
+            super::routes::Pick::Route(path) => path,
+            // The velodrome's are its track's.
+            super::routes::Pick::Velodrome => return self.want_track_board(token),
         };
         let (Some(route), Some(token)) = (found.iter().find(|f| f.path == path), token) else {
             return;
@@ -197,6 +198,11 @@ impl Menus {
     /// The track's board, once the server gave it.
     pub fn track_board(&self) -> Option<&Board> {
         self.boards.of_room(&TRACK_ROOM)
+    }
+
+    /// What is known of the track's board.
+    pub fn track_known(&self) -> Option<&Known> {
+        self.boards.of.get(TRACK_ROOM.as_str())
     }
 
     /// What the server said of a board.
@@ -338,6 +344,18 @@ mod tests {
         assert_eq!(m.quiet.len(), 1, "once");
         m.boards.forget();
         assert_eq!(m.boards.of(&found[0]), None);
+    }
+
+    #[test]
+    fn the_velodrome_picked_asks_for_its_track_s_board() {
+        let mut m = menus(true);
+        m.screen = Screen::Routes;
+        // No routes: the velodrome's details show.
+        m.want_board(&[], RouteSort::default(), Some("token"));
+        assert_eq!(m.track_known(), Some(&Known::Asking));
+        assert_eq!(m.quiet.len(), 1);
+        m.want_board(&[], RouteSort::default(), Some("token"));
+        assert_eq!(m.quiet.len(), 1, "once");
     }
 
     #[test]

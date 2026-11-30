@@ -434,6 +434,7 @@ impl Company {
                     gap_m: self.course.gap_m(spot.d, mine),
                     speed_kmh: spot.speed_mps * 3.6,
                     ghost: member.ghost,
+                    virtual_rider: false,
                     emote: None,
                 })
             })

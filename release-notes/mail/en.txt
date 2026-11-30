@@ -1,2 +1,6 @@
-🚴 When you catch up with a cyclist, you move aside to pass: with the controllers, or on your own if you don't. Then you return to your line.
-🗺️ At the velodrome, the bends bank up gradually, as on a real track: nearly flat at the bottom, steeper the higher you ride.
+👥 Virtual riders ride with you: they ride again real rides of members, under made-up names. You can untick them, and keep your rides to yourself in your profile.
+🗺️ The list of routes says how many cyclists, and virtual riders, ride each right now.
+🚴 When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
+🗺️ At the velodrome, the bends bank up gradually, as on a real track.
+👋 On the first start, the game asks for your weight, year of birth, sex, FTP and max heart rate, and says what they are for.
+🔧 Fixed: the velodrome shows its best times in Routes.

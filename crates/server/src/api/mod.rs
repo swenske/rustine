@@ -61,6 +61,7 @@ mod vault;
 #[cfg(test)]
 mod vault_flows;
 
+pub(crate) use activities::expand_trace;
 pub(crate) use activities::read as read_activity;
 pub(crate) use activities::{count_old_turns, measure_old_rides, place_old_rides, trace_old_laps};
 pub use register::UNVERIFIED_SECONDS;
@@ -161,6 +162,7 @@ pub fn router() -> Router<AppState> {
         .route("/telemetry", post(telemetry::report))
         .route("/admin/telemetry", get(telemetry::list))
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
+        .route(rustine_net::ride::ROOMS_PATH, get(crate::presence::rooms))
         // A ride is larger than anything else a game sends: this route
         // alone takes more than the server's small bodies.
         .route(

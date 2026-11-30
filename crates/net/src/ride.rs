@@ -13,6 +13,15 @@
 //! server shares it). A server that says `riding_routes`
 //! (`crate::api::ServerInfo`) has them; an older one would put everyone
 //! on the track, and a game does not ask it.
+//!
+//! A server that says `virtual_riders` adds riders of its own to a room
+//! where somebody rides, for the games that ask (`?virtual=1`,
+//! [`VIRTUAL_QUERY`]): each rides again a whole lap of the room's board,
+//! second by second, under a name and a country it makes up
+//! ([`Rider::virtual_rider`]). It plays them back and simulates nothing:
+//! they come and go and say where they are as the others do; their line
+//! is each game's to choose, and they push no watts. How many ride each
+//! room is told to every member (`GET /ride/rooms`, [`RoomCount`]).
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,6 +37,31 @@ pub const STATES_PER_SECOND: u32 = 10;
 
 /// The query that names a route's room.
 pub const ROUTE_QUERY: &str = "route";
+
+/// The query by which a game asks for the virtual riders of its room
+/// (`virtual=1`): a game that does not ask hears of none.
+pub const VIRTUAL_QUERY: &str = "virtual";
+
+/// Under `rustine_net::api::PREFIX`: how many ride in each room now
+/// (`[`[`RoomCount`]`]`).
+pub const ROOMS_PATH: &str = "/ride/rooms";
+
+/// Where the finish line of the velodrome's track is along its
+/// measurement line, metres from its origin: where the laps of its board
+/// begin, and so a virtual rider's (`crates/game`'s
+/// `velodrome::finish_line_m`, which a test holds to it).
+pub const TRACK_FINISH_M: f64 = 152.942_48;
+
+/// How many ride a room now: those who ride it, and the virtual riders
+/// the server adds to it while they do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomCount {
+    /// A route's room ([`route_room`]), or the track's ([`track_room`]).
+    pub room: String,
+    pub riders: u32,
+    #[serde(default)]
+    pub virtual_riders: u32,
+}
 
 /// The room of a route: the SHA-256 of its name and its length in whole
 /// metres, in lowercase hexadecimal. Those who ride the same file meet
@@ -119,6 +153,13 @@ pub struct Rider {
     /// ([`crate::countries`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// A rider the server makes up, who rides again a lap of the room's
+    /// board: nobody's account, its name and country made up. It says
+    /// where it is as anybody does (on the track its laps begin at the
+    /// finish line, [`TRACK_FINISH_M`], and add up; on a route each
+    /// begins at its start again, as on a road with ends).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub virtual_rider: bool,
 }
 
 /// A rider's state, with whose it is.

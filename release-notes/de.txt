@@ -1,2 +1,3 @@
-Holst du einen Radfahrer ein, scherst du zum Überholen aus, mit den Controllern oder von selbst, und kehrst dann auf deine Linie zurück.
-Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn.
+Virtuelle Fahrer fahren echte Fahrten von Mitgliedern mit dir nach, und die Streckenliste zeigt, wie viele Radfahrer dort fahren.
+Zum Überholen scherst du aus, und die Kurven der Radrennbahn steigen an wie auf einer echten Bahn.
+Der erste Start fragt nach Gewicht, Alter, FTP und max. Herzfrequenz. Behoben: die Bestzeiten der Radrennbahn unter Strecken.

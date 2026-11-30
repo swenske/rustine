@@ -163,6 +163,12 @@ pub struct ServerInfo {
     /// (`crate::social::Accepting`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_back: bool,
+    /// Whether it adds virtual riders to the rooms where somebody rides,
+    /// for the games that ask, and says how many ride each
+    /// (`crate::ride::RoomCount`); and whether a member may keep their
+    /// laps out of them (`UserInfo::virtual_laps`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub virtual_riders: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -485,6 +491,11 @@ pub struct UserInfo {
     pub birth_year: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sex: Option<String>,
+    /// Whether the laps of their board may be ridden again by the
+    /// server's virtual riders, under names it makes up: yes unless they
+    /// said no. None from a server without them. For them alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_laps: Option<bool>,
     /// What the server asks of the account, which has no second factor
     /// yet: told to its owner only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -565,6 +576,10 @@ pub struct Profile {
     /// One of [`SEXES`]; empty, they no longer say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sex: Option<String>,
+    /// Whether the laps of their board may be ridden again by virtual
+    /// riders ([`UserInfo::virtual_laps`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_laps: Option<bool>,
 }
 
 /// Answer to a successful setup or login.

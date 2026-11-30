@@ -1115,6 +1115,7 @@ impl INode3D for RustineGame {
             self.config.token.as_deref(),
         );
         self.menus.want_proposals(self.config.token.as_deref());
+        self.menus.want_rooms(self.config.token.as_deref());
         self.menus.want_stats(self.config.token.as_deref());
         self.menus.want_achievements(self.config.token.as_deref());
         // What the achievements' page shows is seen.
@@ -2827,7 +2828,8 @@ impl RustineGame {
             && let (Some(server), Some(token)) =
                 (self.config.server.clone(), self.config.token.clone())
         {
-            self.presence.connect(&server, token, route);
+            let virtual_riders = self.config.company.virtual_riders();
+            self.presence.connect(&server, token, route, virtual_riders);
         }
     }
 
@@ -3203,6 +3205,11 @@ impl RustineGame {
                 self.config.company.toggle_pacer(tenths);
                 let _ = self.config.save();
             }
+            Action::VirtualRiders(on) => {
+                self.config.company.no_virtual_riders = !on;
+                let _ = self.config.save();
+            }
+            Action::VirtualLaps(lends) => self.menus.profile.virtual_laps = Some(lends),
             Action::Ghost(pick) => {
                 self.config.company.toggle_ghost(pick);
                 let _ = self.config.save();

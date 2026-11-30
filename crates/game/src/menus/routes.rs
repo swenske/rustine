@@ -3,13 +3,90 @@
 //! whose details show beside the list.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use rustine_net::ride::RoomCount;
+
+use crate::api::{ApiError, Client};
 use crate::config::{RouteSort, SortBy};
 use crate::i18n::t;
 use crate::route::Found;
-use crate::tr;
+use crate::{tr, trn};
 
-use super::{Menus, Screen};
+use super::{Menus, Reply, Screen};
+
+/// How often the list asks how many ride each road, while it shows.
+const ROOMS_EVERY: Duration = Duration::from_secs(15);
+
+/// How many ride each road now, as the server last said (`GET
+/// /ride/rooms`, on a server that says `virtual_riders`).
+#[derive(Debug, Default)]
+pub struct Rooms {
+    pub counts: Vec<RoomCount>,
+    asked: Option<Instant>,
+}
+
+impl Rooms {
+    /// How many ride the road of `room` now, and the virtual riders with
+    /// them: none where nobody does.
+    pub fn of(&self, room: &str) -> Option<(u32, u32)> {
+        self.counts
+            .iter()
+            .find(|count| count.room == room && count.riders > 0)
+            .map(|count| (count.riders, count.virtual_riders))
+    }
+}
+
+/// What the list says of a road `riders` ride now, with `virtual_riders`.
+pub fn riding_words(riders: u32, virtual_riders: u32) -> String {
+    if virtual_riders == 0 {
+        trn!("routes.riding_now", riders)
+    } else {
+        tr!(
+            "routes.riding_with_virtual",
+            riders = riders,
+            virtual_riders = virtual_riders
+        )
+    }
+}
+
+impl Menus {
+    /// Whether the server says how many ride each road.
+    pub fn counts_riders(&self) -> bool {
+        self.user.is_some()
+            && self
+                .server_info
+                .as_ref()
+                .is_some_and(|info| info.virtual_riders)
+    }
+
+    /// Every frame: while the list shows, how many ride each road is
+    /// asked for, every [`ROOMS_EVERY`].
+    pub fn want_rooms(&mut self, token: Option<&str>) {
+        let (Some(token), true) = (token, self.screen == Screen::Routes && self.counts_riders())
+        else {
+            return;
+        };
+        if self
+            .rooms
+            .asked
+            .is_some_and(|at| at.elapsed() < ROOMS_EVERY)
+        {
+            return;
+        }
+        self.rooms.asked = Some(Instant::now());
+        let (server, token) = (self.server.clone(), token.to_string());
+        self.run_quietly(move || Reply::Rooms(Client::new(&server).rooms(&token)));
+    }
+
+    /// What the server said of who rides where.
+    pub(super) fn rooms_came(&mut self, answer: Result<Vec<RoomCount>, ApiError>) {
+        match answer {
+            Ok(counts) => self.rooms.counts = counts,
+            Err(e) => tracing::warn!("rooms: {}", e.message()),
+        }
+    }
+}
 
 /// The countries routes are filed under: the code a route file gives, and
 /// the text that names the country. A region filed apart from its country

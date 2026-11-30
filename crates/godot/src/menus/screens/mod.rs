@@ -272,8 +272,18 @@ impl Context<'_> {
         }
         if m.screen == Screen::Welcome {
             // A first start's way round: its step, and what its ticks
-            // change of what it shows.
+            // change of what it shows (the rider's figures as the account
+            // says them, once it does).
             let s2 = &m.settings;
+            s += &format!(
+                "|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
+                m.fitness.got.is_some(),
+                (m.fitness.ftp, m.fitness.birth_year, &m.fitness.sex),
+                m.fitness.max_heart,
+                self.config.weight_kg,
+                m.server_info.as_ref().map(|i| i.fitness),
+                self.config.trainer.heart,
+            );
             s += &format!(
                 "|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
                 m.welcome.step,
@@ -350,13 +360,18 @@ impl Context<'_> {
                     .iter()
                     .find(|f| &f.path == path)
                     .and_then(|route| m.boards.of(route)),
-                rustine_game::menus::routes::Pick::Velodrome => None,
+                rustine_game::menus::routes::Pick::Velodrome => m.track_known(),
             };
             s += &format!(
                 "|{}|{board:?}|{}|{:?}",
                 m.boards.ever,
                 m.takes_proposals(),
                 m.proposals.mine
+            );
+            // Who rides each road now, and whether the virtual riders do.
+            s += &format!(
+                "|{:?}|{}",
+                m.rooms.counts, self.config.company.no_virtual_riders
             );
         }
         if m.screen == Screen::Menu {

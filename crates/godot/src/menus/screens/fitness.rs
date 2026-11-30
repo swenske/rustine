@@ -42,7 +42,7 @@ const HEART_NAMES: [&str; 5] = [
 ];
 
 /// A number to choose, `key` the focus's, sending `action` as it changes.
-fn spin(
+pub(super) fn spin(
     value: u16,
     range: (u16, u16),
     suffix: &str,
@@ -159,7 +159,7 @@ fn ftp_chart(body: &mut Gd<VBoxContainer>, history: &[Mark], now: i64) {
 
 /// The years one may say one was born in, the latest first, none first
 /// of all; the one said picked.
-fn year_picker(current: Option<u16>, year: i32, actions: &Actions) -> Gd<OptionButton> {
+pub(super) fn year_picker(current: Option<u16>, year: i32, actions: &Actions) -> Gd<OptionButton> {
     let mut picker = OptionButton::new_alloc();
     picker.add_item(t("fitness.not_said"));
     let years: Vec<u16> = (year - 100..=year - 10).rev().map(|y| y as u16).collect();
@@ -180,7 +180,7 @@ fn year_picker(current: Option<u16>, year: i32, actions: &Actions) -> Gd<OptionB
     keyed(picker, "birth_year")
 }
 
-fn sex_picker(current: Option<&str>, actions: &Actions) -> Gd<OptionButton> {
+pub(super) fn sex_picker(current: Option<&str>, actions: &Actions) -> Gd<OptionButton> {
     const SEXES: [Option<&str>; 3] = [None, Some("female"), Some("male")];
     let mut picker = OptionButton::new_alloc();
     picker.add_item(t("fitness.not_said"));

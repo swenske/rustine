@@ -206,6 +206,14 @@ pub const VIRTUAL_GEARS: New = New {
     tab: Some(Tab::Trainer),
 };
 
+/// The server's virtual riders, ticked or not, on the choice of a road
+/// (0.90).
+pub const VIRTUAL_RIDERS: New = New {
+    key: "virtual_riders",
+    screen: Screen::Routes,
+    tab: None,
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -220,7 +228,7 @@ pub struct Here {
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 25] = [
+pub const NEWS: [New; 26] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -246,6 +254,7 @@ pub const NEWS: [New; 25] = [
     HDR,
     EQUIPMENT,
     VIRTUAL_GEARS,
+    VIRTUAL_RIDERS,
 ];
 
 /// Whether something is not to be seen here: on this system, which never

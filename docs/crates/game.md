@@ -294,13 +294,20 @@ riders, one following the other, as looking at riding together does.
 `menus/welcome.rs` is a first start's way round what matters
 (`Screen::Welcome`, crates/godot's `screens/welcome.rs`), once an
 account is logged in and the vault has asked what it had to: what the
-rider rides with, what the trainer does, Strava where the server links
-it, the light mode and the whole screen, then the Vestiaire; each step
-the same ticks as the settings' own pages, followed at once; left for
-good with a word. Only a first start asks for it (`Config::welcome`,
-set by `Config::first_start`, never by a file of an older game), and a
-page looked at with `--preview` never (`--preview welcome`,
-`welcome-trainer`, `-strava`, `-picture`, `-locker` show its steps).
+rider rides with, what the trainer does, the rider (their weight, and
+where the server keeps them the year they were born, their sex, their
+FTP and highest heart rate, the heart from the age a click away, each
+with what it does and none needed: the account's asked for as the step
+comes up, what was chosen sent as it is left, `keep_welcome_fitness`,
+only where it changed, the year and the sex with the profile),
+Strava where the server links it, the light
+mode and the whole screen, then the Vestiaire; each step the same
+ticks as the settings' own pages, followed at once; left for good with
+a word. Only a first start asks for it (`Config::welcome`, set by
+`Config::first_start`, never by a file of an older game), and a page
+looked at with `--preview` never (`--preview welcome`,
+`welcome-trainer`, `-rider`, `-strava`, `-picture`, `-locker` show its
+steps).
 
 `warm_up.rs` is a few laps of the velodrome before a route
 (`config::WarmUp`, off at first, four laps): the route gets ready
@@ -493,7 +500,21 @@ where a server says `riding_routes`), drawn on its road
 (`ride::on_road`) and minded by its cars. Never in a warm-up's laps
 nor a route looked over. Looking at it takes two games logged in as
 two riders: debug builds go straight to a ride with `--preview ride`
-(`--route F` for a route).
+(`--route F` for a route). A game asks for the server's virtual riders
+(`?virtual=1`, `ride_url`) unless the player unticked them
+(« Joueurs virtuels » on the road's details, under the pacers and on
+the velodrome's, `config::Company::no_virtual_riders`, new there in
+`news.rs`): they come and say where they are as anybody does
+(`Rider::virtual_rider`), but with no line, which the game chooses
+(`virtual_line`: a lane of their own, right of a road or at the
+bottom of the track, round whoever slower they come up behind as the
+pacers go, up the banking on the track); the HUD's list says each is
+one (`hud.virtual_speed`), and the player goes round them as round
+anybody. The list of roads says how many ride each now, and how many
+virtual riders with them (`menus::routes::Rooms`, asked every 15 s
+while it shows, on a server that says `virtual_riders`). Whether a
+player's own laps may be ridden again by them is their profile's
+(`profile::Form::virtual_laps`, saved with it).
 
 `recorder.rs` keeps a ride started from the menu of an account: a line
 for each second of the ride's own clock in a journal
@@ -524,7 +545,9 @@ server has it (asked for again when the ride reached it). `--preview
 ride-done` shows it. A route ridden whole and kept (a lap of a
 loop, a road to its end) asks for its stars when the ride ends
 (`menus/boards.rs`, on a server that says `boards`), and a route's
-details show its best times (under the list) and its stars.
+details show its best times (under the list) and its stars; the
+velodrome's, its track's board, to the tenth as its big screen says
+them (`big_screen::time_text`), without ghosts.
 
 `shared_routes.rs` brings the server's routes when a session starts:
 kept per server in the data directory (`routes/<server>/`), a file

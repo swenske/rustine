@@ -27,7 +27,7 @@ use rustine_net::appearance::Appearance;
 use rustine_net::countries::is_country;
 use rustine_net::ride::{
     ClientMessage, Emote, PATH, ROUTE_QUERY, Rider as Who, RiderState, STATES_PER_SECOND,
-    ServerMessage, route_room,
+    ServerMessage, VIRTUAL_QUERY, route_room,
 };
 use rustine_world::Route;
 use tracing::info;
@@ -38,9 +38,24 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error as WsError, HandshakeError, Message, WebSocket};
 
 use crate::api::normalize_server;
-use crate::passing::Near;
+use crate::passing::{self, Near};
 use crate::ride::{self, RideSession};
-use crate::velodrome::LAP_M;
+use crate::route;
+use crate::velodrome::{LAP_M, RIDING_LINE_M, WIDTH_M};
+
+/// A virtual rider's line: right of a road (left of where a rider starts
+/// on it), or at the bottom of the track, and its lane's further left or
+/// up, metres; each game chooses it, as the server says none.
+const VIRTUAL_IN_M: f32 = 0.8;
+const VIRTUAL_APART_M: f32 = 0.45;
+/// The lines a virtual rider keeps to on the track, from its inner edge.
+const VIRTUAL_TRACK_M: (f32, f32) = (0.35, WIDTH_M - 0.6);
+/// As a pacer (`company.rs`): it goes round one slower from this far
+/// behind until this far past, this far aside, this quickly across.
+const VIRTUAL_PASS_FROM_M: f32 = 6.0;
+const VIRTUAL_PASSED_M: f32 = 2.5;
+const VIRTUAL_ASIDE_M: f32 = 0.9;
+const VIRTUAL_ACROSS_MPS: f32 = 0.6;
 
 /// How long a rider is drawn riding on after its last word, seconds.
 const KEEPS_GOING_S: f64 = 1.5;
@@ -197,6 +212,58 @@ fn gap_m(theirs: f64, mine: f64) -> f32 {
     (if gap > lap / 2.0 { gap - lap } else { gap }) as f32
 }
 
+/// A virtual rider's line a frame of `dt` later, `at` where it is drawn
+/// along the `course` and its speed, `line` its line until now: its own
+/// lane (`id`'s), at the right of `road` or at the bottom of the track;
+/// or, coming up behind someone slower on it (`before`: each one's
+/// number, place along, speed and line), round them, by the left of a
+/// road (by its right where there is no room) and up the banking of the
+/// track, as the pacers do; moving across a little at a time.
+fn virtual_line(
+    course: Course,
+    id: u64,
+    at: (f64, f32),
+    line: Option<f32>,
+    before: &[(u64, f64, f32, f32)],
+    road: Option<&Route>,
+    dt: f32,
+) -> f32 {
+    let (d, speed) = at;
+    let lane = (id % 3) as f32 * VIRTUAL_APART_M;
+    let (low, high, own) = match road {
+        Some(route) => {
+            let (low, high) = route::lines(route, d);
+            (low, high, (high - VIRTUAL_IN_M - lane).max(low))
+        }
+        None => (VIRTUAL_TRACK_M.0, VIRTUAL_TRACK_M.1, RIDING_LINE_M + lane),
+    };
+    let caught = before
+        .iter()
+        .filter(|(other, theirs, their_speed, their_line)| {
+            let gap = course.gap_m(*theirs, d);
+            *other != id
+                && *their_speed < speed
+                && (-VIRTUAL_PASSED_M..VIRTUAL_PASS_FROM_M).contains(&gap)
+                && (their_line - own).abs() < passing::ROOM_M
+        })
+        .map(|(_, _, _, their_line)| *their_line);
+    let wanted = match (caught.clone().reduce(f32::min), caught.reduce(f32::max)) {
+        (Some(leftmost), Some(rightmost)) => match road {
+            Some(_) if leftmost - VIRTUAL_ASIDE_M >= low => leftmost - VIRTUAL_ASIDE_M,
+            Some(_) if rightmost + VIRTUAL_ASIDE_M <= high => rightmost + VIRTUAL_ASIDE_M,
+            Some(_) => low,
+            None if rightmost + VIRTUAL_ASIDE_M <= high => rightmost + VIRTUAL_ASIDE_M,
+            None => (leftmost - VIRTUAL_ASIDE_M).max(low),
+        },
+        _ => own,
+    };
+    let Some(line) = line else {
+        return wanted;
+    };
+    let most = VIRTUAL_ACROSS_MPS * dt;
+    (line + (wanted - line).clamp(-most, most)).clamp(low, high)
+}
+
 /// The country a rider says they are from, for its flag beside their
 /// name: one a list knows only.
 pub fn country_of(who: &Who) -> Option<String> {
@@ -225,6 +292,8 @@ pub struct Remote {
     pub emote: Option<(Emote, f64)>,
     drawn: Drawn,
     clock: Clock,
+    /// A virtual rider's line, as this game chose it once drawn.
+    line: Option<f32>,
 }
 
 impl Remote {
@@ -235,6 +304,7 @@ impl Remote {
             emote: None,
             drawn: Drawn::default(),
             clock: Clock::default(),
+            line: None,
         }
     }
 
@@ -330,6 +400,9 @@ pub struct Other {
     pub speed_kmh: f32,
     /// A lap of the route's board, ridden again (`company.rs`).
     pub ghost: bool,
+    /// One of the server's virtual riders: a lap of the board ridden
+    /// again under a made-up name.
+    pub virtual_rider: bool,
     /// The sign they sent, while it shows.
     pub emote: Option<Emote>,
 }
@@ -418,6 +491,7 @@ impl Presence {
                     gap_m: self.course.gap_m(remote.drawn.distance_m, mine_m),
                     speed_kmh: said.speed_mps * 3.6,
                     ghost: false,
+                    virtual_rider: remote.who.virtual_rider,
                     emote: remote.emote_at(self.now),
                 })
             })
@@ -485,18 +559,19 @@ impl Presence {
     }
 
     /// Gets on the track of this server, or on `route` with those who
-    /// ride it, with this session, on a thread of its own.
-    pub fn connect(&mut self, server: &str, token: String, route: Option<&Route>) {
+    /// ride it, with this session, on a thread of its own; with the
+    /// server's virtual riders where `virtual_riders` asks for them.
+    pub fn connect(
+        &mut self,
+        server: &str,
+        token: String,
+        route: Option<&Route>,
+        virtual_riders: bool,
+    ) {
         let Some(url) = track_url(server) else {
             return;
         };
-        let url = match route {
-            Some(route) => format!(
-                "{url}?{ROUTE_QUERY}={}",
-                route_room(&route.name, route.length)
-            ),
-            None => url,
-        };
+        let url = ride_url(&url, route, virtual_riders);
         self.course = Course::of(route);
         let (outgoing, from_game) = mpsc::channel();
         let (to_game, events) = mpsc::channel();
@@ -678,20 +753,61 @@ impl Presence {
     /// Moves the others, a frame of `dt` seconds later: where they said
     /// they were, carried to `now` (the game's clock, seconds), on the
     /// track or on `route`'s road. Those that have not said yet are not
-    /// drawn.
-    pub fn place(&mut self, now: f64, dt: f32, route: Option<&Route>) -> Vec<Placed> {
+    /// drawn. The virtual riders' lines are this game's to choose: round
+    /// the others and this game's rider (`mine`: how far along it is, its
+    /// speed and its line) when they come up behind them.
+    pub fn place(
+        &mut self,
+        now: f64,
+        dt: f32,
+        route: Option<&Route>,
+        mine: Option<(f64, f32, f32)>,
+    ) -> Vec<Placed> {
         self.now = now;
         let mut placed = Vec::new();
         let road = route.filter(|_| self.course != Course::Track);
         if road.is_none() && self.course != Course::Track {
             return placed;
         }
+        // Where each was, before this frame: who a virtual rider goes
+        // round (this game's rider by a number the server gives nobody).
+        let before: Vec<(u64, f64, f32, f32)> = self
+            .riders
+            .iter()
+            .filter_map(|(&id, remote)| {
+                let (said, _) = remote.said?;
+                Some((
+                    id,
+                    remote.drawn.distance_m,
+                    said.speed_mps,
+                    remote.drawn.lateral_m,
+                ))
+            })
+            .chain(mine.map(|(d, speed, line)| (0, d, speed, line)))
+            .collect();
+        let course = self.course;
         for (&id, remote) in &mut self.riders {
             let Some((said, at)) = remote.said else {
                 continue;
             };
             let age = now - at;
             remote.drawn.follow(&said, age, dt);
+            if remote.who.virtual_rider {
+                let line = virtual_line(
+                    course,
+                    id,
+                    (remote.drawn.distance_m, said.speed_mps),
+                    remote.line,
+                    &before,
+                    road,
+                    dt,
+                );
+                let step = remote.line.map_or(0.0, |was| line - was);
+                remote.line = Some(line);
+                remote.drawn.lateral_m = line;
+                remote.drawn.heading =
+                    (step / dt.max(1e-3) / said.speed_mps.max(1.0)).clamp(-0.2, 0.2);
+            }
             let riding = if age < KEEPS_GOING_S {
                 said.speed_mps
             } else {
@@ -765,6 +881,26 @@ fn track_url(server: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("{scheme}://{rest}{PREFIX}{PATH}"))
+}
+
+/// The address of the room of `route` (none, the track) at a server's
+/// track's `url`, asking for its virtual riders where `virtual_riders`.
+fn ride_url(url: &str, route: Option<&Route>, virtual_riders: bool) -> String {
+    let mut query = Vec::new();
+    if let Some(route) = route {
+        query.push(format!(
+            "{ROUTE_QUERY}={}",
+            route_room(&route.name, route.length)
+        ));
+    }
+    if virtual_riders {
+        query.push(format!("{VIRTUAL_QUERY}=1"));
+    }
+    if query.is_empty() {
+        url.to_string()
+    } else {
+        format!("{url}?{}", query.join("&"))
+    }
 }
 
 /// A read or a write that ran out of time, not a broken connection.
@@ -1189,6 +1325,7 @@ mod tests {
             display_name: "Léa".to_string(),
             appearance: Appearance::default(),
             country: None,
+            virtual_rider: false,
         };
         presence.riders.insert(
             7,
@@ -1198,13 +1335,13 @@ mod tests {
                 ..Remote::new(who)
             },
         );
-        let placed = presence.place(10.0, 1.0 / 60.0, Some(&route));
+        let placed = presence.place(10.0, 1.0 / 60.0, Some(&route), None);
         assert_eq!(placed.len(), 1);
         let (on_road, ..) = ride::on_road(&route, 300.0, 1.5, 0.0);
         assert!(placed[0].position.distance(on_road) < 0.5);
         // Without the route (it is not there yet), nobody is drawn on the
         // track instead.
-        assert!(presence.place(10.0, 1.0 / 60.0, None).is_empty());
+        assert!(presence.place(10.0, 1.0 / 60.0, None, None).is_empty());
         // The cars see them where they ride, and the list where they are.
         let road = presence.on_the_road();
         assert_eq!(road.len(), 1);
@@ -1223,6 +1360,65 @@ mod tests {
         presence.leave();
         assert_eq!(presence.course(), Course::Track);
         assert!(presence.on_the_road().is_empty());
+    }
+
+    #[test]
+    fn a_virtual_rider_keeps_its_lane_and_goes_up_round_a_slower_one() {
+        let mut presence = Presence::default();
+        let who = Who {
+            id: 9,
+            username: "~9".to_string(),
+            display_name: "Lucie Martin".to_string(),
+            appearance: Appearance::default(),
+            country: Some("FR".to_string()),
+            virtual_rider: true,
+        };
+        // The server says no line: it rides its own, at the bottom.
+        let fast = RiderState {
+            lateral_m: 0.0,
+            ..said(100.0, 14.0)
+        };
+        presence.riders.insert(
+            9,
+            Remote {
+                said: Some((fast, 10.0)),
+                drawn: Drawn::at(&fast),
+                ..Remote::new(who)
+            },
+        );
+        let dt = 1.0 / 60.0;
+        let line = |placed: &[Placed]| placed[0].position;
+        let alone = presence.place(10.0, dt, None, Some((50.0, 10.0, 0.6)));
+        let own = presence.riders[&9].line.unwrap();
+        assert!((own - RIDING_LINE_M).abs() < 0.5, "{own}");
+        let _ = line(&alone);
+        // This game's rider 4 m ahead on its line, slower: up the banking.
+        for _ in 0..120 {
+            presence.place(10.0, dt, None, Some((104.0, 10.0, own)));
+        }
+        let up = presence.riders[&9].line.unwrap();
+        assert!(up > own + VIRTUAL_ASIDE_M - 0.05, "{up}");
+        // In the list, a virtual rider says it is one.
+        let session = RideSession::start(rustine_sim::Rider::default(), None, None, 0.25);
+        assert!(presence.others(&session)[0].virtual_rider);
+    }
+
+    #[test]
+    fn a_game_asks_for_the_virtual_riders_of_its_room_only_when_it_wants_them() {
+        let url = "wss://rustine.example.org/api/v1/ride/ws";
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let room = route_room(&route.name, route.length);
+        assert_eq!(ride_url(url, None, false), url);
+        assert_eq!(ride_url(url, None, true), format!("{url}?virtual=1"));
+        assert_eq!(
+            ride_url(url, Some(&route), true),
+            format!("{url}?route={room}&virtual=1")
+        );
+        assert_eq!(
+            ride_url(url, Some(&route), false),
+            format!("{url}?route={room}")
+        );
     }
 
     #[test]
@@ -1252,6 +1448,7 @@ mod tests {
             display_name: "Léa".to_string(),
             appearance: Appearance::default(),
             country: country.map(str::to_string),
+            virtual_rider: false,
         };
         assert_eq!(country_of(&who(Some("FR"))).as_deref(), Some("FR"));
         assert_eq!(country_of(&who(None)), None);
@@ -1297,6 +1494,7 @@ mod tests {
             display_name: "Léa".to_string(),
             appearance: Appearance::default(),
             country: None,
+            virtual_rider: false,
         });
         // Its clock is 1000 s ahead of this one.
         let truth = |t: f64| 100.0 + 10.0 * t;

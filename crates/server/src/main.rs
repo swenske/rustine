@@ -30,6 +30,7 @@ mod testutil;
 mod training;
 #[cfg(test)]
 mod vault_page;
+mod virtual_riders;
 mod web;
 
 use std::io::{Read, Write};

@@ -26,6 +26,9 @@ pub struct Form {
     pub display_name: String,
     pub region: String,
     pub strava_url: String,
+    /// Whether the server's virtual riders may ride their laps again: as
+    /// the account says, where the server has them.
+    pub virtual_laps: Option<bool>,
 }
 
 impl Form {
@@ -37,6 +40,7 @@ impl Form {
             display_name: user.display_name.clone(),
             region: user.region.clone().unwrap_or_default(),
             strava_url: user.strava_url.clone().unwrap_or_default(),
+            virtual_laps: user.virtual_laps,
         }
     }
 }
@@ -143,6 +147,8 @@ impl Menus {
             lang: Some(language().code().to_string()),
             birth_year: None,
             sex: None,
+            // Said only where the account said it first.
+            virtual_laps: form.virtual_laps.filter(|_| user.virtual_laps.is_some()),
         };
         let _ = config.save();
         let server = self.server.clone();

@@ -1077,7 +1077,7 @@ async fn a_player_is_written_to_in_their_language() {
     assert_eq!(server.new_mails()[0].subject, "Test: choose a new password");
 }
 
-type Socket =
+pub(super) type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Asks for the track, as a game does (a token) or as a page would (a
@@ -1087,7 +1087,7 @@ async fn track(addr: SocketAddr, headers: &[(&'static str, &str)]) -> Result<Soc
 }
 
 /// Asks for the track (`query` empty) or a route's room (`?route=…`).
-async fn ride_on(
+pub(super) async fn ride_on(
     addr: SocketAddr,
     query: &str,
     headers: &[(&'static str, &str)],
@@ -1114,7 +1114,10 @@ fn refused(answer: Result<Socket, WsError>) -> u16 {
 
 /// The next message of the server that `wanted` picks; pings and the rest
 /// are skipped.
-async fn heard(socket: &mut Socket, wanted: impl Fn(&ServerMessage) -> bool) -> ServerMessage {
+pub(super) async fn heard(
+    socket: &mut Socket,
+    wanted: impl Fn(&ServerMessage) -> bool,
+) -> ServerMessage {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(5), socket.next())
             .await
@@ -1130,7 +1133,7 @@ async fn heard(socket: &mut Socket, wanted: impl Fn(&ServerMessage) -> bool) -> 
     }
 }
 
-async fn say(socket: &mut Socket, distance_m: f64) {
+pub(super) async fn say(socket: &mut Socket, distance_m: f64) {
     let state = json!({
         "type": "state", "distance_m": distance_m, "lateral_m": 1.5, "heading": 0.0,
         "speed_mps": 11.0, "power_w": 240.0, "cadence_rpm": 90.0,

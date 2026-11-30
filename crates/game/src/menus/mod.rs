@@ -204,6 +204,8 @@ pub enum Reply {
     RouteReported(Result<(), ApiError>),
     /// A route's board, by its room.
     Board(String, Result<rustine_net::routes::Board, ApiError>),
+    /// How many ride each road now.
+    Rooms(Result<Vec<rustine_net::ride::RoomCount>, ApiError>),
     /// What all the members rode.
     Stats(Result<rustine_net::api::ServerStats, ApiError>),
     /// A rider's picture, by their user name: none when they have none.
@@ -226,6 +228,18 @@ pub enum Reply {
     /// The rider's fitness; `true` when a ride just reached the server,
     /// whose offers are shown.
     Fitness(Result<rustine_net::fitness::Fitness, ApiError>, bool),
+    /// What the account says once a first start's rider step was kept:
+    /// the account where the year or the sex changed, the fitness where
+    /// the FTP or the heart did.
+    WelcomeKept(
+        Result<
+            (
+                Option<rustine_net::api::UserInfo>,
+                Option<rustine_net::fitness::Fitness>,
+            ),
+            ApiError,
+        >,
+    ),
     /// The fitness page was kept: the account and the fitness, as they
     /// are now.
     FitnessSaved(Result<(UserInfo, rustine_net::fitness::Fitness), ApiError>),
@@ -323,6 +337,8 @@ pub struct Menus {
     pub feedback: feedback::Feedback,
     /// The routes' best times and stars, as far as the server said.
     pub boards: boards::Boards,
+    /// How many ride each road now, as far as the server said.
+    pub rooms: routes::Rooms,
     /// The tracks the player proposed, and the one on its way.
     pub proposals: proposals::Proposals,
     /// What the player lets the game tell.
@@ -1313,6 +1329,7 @@ impl Menus {
             Reply::Reported(sent) => self.reported(sent),
             Reply::RouteReported(sent) => self.route_reported(sent),
             Reply::Board(room, answer) => self.board_came(room, answer),
+            Reply::Rooms(answer) => self.rooms_came(answer),
             Reply::Stats(Ok(stats)) => self.stats = Some(stats),
             Reply::Avatar(username, answer) => self.avatar_came(username, answer),
             Reply::Card(username, answer) => self.card_came(username, answer),
@@ -1325,6 +1342,7 @@ impl Menus {
             Reply::Told(Ok(())) => {}
             Reply::Told(Err(e)) => warn!("telemetry: {}", e.message()),
             Reply::Fitness(answer, after_ride) => self.fitness_came(answer, after_ride, config),
+            Reply::WelcomeKept(answer) => self.welcome_kept(answer, config),
             Reply::FitnessSaved(answer) => self.fitness_saved(answer, config),
             Reply::Achievements(answer) => self.achievements_came(answer),
             Reply::Training(answer, changed) => self.training_came(answer, changed, config),
@@ -1451,21 +1469,27 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = Screen::Locker;
             }
-            "welcome" | "welcome-trainer" | "welcome-strava" | "welcome-picture"
-            | "welcome-locker" => {
+            "welcome" | "welcome-trainer" | "welcome-rider" | "welcome-strava"
+            | "welcome-picture" | "welcome-locker" => {
                 // A first start's way round, at one of its steps.
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true,"fitness":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.settings.connections = Some(Default::default());
                 self.welcome.step = match screen {
                     "welcome-trainer" => welcome::Step::Trainer,
+                    "welcome-rider" => {
+                        // Léa said her year, which gives her heart.
+                        self.fitness.birth_year = Some(1985);
+                        self.fitness.sex = Some("female".to_string());
+                        welcome::Step::Rider
+                    }
                     "welcome-strava" => welcome::Step::Strava,
                     "welcome-picture" => welcome::Step::Picture,
                     "welcome-locker" => welcome::Step::Locker,

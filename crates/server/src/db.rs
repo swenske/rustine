@@ -731,6 +731,12 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     );
 ",
+    // Whether a member's laps (`lap_traces`) may be ridden again by the
+    // virtual riders (`presence.rs`), under names the server makes up:
+    // yes until they say no.
+    r"
+    ALTER TABLE users ADD COLUMN virtual_laps INTEGER NOT NULL DEFAULT 1;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -759,6 +765,8 @@ pub struct User {
     pub avatar: Option<i64>,
     pub birth_year: Option<u16>,
     pub sex: Option<String>,
+    /// Whether their laps may be ridden again by the virtual riders.
+    pub virtual_laps: bool,
 }
 
 impl User {
@@ -780,6 +788,7 @@ impl User {
             rename_from: self.rename_from(now()),
             birth_year: self.birth_year,
             sex: self.sex.clone(),
+            virtual_laps: Some(self.virtual_laps),
             enrol: None,
         }
     }
@@ -843,10 +852,11 @@ fn parse_state(text: &str) -> AccountState {
 }
 
 /// How many columns `USER_COLUMNS` names: where what a query adds starts.
-const USER_COLUMN_COUNT: usize = 17;
+const USER_COLUMN_COUNT: usize = 18;
 const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, \
      u.appearance, u.lang, u.country, u.first_name, u.last_name, u.named_at, u.region, \
-     u.strava_url, (SELECT at FROM avatars WHERE user_id = u.id), u.birth_year, u.sex";
+     u.strava_url, (SELECT at FROM avatars WHERE user_id = u.id), u.birth_year, u.sex, \
+     u.virtual_laps";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -870,6 +880,7 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
         avatar: row.get(14)?,
         birth_year: row.get(15)?,
         sex: row.get(16)?,
+        virtual_laps: row.get(17)?,
     })
 }
 
@@ -1038,6 +1049,7 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         avatar: None,
         birth_year: None,
         sex: None,
+        virtual_laps: true,
     })
 }
 
@@ -1354,6 +1366,15 @@ pub fn set_names(conn: &Connection, id: i64, first: &str, last: &str) -> Result<
 }
 
 /// Where a user rides; none, they no longer say.
+/// Whether a user's laps may be ridden again by the virtual riders.
+pub fn set_virtual_laps(conn: &Connection, id: i64, lends: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET virtual_laps = ?2 WHERE id = ?1",
+        params![id, lends],
+    )?;
+    Ok(())
+}
+
 pub fn set_region(conn: &Connection, id: i64, region: Option<&str>) -> Result<()> {
     conn.execute(
         "UPDATE users SET region = ?2 WHERE id = ?1",
@@ -2705,6 +2726,22 @@ pub struct GhostLap {
     pub at: i64,
     /// The trace, compressed.
     pub trace: Vec<u8>,
+}
+
+/// The laps of a room's board whose traces are kept, compressed, the
+/// latest first, at most `limit`: what the virtual riders ride again.
+/// Only an active rider's who lends them, and only of a trainer ride, as
+/// any lap of a board.
+pub fn virtual_laps(conn: &Connection, room: &str, limit: i64) -> Result<Vec<Vec<u8>>> {
+    let mut query = conn.prepare(
+        "SELECT t.data FROM activities a \
+         JOIN users u ON u.id = a.user_id AND u.state = 'active' AND u.virtual_laps \
+         JOIN lap_traces t ON t.activity_id = a.id AND t.data IS NOT NULL \
+         WHERE a.room = ?1 AND a.best_s IS NOT NULL \
+         ORDER BY a.started_at DESC LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![room, limit], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// A rider's fastest lap of a route since `since` whose trace is kept.

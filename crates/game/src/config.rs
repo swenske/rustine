@@ -507,11 +507,20 @@ pub struct Company {
     pub pacers: Vec<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ghosts: Vec<GhostPick>,
+    /// The server's virtual riders left out (`presence.rs`): they ride
+    /// with the player unless they said no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_virtual_riders: bool,
 }
 
 impl Company {
     pub fn is_empty(&self) -> bool {
         self.pacers.is_empty() && self.ghosts.is_empty()
+    }
+
+    /// Whether the server's virtual riders ride with the player.
+    pub fn virtual_riders(&self) -> bool {
+        !self.no_virtual_riders
     }
 
     /// Chooses the pacer of `tenths` of a watt a kilo, or leaves it.
