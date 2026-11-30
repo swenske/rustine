@@ -439,8 +439,7 @@ pub struct Where {
 }
 
 /// The laps a room's virtual riders are made of: those of its board
-/// (the track's, `room` none) that ride on, of the members who lend
-/// them; none where they do not read.
+/// (the track's, `room` none) that ride on; none where they do not read.
 fn laps_of(state: &AppState, room: Option<&str>) -> Vec<Lap> {
     let board = room.map_or_else(track_room, str::to_string);
     let kept = match db::virtual_laps(&state.db(), &board, virtual_riders::LAPS_LOOKED_AT) {
@@ -581,7 +580,6 @@ mod tests {
             avatar: None,
             birth_year: None,
             sex: None,
-            virtual_laps: true,
         }
     }
 

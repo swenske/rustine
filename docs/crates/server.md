@@ -193,8 +193,8 @@ the signs a rider sends them from the icons' menu (`Emote`, one every
 asks for them (`?virtual=1`) rides there (the owner's wish of
 2026-11-30): made of the latest laps of the room's board whose trace is
 kept (`db::virtual_laps`, the track's under `track_room`; only an
-active member's who lends them, `users.virtual_laps`, yes until they
-untick it on their profile, `Profile::virtual_laps`; a lap that goes
+active member's, every member's alike: nothing of whose lap it is goes
+with it, which keeps it anonymous, the owner's word; a lap that goes
 back, or averages under 12 km/h, let go), as many as the route's
 length says (`how_many`: four on the track, one every 2.5 km of a
 route, 3 to 12), each under a name and a country it draws together

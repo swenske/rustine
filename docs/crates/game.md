@@ -512,9 +512,10 @@ pacers go, up the banking on the track); the HUD's list says each is
 one (`hud.virtual_speed`), and the player goes round them as round
 anybody. The list of roads says how many ride each now, and how many
 virtual riders with them (`menus::routes::Rooms`, asked every 15 s
-while it shows, on a server that says `virtual_riders`). Whether a
-player's own laps may be ridden again by them is their profile's
-(`profile::Form::virtual_laps`, saved with it).
+while it shows, on a server that says `virtual_riders`). Every
+member's laps may be ridden again by them, under made-up names and
+countries: nothing of whose they were goes with them (no choice to keep
+one's own out, the owner's word of 2026-11-30).
 
 `recorder.rs` keeps a ride started from the menu of an account: a line
 for each second of the ride's own clock in a journal

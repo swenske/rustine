@@ -1,4 +1,4 @@
-👥 Virtual riders ride with you: they ride again real rides of members, under made-up names. You can untick them, and keep your rides to yourself in your profile.
+👥 Virtual riders ride with you: they ride again real rides of members, under made-up names and countries. You can untick them on a route's details.
 🗺️ The list of routes says how many cyclists, and virtual riders, ride each right now.
 🚴 When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
 🗺️ At the velodrome, the bends bank up gradually, as on a real track.

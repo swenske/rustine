@@ -641,8 +641,7 @@ async fn the_climbs_of_a_route_have_their_fastest() {
 }
 
 #[tokio::test]
-async fn virtual_riders_ride_again_the_laps_of_those_who_lend_them() {
-    use rustine_net::api::UserInfo;
+async fn virtual_riders_ride_again_the_laps_of_the_board() {
     use rustine_net::ride::{RoomCount, ServerMessage};
 
     use super::flows::{heard, ride_on, say};
@@ -699,7 +698,7 @@ async fn virtual_riders_ride_again_the_laps_of_those_who_lend_them() {
     assert_eq!(
         rooms().await,
         vec![RoomCount {
-            room: room.clone(),
+            room,
             riders: 1,
             virtual_riders: 3
         }]
@@ -716,27 +715,22 @@ async fn virtual_riders_ride_again_the_laps_of_those_who_lend_them() {
     }
     assert!(rooms().await.is_empty());
 
-    // Léa keeps her laps out of them: there is nothing left to ride.
-    let (status, me) = server
-        .call(
-            "PUT",
-            "/me/profile",
-            Some(&lea.token),
-            Some(json!({ "virtual_laps": false })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(parse::<UserInfo>(me).virtual_laps, Some(false));
-    let mut socket = ride_on(addr, &asking, &[("authorization", &bearer)])
-        .await
-        .unwrap();
+    // A route nobody has a lap of: nothing to ride again.
+    let elsewhere = route_room("Ailleurs", 3_000.0);
+    let mut socket = ride_on(
+        addr,
+        &format!("?route={elsewhere}&virtual=1"),
+        &[("authorization", &bearer)],
+    )
+    .await
+    .unwrap();
     heard(&mut socket, |_| true).await;
     say(&mut socket, 500.0).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(
         rooms().await,
         vec![RoomCount {
-            room,
+            room: elsewhere,
             riders: 1,
             virtual_riders: 0
         }]

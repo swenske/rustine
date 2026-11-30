@@ -132,9 +132,6 @@ pub enum Action {
     Pacer(u8),
     /// The server's virtual riders ride with the player, or not.
     VirtualRiders(bool),
-    /// The virtual riders may ride the player's laps again, or not (the
-    /// profile's, kept with it).
-    VirtualLaps(bool),
     /// A ghost chosen or left.
     Ghost(rustine_game::config::GhostPick),
     /// The Training tab: a session picked, the FTP it is ridden at,

@@ -1,4 +1,4 @@
-👥 Virtuelle Fahrer fahren mit dir: Sie fahren echte Fahrten von Mitgliedern nach, unter erfundenen Namen. Du kannst sie abwählen und deine Fahrten in deinem Profil für dich behalten.
+👥 Virtuelle Fahrer fahren mit dir: Sie fahren echte Fahrten von Mitgliedern nach, unter erfundenen Namen und Ländern. Du kannst sie in den Details einer Strecke abwählen.
 🗺️ Die Streckenliste zeigt, wie viele Radfahrer und virtuelle Fahrer gerade auf jeder Strecke fahren.
 🚴 Holst du einen Radfahrer ein, scherst du zum Überholen aus, mit den Controllern oder von selbst, und kehrst dann auf deine Linie zurück.
 🗺️ Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn.

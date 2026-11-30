@@ -2,10 +2,11 @@
 //! (`rustine_net::ride::Rider::virtual_rider`): riders the server makes
 //! up, each riding again a whole lap of the room's board, second by
 //! second (`lap_traces`, the laps ghosts are made of), under a name and a
-//! country it makes up, in colours it draws. Only the laps of members
-//! who lend them (`users.virtual_laps`, yes until they say no), and
-//! nothing of whose lap it was goes with it. They are played back, not
-//! simulated: each is where its lap was as many seconds in.
+//! country it makes up, in colours it draws: nothing of whose lap it was
+//! goes with it, which keeps it anonymous (the owner's word of
+//! 2026-11-30: no member's choice to keep their laps out). They are
+//! played back, not simulated: each is where its lap was as many seconds
+//! in.
 //!
 //! A room's riders set off from around the first who asks for them: a
 //! little ahead and behind on a route, round the lap on the track; they

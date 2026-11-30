@@ -14,8 +14,7 @@ use rustine_game::menus::rides::day_of;
 use rustine_game::tr;
 
 use super::super::ui::{
-    Actions, Panel, SOFT, Shell, TEXT, button, check, keyed, link, primary, row, spring, strong,
-    word,
+    Actions, Panel, SOFT, Shell, TEXT, button, keyed, link, primary, row, spring, strong, word,
 };
 use super::super::{Action, Field};
 use super::avatar::avatar;
@@ -206,18 +205,6 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
         r.add_child(&keyed(open, "fitness"));
         r.add_child(&spring());
         b.add_child(&r);
-    }
-    // Whether the virtual riders may ride their laps again, where the
-    // server has them.
-    if let Some(lends) = m.profile.virtual_laps {
-        heading(b, t("routes.virtual_riders"));
-        b.add_child(&check(
-            t("profile.virtual_laps"),
-            lends,
-            actions,
-            Action::VirtualLaps,
-        ));
-        muted(b, t("profile.virtual_laps_hint"));
     }
     // What they achieve, on a page of its own.
     if m.takes_achievements() {

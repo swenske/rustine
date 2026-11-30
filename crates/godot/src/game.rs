@@ -3209,7 +3209,6 @@ impl RustineGame {
                 self.config.company.no_virtual_riders = !on;
                 let _ = self.config.save();
             }
-            Action::VirtualLaps(lends) => self.menus.profile.virtual_laps = Some(lends),
             Action::Ghost(pick) => {
                 self.config.company.toggle_ghost(pick);
                 let _ = self.config.save();
