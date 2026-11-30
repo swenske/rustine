@@ -20,10 +20,12 @@
 //! line); the higher the line, the more it climbs (3.3 m along the wall).
 
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 
 use glam::{Quat, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
+use crate::solids::Solids;
 
 /// A lap: the server counts a rider's laps by the same.
 pub const LAP_M: f32 = rustine_net::activity::TRACK_LAP_M;
@@ -126,6 +128,82 @@ pub fn surface(s: f32, d: f32) -> (Vec3, Vec3) {
     let across = st.outward * cos + Vec3::Y * sin;
     let normal = Vec3::Y * cos - st.outward * sin;
     (st.inner + across * d, normal)
+}
+
+/// Where a point is against the track, seen from above: how far along
+/// its inner edge (as `station` has it) and how far out from it,
+/// horizontally (less than 0 in the infield).
+pub fn across(x: f32, z: f32) -> (f32, f32) {
+    let st = straight_m();
+    let bend = PI * RADIUS_M;
+    if x.abs() <= st / 2.0 {
+        if z >= 0.0 {
+            // The first straight, along z = R, ridden east.
+            (x + st / 2.0, z - RADIUS_M)
+        } else {
+            // The second, along z = -R, ridden west.
+            (st + bend + (st / 2.0 - x), -z - RADIUS_M)
+        }
+    } else {
+        let east = x > 0.0;
+        let dx = if east { x - st / 2.0 } else { x + st / 2.0 };
+        let a = (-z).atan2(dx);
+        let s = if east {
+            st + (a + PI / 2.0) * RADIUS_M
+        } else {
+            2.0 * st + bend + (a.rem_euclid(2.0 * PI) - PI / 2.0) * RADIUS_M
+        };
+        (s.rem_euclid(LAP_M), dx.hypot(z) - RADIUS_M)
+    }
+}
+
+/// How high the wall stands over the boards' outer edge, metres
+/// (`track_mesh`).
+const WALL_M: f32 = 1.0;
+/// How far out of the track a camera still keeps over its boards'
+/// slope, metres.
+const SLOPE_BEYOND_M: f32 = 14.0;
+
+/// How high a camera keeps above at (x, z), at least, less its own
+/// margin: the infield, the boards; out of the track, as if the boards
+/// went on, over the wall's height, so that a camera out there looks over
+/// the wall and down at its rider rather than through the boards; then
+/// the ground.
+pub fn camera_floor(x: f32, z: f32) -> f32 {
+    let ground = crate::environment::height(x, z);
+    let (s, out) = across(x, z);
+    if out <= 0.0 {
+        return ground.max(0.0);
+    }
+    let bank = station(s).bank;
+    let edge = WIDTH_M * bank.cos();
+    let boards = out * bank.tan();
+    if out <= edge - 0.3 {
+        boards.max(ground)
+    } else if out <= edge + SLOPE_BEYOND_M {
+        (boards + WALL_M).max(ground)
+    } else {
+        ground
+    }
+}
+
+/// What a camera keeps out of at the velodrome: its boards and wall, its
+/// stand, its big screen and banners, its lap counter.
+pub fn solids() -> &'static Solids {
+    static SOLIDS: OnceLock<Solids> = OnceLock::new();
+    SOLIDS.get_or_init(|| {
+        let mut solids = Solids::new();
+        for mesh in [
+            track_mesh(&Palette::default()),
+            stand_mesh(),
+            banners_mesh(),
+            crate::big_screen::mesh(),
+            crate::lap_board::LapBoard::velodrome().mesh(),
+        ] {
+            solids.add_all(&mesh);
+        }
+        solids
+    })
 }
 
 /// Where the velodrome is said to be: Lurenberg, in Listenbourg, a country
@@ -780,6 +858,42 @@ pub fn banners_mesh() -> FlatMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_is_found_again_along_the_track_and_out_from_it() {
+        let mut s = 0.0;
+        while s < LAP_M {
+            let station = station(s);
+            for out in [-3.0, -0.5, 0.0, 2.0, 5.0, 9.0] {
+                let p = station.inner + station.outward * out;
+                let (along, from) = across(p.x, p.z);
+                // Along: the same, but for a lap's end, which is its start.
+                let gap = (along - s).abs();
+                assert!(gap.min(LAP_M - gap) < 1e-3, "{s} {out}: {along}");
+                assert!((from - out).abs() < 1e-3, "{s} {out}: {from}");
+            }
+            s += 1.7;
+        }
+    }
+
+    #[test]
+    fn a_camera_keeps_over_the_boards_and_out_of_the_track_over_its_wall() {
+        let mut s = 0.0;
+        while s < LAP_M {
+            for d in [0.0, 1.0, 3.0, 5.0, WIDTH_M - 0.4] {
+                let (on, _) = surface(s, d);
+                assert!(camera_floor(on.x, on.z) >= on.y - 1e-3, "{s} {d}");
+            }
+            // Just out of the track: the wall's top and more.
+            let station = station(s);
+            let (edge, _) = surface(s, WIDTH_M);
+            let out = edge + station.outward * 0.5;
+            assert!(camera_floor(out.x, out.z) > edge.y + WALL_M, "{s}");
+            s += 2.3;
+        }
+        // In the infield, the ground's height.
+        assert!(camera_floor(0.0, 0.0).abs() < 0.2);
+    }
 
     #[test]
     fn the_finish_line_is_where_the_server_s_virtual_laps_begin() {

@@ -34,6 +34,7 @@ use godot::classes::{
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use rustine_game::args::Args;
+use rustine_game::camera::{self, Keeper};
 use rustine_game::company::Company;
 use rustine_game::config::{Config, SeasonChoice};
 use rustine_game::daylight::{Clock, Daylight, EVENING};
@@ -96,6 +97,7 @@ use crate::mesh::{Materials, array_mesh, glow_at};
 use crate::night::{NightLights, placed};
 use crate::photo::{PhotoView, Scene};
 use crate::rider::{Body, Rig};
+use crate::rush::RushView;
 use crate::together::Together;
 use crate::world::Drawn;
 
@@ -235,6 +237,11 @@ pub struct RustineGame {
     camera: Option<Gd<Camera3D>>,
     /// Where the camera is, once it is somewhere.
     eye: Option<Vec3>,
+    /// What keeps the ride's camera out of what is built and the ground.
+    keeper: Keeper,
+    /// Where the rider was at the last frame: what the speed camera rides
+    /// along with.
+    followed: Option<Vec3>,
     shots: Option<Shots>,
     /// Seconds since the game started: what riding together says its
     /// words with (`presence.rs`), so in f64 (an f32 summed a frame at a
@@ -262,6 +269,9 @@ pub struct RustineGame {
     gpu: String,
     /// The frames a second, in a corner, when the settings say so.
     fps: Option<FpsView>,
+    /// The speed camera's blur, and how much speed it makes felt, eased.
+    rush: Option<RushView>,
+    felt: f32,
     /// When the frame before began: how long a frame is, from one to the
     /// next, by the clock (what Godot says of it is smoothed, and held
     /// under an eighth of a second).
@@ -418,6 +428,8 @@ impl INode3D for RustineGame {
             body: None,
             camera: None,
             eye: None,
+            keeper: Keeper::default(),
+            followed: None,
             shots: None,
             seconds: 0.0,
             held: [false; 4],
@@ -430,6 +442,8 @@ impl INode3D for RustineGame {
             pointer_hidden: false,
             gpu: String::new(),
             fps: None,
+            rush: None,
+            felt: 0.0,
             frame_began: None,
             display: Display::default(),
             displayed_at: f64::NEG_INFINITY,
@@ -644,6 +658,9 @@ impl INode3D for RustineGame {
         }
         self.base_mut().add_child(&fps.layer);
         self.fps = Some(fps);
+        let rush = RushView::new();
+        self.base_mut().add_child(&rush.layer);
+        self.rush = Some(rush);
 
         // The routes of this computer, then the server's kept here, and the
         // col the game makes.
@@ -1683,11 +1700,28 @@ impl INode3D for RustineGame {
             (Some(photo), Some(route)) if on_road => {
                 Some((photo.pivot, photo.eye_over(|x, z| route.grid.height(x, z))))
             }
-            (Some(photo), None) if riding => {
-                Some((photo.pivot, photo.eye_over(environment::height)))
-            }
+            (Some(photo), None) if riding => Some((
+                photo.pivot,
+                photo.eye_over(rustine_game::velodrome::camera_floor),
+            )),
             _ => None,
         };
+        // Where the rider is on the road, and the ground's height: what
+        // the ride's cameras go by.
+        let road = route.as_deref().filter(|_| on_road).map(|route| {
+            (
+                route,
+                self.session.road_m(),
+                self.session.lateral_m - rustine_world::ROAD_HALF_WIDTH,
+            )
+        });
+        let ground = |x: f32, z: f32| match road {
+            Some((route, ..)) => route.grid.height(x, z),
+            None => rustine_game::velodrome::camera_floor(x, z),
+        };
+        // The views the options hold, to look at something.
+        let fixed_view = (on_road && (self.args.aside || self.args.above || self.args.high))
+            || (!on_road && self.args.stand);
         let (target, wanted) = if let Some(view) = photo_view {
             // The photo mode: where it puts the camera.
             view
@@ -1735,44 +1769,14 @@ impl INode3D for RustineGame {
             let wanted =
                 pose.position - pose.forward * 260.0 + Vec3::Y * 210.0 + pose.outward * 60.0;
             (target, wanted)
-        } else if riding
-            && let Some((target, eye)) = {
-                // The camera the player took from the icons' menu.
-                let road = route.as_deref().filter(|_| on_road).map(|route| {
-                    (
-                        route,
-                        self.session.road_m(),
-                        self.session.lateral_m - rustine_world::ROAD_HALF_WIDTH,
-                    )
-                });
-                let ground = |x: f32, z: f32| match route.as_deref().filter(|_| on_road) {
-                    Some(route) => route.grid.height(x, z),
-                    None => environment::height(x, z),
-                };
-                rustine_game::camera::place(
-                    self.config.hud.camera,
-                    &pose,
-                    road,
-                    self.seconds as f32,
-                    ground,
-                )
-            }
-        {
-            (target, eye)
-        } else if on_road {
-            // Over the road behind the rider, looking up the road and at
-            // the country ahead (`RiderPose::chase`).
-            let behind = pose.position - pose.forward * 8.5 + Vec3::Y * 4.4;
-            let (eye, look) = pose
-                .chase
-                .unwrap_or((behind, pose.position + pose.forward * 7.0));
-            (look, eye)
         } else {
-            // Behind the rider, above and outside the track.
-            let target = pose.position + Vec3::Y;
-            (
-                target,
-                target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0,
+            // The camera the player took from the icons' menu.
+            camera::aim(
+                self.config.hud.camera,
+                &pose,
+                road,
+                self.seconds as f32,
+                ground,
             )
         };
         // Gliding there; but a jump is a cut, not a flight through the
@@ -1782,13 +1786,62 @@ impl INode3D for RustineGame {
         } else {
             CUT
         };
+        // The speed camera rides along with its rider: only where it stands
+        // from them glides, so that it stays as near at any speed (the
+        // others lag behind a little as the ride goes faster).
+        let along = match self.followed {
+            Some(was)
+                if riding
+                    && !fixed_view
+                    && photo_view.is_none()
+                    && self.config.hud.camera == camera::View::Speed =>
+            {
+                pose.position - was
+            }
+            _ => Vec3::ZERO,
+        };
+        self.followed = Some(pose.position);
         let eye = match self.eye {
             Some(eye) if eye.distance(wanted) <= cut && photo_view.is_none() => {
-                eye.lerp(wanted, 1.0 - (-3.0 * dt).exp())
+                (eye + along).lerp(wanted, 1.0 - (-3.0 * dt).exp())
             }
-            _ => wanted,
+            _ => {
+                self.keeper = Keeper::default();
+                wanted
+            }
         };
         self.eye = Some(eye);
+        // The ride's camera never goes into what is built nor under the
+        // ground; the photo mode's goes where the player puts it.
+        let solids = match road {
+            _ if !riding || fixed_view || photo_view.is_some() || screen == Screen::Locker => None,
+            Some(_) => self.course.as_ref().map(|course| &course.solids),
+            None => Some(rustine_game::velodrome::solids()),
+        };
+        let eye = match solids {
+            Some(solids) => {
+                let bored = road.is_some_and(|(route, at, _)| camera::near_a_tunnel(route, at));
+                let line = |a: Vec3, b: Vec3| camera::blocked(solids, ground, bored, a, b);
+                // Where it will have to be a moment later, the ride going on.
+                let metres = f64::from(self.session.motion.speed_mps * camera::AHEAD_S);
+                let soon = (world_dt > 0.0 && metres > 0.1).then(|| {
+                    let (.., ahead) = self.session.pose_ahead(
+                        route.as_deref(),
+                        riding,
+                        self.world_seconds,
+                        metres,
+                    );
+                    let road = road.map(|(route, at, across)| (route, at + metres, across));
+                    let seconds = self.seconds as f32 + camera::AHEAD_S;
+                    let (_, eye) =
+                        camera::aim(self.config.hud.camera, &ahead, road, seconds, ground);
+                    (ahead.position + Vec3::Y * camera::PIVOT_UP_M, eye)
+                });
+                let pivot = pose.position + Vec3::Y * camera::PIVOT_UP_M;
+                self.keeper.keep(pivot, eye, soon, dt, line)
+            }
+            None => eye,
+        };
         // Nothing falls in a tunnel.
         let sheltered = route
             .as_ref()
@@ -1893,7 +1946,28 @@ impl INode3D for RustineGame {
             let road = route.as_deref().filter(|_| riding);
             companions.step(self.company.as_ref(), &self.session, road, dt, eye, lit);
         }
-        let fov = self.photo.as_ref().map_or(FOV_DEG, Photo::fov_deg);
+        // The speed camera: the picture wider and its edges streaming the
+        // faster the ride goes (the world's own speed, not the frame's).
+        let view = self.config.hud.camera;
+        let rushing = solids.is_some() && world_dt > 0.0;
+        let rush = if rushing {
+            camera::rush(view, self.session.motion.speed_mps)
+        } else {
+            0.0
+        };
+        self.felt = if solids.is_some() {
+            self.felt + (rush - self.felt) * (1.0 - (-2.0 * dt).exp())
+        } else {
+            0.0
+        };
+        if let Some(blur) = &mut self.rush {
+            blur.show(if rushing { self.felt } else { 0.0 });
+        }
+        let fov = match &self.photo {
+            Some(photo) => photo.fov_deg(),
+            None if solids.is_some() => camera::fov_deg(view, self.felt, FOV_DEG),
+            None => FOV_DEG,
+        };
         let looking = Eye {
             at: eye,
             forward: (target - eye).normalize_or(Vec3::NEG_Z),
@@ -2065,7 +2139,7 @@ impl INode3D for RustineGame {
                     &pose,
                     None,
                     self.seconds as f32,
-                    environment::height,
+                    rustine_game::velodrome::camera_floor,
                 )
                 .map(|(target, eye)| (eye, target)),
                 _ => None,

@@ -3,5 +3,7 @@
 🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler, aux manettes ou automatiquement, puis tu reprends ta ligne.
 🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste.
 🏆 Au vélodrome, les temps se lisent au centième de seconde, et un nom trop long défile sur le grand écran.
+🎮 Nouvelle caméra Vitesse : basse et tout près derrière toi, son image s'élargit et ses bords filent d'autant plus que tu vas vite.
 👋 Au premier lancement, le jeu demande ton poids, ton année de naissance, ton sexe, ta FTP et ta FC max, et dit à quoi ils servent.
 🔧 Corrigé : le vélodrome montre ses meilleurs temps dans Parcours.
+🔧 Corrigé : la caméra ne passe plus dans les maisons ni les murs, ni sous la piste du vélodrome : elle passe au-dessus ou se rapproche de toi.

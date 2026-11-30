@@ -13,7 +13,15 @@ true in the commit that changes the code, as `CLAUDE.md` itself.
 `course.rs`), the light of the hour and the weather (`light.rs`, its
 sky a shader, `shaders/sky.gdshader`, on the velodrome and behind the
 menus as on a route; `sky.rs`, the rainbow and the shooting star added
-to it), the night's lights (`night.rs`), life and traffic, the
+to it), the night's lights (`night.rs`), the speed camera's blur
+(`rush.rs`: a canvas layer, -1, over the world and under the menus and
+the HUD, a rectangle whose shader, `shaders/rush.gdshader`, reads the
+picture and streams it out from where the ride heads, untouched round
+the rider, more towards the corners and the faster the ride, as
+`rustine_game::camera::rush` says, eased over half a second; hidden in
+every other camera, in the photo mode and while the world stands
+still; the ride's camera kept out of what is built after it glides,
+`camera::Keeper`, by `game.rs`), life and traffic, the
 riders (`rider.rs`, leaning into the bends of a road as fast as they
 ride them, `ride::lean_into`; `together.rs` for the others, their
 names above them, their country's flag before: `flags.rs`, one picture

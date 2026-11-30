@@ -3,5 +3,7 @@
 🚴 When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
 🗺️ At the velodrome, the bends bank up gradually, as on a real track.
 🏆 At the velodrome, times read to the hundredth of a second, and a name too long scrolls on the big screen.
+🎮 New Speed camera: low and close behind you, its picture widens and its edges stream past the faster you go.
 👋 On the first start, the game asks for your weight, year of birth, sex, FTP and max heart rate, and says what they are for.
 🔧 Fixed: the velodrome shows its best times in Routes.
+🔧 Fixed: the camera no longer goes into houses or walls, nor under the velodrome's track: it rises over them or comes closer to you.

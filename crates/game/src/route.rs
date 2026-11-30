@@ -25,6 +25,7 @@ use crate::geometry::{FlatMesh, mix, rgb, shining};
 use crate::night::Nightscape;
 use crate::prepare::Step;
 use crate::season::{Look, Season};
+use crate::solids::Solids;
 
 /// Where a rider starts across the road, metres from its left edge: at
 /// its right edge, where one stops, as close to it as one may ride.
@@ -51,6 +52,27 @@ const _: () =
 /// The side of the squares the world is drawn in: what stands on those
 /// out of sight is left out.
 pub const TILE_M: f32 = 320.0;
+/// How far from the road's middle what stands is kept for the cameras to
+/// keep out of (`solids.rs`), metres: as far as they go from a rider.
+const CAMERAS_REACH_M: f32 = 20.0;
+/// The parts of a world that stand, which a camera keeps out of; not the
+/// trees, which it goes through as through leaves, nor what lives, nor
+/// what is no higher than the ground.
+const STANDING: [&str; 13] = [
+    "bridges",
+    "tunnels",
+    "railways",
+    "cemeteries",
+    "campsites",
+    "walls",
+    "waterworks",
+    "fences",
+    "roundabouts",
+    "buildings",
+    "towers",
+    "boulders and trunks",
+    "landmarks",
+];
 /// The terrain keeps its detail this close to the road, metres.
 pub const NEAR_M: f32 = 420.0;
 /// Trees get their full shape this close to the road.
@@ -6975,6 +6997,8 @@ pub struct World {
     /// How many triangles each part has, for the log.
     pub shares: Vec<(&'static str, usize)>,
     pub triangles: usize,
+    /// What a camera keeps out of near the road (`solids.rs`).
+    pub solids: Solids,
 }
 
 impl World {
@@ -7102,6 +7126,19 @@ impl World {
             ("life", still),
             ("points of interest", signs),
         ];
+        // What a camera keeps out of, near the road: what stands, as it
+        // is drawn, and the lap board over it.
+        let near = Within::of(route, CAMERAS_REACH_M);
+        let mut solids = Solids::new();
+        for (name, part) in &parts {
+            if STANDING.contains(name) {
+                solids.add(part, |x, z| near.has(x, z));
+            }
+        }
+        if let Some(board) = crate::lap_board::LapBoard::of_route(route) {
+            solids.add_all(&board.mesh());
+        }
+        info!("cameras keep out of {} triangles", solids.len());
         let (mut whole, mut shares) = (
             FlatMesh::new(),
             vec![
@@ -7172,6 +7209,7 @@ impl World {
                 .collect(),
             shares,
             triangles,
+            solids,
         }
     }
 }

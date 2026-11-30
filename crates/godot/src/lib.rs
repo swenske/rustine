@@ -43,6 +43,7 @@ mod painted;
 mod photo;
 mod rider;
 mod rotors;
+mod rush;
 mod sky;
 mod smoke;
 mod sound;

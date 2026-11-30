@@ -34,8 +34,8 @@ pub fn items() -> Vec<Item> {
         .collect()
 }
 
-/// How many of each, per row of the two rows' look.
-const ROW: usize = 6;
+/// How many cameras the two rows' look has over its signs.
+const CAMERAS: usize = View::ALL.len();
 
 /// What a press did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,9 +110,12 @@ impl IconMenu {
             }
             (Move::Left, _) => self.at = self.at.saturating_sub(1),
             (Move::Right, _) => self.at = (self.at + 1).min(last),
-            // Two rows: up and down between them, the same column.
-            (Move::Down, Look::B) if self.at < ROW => self.at += ROW,
-            (Move::Up, Look::B) if self.at >= ROW => self.at -= ROW,
+            // Two rows: up and down between them, the same column (the
+            // last sign under the cameras beyond the signs).
+            (Move::Down, Look::B) if self.at < CAMERAS => {
+                self.at = CAMERAS + self.at.min(Emote::ALL.len() - 1);
+            }
+            (Move::Up, Look::B) if self.at >= CAMERAS => self.at -= CAMERAS,
             (Move::Down, _) => self.open = false,
             (Move::Up, _) | (Move::PrevTab | Move::NextTab, _) => {}
         }
@@ -175,7 +178,7 @@ mod tests {
             Pressed::Took(Item::View(View::Close))
         );
         assert!(menu.is_open());
-        for _ in 0..6 {
+        for _ in 0..View::ALL.len() {
             menu.press(Move::Right, Look::A, View::Close);
         }
         assert_eq!(
@@ -201,9 +204,15 @@ mod tests {
         // Two rows: down to the sign under the camera, up again.
         menu.open(View::Front);
         menu.press(Move::Down, Look::B, View::Front);
-        assert_eq!(items()[menu.chosen()], Item::Emote(Emote::Strong));
+        assert_eq!(items()[menu.chosen()], Item::Emote(Emote::Phew));
         menu.press(Move::Up, Look::B, View::Front);
         assert_eq!(items()[menu.chosen()], Item::View(View::Front));
+        // The last camera has no sign under it: the last one.
+        menu.open(View::Orbit);
+        menu.press(Move::Down, Look::B, View::Orbit);
+        assert_eq!(items()[menu.chosen()], Item::Emote(Emote::Cheers));
+        menu.press(Move::Up, Look::B, View::Orbit);
+        menu.open(View::Front);
         // Down from the second row closes it.
         menu.press(Move::Down, Look::B, View::Front);
         menu.press(Move::Down, Look::B, View::Front);

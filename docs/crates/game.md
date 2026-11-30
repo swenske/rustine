@@ -252,12 +252,36 @@ and the speed say their means beside them (`hud::Figure::mean`), as
 the power does. The icons'
 menu (`icon_menu.rs`): ▲ on the Ride's pad, or Tab, opens it in a
 ride, its look the reminder's; the cameras (`camera.rs`: behind as
-ever, close, beside, in front, a drone, turning round; over the road
-itself on a route, above the ground everywhere but in a tunnel, where
-the ground is the hill over the bore: there close and in front keep
-the road's height, and the others give way to the camera behind from
-40 m before the tunnel to 40 m after it, tested; the one taken kept,
-`Layout::camera`), then the signs to send (`rustine_net::ride::Emote`,
+ever, close, speed (low and three metres behind, its picture wider
+and its edges streaming past the faster the ride goes, from 15 to
+60 km/h, `rush` and `fov_deg`: 58° high standing still to 74°, the
+others 45°; crates/godot's `rush.rs` blurs the edges), beside (on the
+track, on the infield's side), in front, a drone, turning round;
+`aim` says where the one taken stands and looks; over the road itself
+on a route, above the ground everywhere (on the track, above its
+boards, and out of it above their slope carried on over the wall's
+height, `velodrome::camera_floor`: it looks over the wall) but in a
+tunnel, where the ground is the hill over the bore: there close, speed
+and in front keep the road's height, and the others give way to the
+camera behind from 40 m before the tunnel to 40 m after it, tested;
+the one taken kept, `Layout::camera`). A ride's camera never goes into
+what is built nor under the ground (`Keeper`): what stands within
+20 m of the road is kept as it is drawn, its triangles in squares of
+4 m (`solids.rs`; houses, walls, fences, bridges, tunnels, railways,
+landmarks, towers, cemeteries, campsites, waterworks, roundabouts,
+boulders and trunks, the lap board; at the velodrome its boards and
+wall, stand, big screen, banners and lap counter); not the trees,
+which it goes through as through leaves, nor a triangle thinner than
+25 cm (a post, a wire, a frame), which it would jump for. Where the
+line from the rider's head to it meets one, or the ground (not near a
+tunnel), it rises over it, up to 3 m by half metres, else comes
+nearer the rider, at once, and goes back over a second or so once it
+is past; what the same camera will meet 0.6 s on (`RideSession::
+pose_ahead`) it moves for smoothly beforehand. Tested on the track
+for every camera on four lines (over the boards, never on the rider)
+and in the importer's village. Not the photo mode's, which goes where
+the player puts it (over the boards too), nor those the options hold.
+Then the signs to send (`rustine_net::ride::Emote`,
 shown rising from the rider and, to those riding together, over their
 name, `presence::EMOTE_SHOWN_S`); B closes it before it asks whether
 the ride is to end; the mouse works it too, a click on its reminder

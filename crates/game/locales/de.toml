@@ -1653,6 +1653,7 @@ continue = "Weiter"
 [camera]
 behind = "Hinten"
 close = "Nah"
+speed = "Tempo"
 side = "Seite"
 front = "Vorn"
 drone = "Drohne"

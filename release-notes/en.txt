@@ -1,3 +1,3 @@
-Virtual riders ride again real rides of members with you, and the list of routes says how many cyclists ride each.
-You move aside to pass a cyclist; at the velodrome, the bends bank up as on a real track and times read to the hundredth.
-The first start asks for your weight, age, FTP and max heart rate. Fixed: the velodrome's best times in Routes.
+Virtual riders ride again real rides of members with you; the list of routes says how many cyclists ride each.
+You move aside to pass; at the velodrome, the bends bank up as on a real track and times read to the hundredth.
+New Speed camera; the first start asks for your weight, FTP and max heart rate. Fixed: the camera inside walls, the velodrome's times.

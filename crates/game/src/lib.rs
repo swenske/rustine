@@ -77,6 +77,7 @@ pub mod session;
 pub mod session_road;
 pub mod shared_routes;
 pub mod smoke;
+pub mod solids;
 pub mod sound;
 pub mod souvenirs;
 pub mod steeple;

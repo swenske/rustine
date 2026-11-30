@@ -11,6 +11,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::lap_board::LapBoard;
 use rustine_game::life::Mover;
 use rustine_game::prepare::Ready;
+use rustine_game::solids::Solids;
 use rustine_game::traffic::{Car, Network};
 use rustine_world::Route;
 use tracing::info;
@@ -40,6 +41,8 @@ pub struct Course {
     pub rotors: Rotors,
     /// The hands of its steeples' clocks.
     pub clocks: Clocks,
+    /// What the camera keeps out of near the road.
+    pub solids: Solids,
 }
 
 impl Course {
@@ -55,6 +58,7 @@ impl Course {
 pub struct Placing {
     route: Arc<Route>,
     building: Building,
+    solids: Solids,
     movers: Vec<Mover>,
     network: Network,
     cars: Vec<Car>,
@@ -64,14 +68,16 @@ impl Placing {
     pub fn new(ready: Ready) -> Self {
         let Ready {
             route,
-            world,
+            mut world,
             movers,
             network,
             cars,
         } = ready;
+        let solids = std::mem::take(&mut world.solids);
         Self {
             route,
             building: Building::new(world),
+            solids,
             movers,
             network,
             cars,
@@ -129,6 +135,7 @@ impl Placing {
             board,
             rotors,
             clocks,
+            solids: self.solids,
         }
     }
 }

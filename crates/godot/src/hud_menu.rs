@@ -37,6 +37,16 @@ const RING_RADIUS: f32 = 285.0;
 const TOAST_S: f32 = 2.2;
 const FLIGHT_S: f32 = 2.4;
 
+/// The menu's two groups: their names, where each starts among the
+/// items, and how many it holds.
+fn groups_of_items() -> [(&'static str, usize, usize); 2] {
+    let cameras = View::ALL.len();
+    [
+        (t("hud.menu_cameras"), 0, cameras),
+        (t("hud.menu_signs"), cameras, items().len() - cameras),
+    ]
+}
+
 /// A camera's picture: the rider seen from above (a bike and a head), and
 /// where the camera stands, its eye towards the rider. Drawn in a square
 /// of 48, `side` big.
@@ -86,6 +96,21 @@ pub fn camera_icon(view: View, side: f32, colour: Color) -> Gd<Control> {
             shapes.push(rect(19.5, 37.0, 9.0, 6.5));
             shapes.push(vec![(21.0, 37.0), (19.5, 34.5)]);
             shapes.push(vec![(27.0, 37.0), (28.5, 34.5)]);
+        }
+        View::Speed => {
+            // Very close behind, and the world streaming past.
+            shapes.extend(rider(0.0, -7.0, 1.4));
+            shapes.push(rect(19.5, 38.5, 9.0, 6.0));
+            shapes.push(vec![(21.0, 38.5), (20.0, 36.0)]);
+            shapes.push(vec![(27.0, 38.5), (28.0, 36.0)]);
+            for (x0, y0, x1, y1) in [
+                (9.0, 6.0, 13.0, 16.0),
+                (5.0, 16.0, 10.0, 27.0),
+                (39.0, 6.0, 35.0, 16.0),
+                (43.0, 16.0, 38.0, 27.0),
+            ] {
+                shapes.push(vec![(x0, y0), (x1, y1)]);
+            }
         }
         View::Side => {
             shapes.extend(rider(7.0, 0.0, 1.0));
@@ -319,8 +344,9 @@ impl MenuView {
                     rgba(INK, 200),
                 );
                 self.menu.add_child(&band);
+                let gaps = (all.len() - 1) as f32;
                 for (k, item) in all.iter().enumerate() {
-                    let a = (152.0 + k as f32 * 236.0 / 11.0).to_radians();
+                    let a = (152.0 + k as f32 * 236.0 / gaps).to_radians();
                     let at = centre + Vector2::new(a.cos(), a.sin()) * RING_RADIUS;
                     let mut c = cell(*item, RING_CELL, true, false);
                     clickable(&mut c.root, &self.clicked, Click::Item(k));
@@ -357,12 +383,12 @@ impl MenuView {
             Look::B => {
                 let mut shell = panel(235, (20.0, 16.0));
                 let mut inside = column(12);
-                for (group, from) in [(t("hud.menu_cameras"), 0), (t("hud.menu_signs"), 6)] {
+                for (group, from, count) in groups_of_items() {
                     let mut line_of = row(12);
                     let mut name = caption(group, 13);
                     name.set_custom_minimum_size(Vector2::new(96.0, 0.0));
                     line_of.add_child(&name);
-                    for (k, item) in all.iter().enumerate().skip(from).take(6) {
+                    for (k, item) in all.iter().enumerate().skip(from).take(count) {
                         let mut c = cell(*item, CELL + 4.0, false, true);
                         clickable(&mut c.root, &self.clicked, Click::Item(k));
                         line_of.add_child(&c.root);
@@ -384,17 +410,14 @@ impl MenuView {
                 let mut shell = panel(235, (20.0, 14.0));
                 let mut inside = column(12);
                 let mut groups = row(20);
-                for (k, (group, from)) in [(t("hud.menu_cameras"), 0), (t("hud.menu_signs"), 6)]
-                    .into_iter()
-                    .enumerate()
-                {
+                for (k, (group, from, count)) in groups_of_items().into_iter().enumerate() {
                     if k == 1 {
                         groups.add_child(&crate::hud_kit::rule(true));
                     }
                     let mut stack = column(8);
                     stack.add_child(&caption(group, 13));
                     let mut cells = row(10);
-                    for (k, item) in all.iter().enumerate().skip(from).take(6) {
+                    for (k, item) in all.iter().enumerate().skip(from).take(count) {
                         let mut c = cell(*item, CELL, false, true);
                         clickable(&mut c.root, &self.clicked, Click::Item(k));
                         cells.add_child(&c.root);

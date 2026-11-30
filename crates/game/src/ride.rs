@@ -695,14 +695,26 @@ impl RideSession {
         riding: bool,
         seconds: f32,
     ) -> (Vec3, Quat, RiderPose) {
+        self.pose_ahead(route, riding, seconds, 0.0)
+    }
+
+    /// The same `metres` further on, on the same line: where a camera
+    /// will have to stand a moment later (`camera::Keeper`).
+    pub fn pose_ahead(
+        &self,
+        route: Option<&Route>,
+        riding: bool,
+        seconds: f32,
+        metres: f64,
+    ) -> (Vec3, Quat, RiderPose) {
         if let Some(route) = route.filter(|_| riding) {
+            let at = self.road_m() + metres;
             let (position, rotation, forward, right) =
-                on_road(route, self.road_m(), self.lateral_m, self.heading);
+                on_road(route, at, self.lateral_m, self.heading);
             let across = self.lateral_m - rustine_world::ROAD_HALF_WIDTH;
             let rotation = rider::leaning(leaned(rotation, self.lean), self.stand);
             // The camera follows over the road itself and looks up it: it
             // turns as the road does, and never stands in a house.
-            let at = self.road_m();
             let eye = road_point(
                 route,
                 at - CAMERA_BEHIND_M,
@@ -719,7 +731,7 @@ impl RideSession {
             return (position, rotation, pose);
         }
         let (distance, line, heading) = if riding {
-            (self.track_m(), self.lateral_m, self.heading)
+            (self.track_m() + metres, self.lateral_m, self.heading)
         } else {
             (self.backdrop_m, RIDING_LINE_M, 0.0)
         };

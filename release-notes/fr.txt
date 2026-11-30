@@ -1,3 +1,3 @@
-Des joueurs virtuels refont avec toi de vraies sorties de membres, et la liste des parcours dit combien de cyclistes y roulent.
-Tu te décales pour doubler un cycliste ; au vélodrome, les virages se relèvent comme sur une vraie piste et les temps se lisent au centième.
-Le premier lancement demande ton poids, ton âge, ta FTP et ta FC max. Corrigé : les meilleurs temps du vélodrome dans Parcours.
+Des joueurs virtuels refont avec toi de vraies sorties de membres ; la liste des parcours dit combien de cyclistes y roulent.
+Tu te décales pour doubler ; au vélodrome, les virages se relèvent comme sur une vraie piste et les temps se lisent au centième.
+Nouvelle caméra Vitesse ; le premier lancement demande ton poids, ta FTP et ta FC max. Corrigé : la caméra dans les murs, les temps du vélodrome.

@@ -1653,6 +1653,7 @@ continue = "Continue"
 [camera]
 behind = "Behind"
 close = "Close"
+speed = "Speed"
 side = "Side"
 front = "Front"
 drone = "Drone"
