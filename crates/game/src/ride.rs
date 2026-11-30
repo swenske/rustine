@@ -16,6 +16,7 @@ use rustine_net::ride::RiderState;
 use rustine_sim::{Motion, Rider};
 use rustine_world::{Route, Surface};
 
+use crate::passing::{Near, Passing, Side};
 use crate::rider;
 use crate::route;
 use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
@@ -29,6 +30,15 @@ const HEADING_RATE: f32 = 4.0;
 const LATERAL_MIN: f32 = 0.35;
 /// Room left below the outer wall.
 const LATERAL_MARGIN: f32 = 0.6;
+
+/// The steer that brings a bike from `lateral_m` to the line `to` at
+/// `speed_mps` (-1 to 1, as [`steer_line`] takes it): no further than it
+/// is, without going past it.
+pub fn steer_to(to: f32, lateral_m: f32, speed_mps: f32) -> f32 {
+    // Turned in proportion to how far it is, the bike comes onto it
+    // without swinging past: as fast as it turns, a heading of its own.
+    ((to - lateral_m) / (speed_mps.max(2.0) * MAX_HEADING)).clamp(-1.0, 1.0)
+}
 
 /// Changing line the way a bike does: the input turns the bike a few
 /// degrees up or down the track, and that angle, at the current speed,
@@ -125,6 +135,9 @@ pub struct RideSession {
     /// step, and where along it: the banking's slope under them is what
     /// they climbed since ([`track_grade`]).
     pub track_was: Option<(f64, f32)>,
+    /// The game taking the rider round someone they came up behind, and
+    /// back ([`RideSession::make_way`]).
+    pub passing: Passing,
     /// Out of the saddle ("en danseuse"): from 0, seated, to 1, standing
     /// on the pedals, on the way from one to the other; whether the rider
     /// is to stand, and for how long the effort has been hard, or eased
@@ -218,6 +231,7 @@ impl Default for RideSession {
             drinks: 0,
             started: false,
             track_was: None,
+            passing: Passing::default(),
             dance: 0.0,
             dancing: false,
             hard_for_s: 0.0,
@@ -283,6 +297,26 @@ impl RideSession {
     /// laps add up.
     pub fn track_m(&self) -> f64 {
         self.motion.distance_m + start_m()
+    }
+
+    /// The steer for this step: the player's (`steer`), or, where the
+    /// rider would ride into someone they come up behind (`near`) and the
+    /// player does not steer round them, the game's, which takes the
+    /// rider round and back to their line once by (`passing`): up the
+    /// banking on the track, on the left of a road.
+    pub fn make_way(&mut self, steer: f32, near: &[Near], route: Option<&Route>) -> f32 {
+        let (room, side) = match route {
+            Some(route) => (route::lines(route, self.road_m()), Side::Left),
+            None => ((LATERAL_MIN, velodrome::WIDTH_M - LATERAL_MARGIN), Side::Up),
+        };
+        let speed = self.motion.speed_mps;
+        match self
+            .passing
+            .line(steer, self.lateral_m, speed, near, room, side)
+        {
+            Some(line) => steer_to(line, self.lateral_m, speed),
+            None => steer,
+        }
     }
 
     /// What the others on the track are told.
@@ -1115,6 +1149,61 @@ mod tests {
         stopped.cadence_rpm = 0.0;
         stopped.dance_on(Some(250.0), 0.1);
         assert!(!stopped.dancing);
+    }
+
+    #[test]
+    fn on_the_track_the_rider_is_taken_round_a_slower_one_and_back() {
+        // Nobody steering: the rider who catches one riding slower on its
+        // line goes up the banking by them, and back down once by, never
+        // with a wheel in theirs or beside them on their line.
+        let mut ride = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+        let input = Input {
+            simulate: true,
+            demo_power: 300.0,
+            ..Input::default()
+        };
+        let dt = 1.0 / 30.0;
+        for _ in 0..30 * 20 {
+            let steer = ride.make_way(0.0, &[], None);
+            ride.step(&Input { steer, ..input }, None, true, dt);
+        }
+        assert!(ride.motion.speed_mps > 9.5, "{}", ride.motion.speed_mps);
+        let mut theirs = ride.track_m() + 15.0;
+        let mut highest = ride.lateral_m;
+        for _ in 0..30 * 30 {
+            let gap = (theirs - ride.track_m()) as f32;
+            if (-1.0..1.9).contains(&gap) {
+                assert!(
+                    ride.lateral_m - RIDING_LINE_M > 0.75,
+                    "{gap} {}",
+                    ride.lateral_m
+                );
+            }
+            let near = [Near {
+                gap_m: gap,
+                lateral_m: RIDING_LINE_M,
+                speed_mps: 7.0,
+            }];
+            let steer = ride.make_way(0.0, &near, None);
+            ride.step(&Input { steer, ..input }, None, true, dt);
+            theirs += 7.0 * f64::from(dt);
+            highest = highest.max(ride.lateral_m);
+        }
+        assert!(theirs < ride.track_m() - 20.0);
+        assert!(highest < RIDING_LINE_M + 1.0, "{highest}");
+        assert!(
+            (ride.lateral_m - RIDING_LINE_M).abs() < 0.1,
+            "{}",
+            ride.lateral_m
+        );
+        assert!(!ride.passing.aside());
+        // A player who steers keeps the line they steer to.
+        let near = [Near {
+            gap_m: 5.0,
+            lateral_m: RIDING_LINE_M,
+            speed_mps: 7.0,
+        }];
+        assert_eq!(ride.make_way(-0.5, &near, None), -0.5);
     }
 
     #[test]

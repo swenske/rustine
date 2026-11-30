@@ -6,7 +6,9 @@
 //! fastest in front, set off as soon as the rider does and go round the
 //! route for as long as the ride lasts (a road with ends from its end
 //! back to its start, as the rider does), easing off down the hills as
-//! riders do. One that comes up behind a slower one goes by on its left.
+//! riders do. One that comes up behind a slower one, or the rider on its
+//! line, goes by on their left (on their right where the road has no room
+//! left); the rider goes round them as round anybody (`crate::passing`).
 //!
 //! A ghost is a lap of the route's board as it went
 //! (`rustine_net::routes::Ghost`, which the server gives): it starts each
@@ -31,6 +33,7 @@ use tracing::{info, warn};
 use crate::api::{Client, normalize_server};
 use crate::config::GhostPick;
 use crate::i18n::{number, t};
+use crate::passing::{self, Near};
 use crate::presence::{Course, Other, Placed, short};
 use crate::ride::{self, BIKE_KG, RideSession};
 use crate::rider::Colors;
@@ -261,16 +264,25 @@ impl Company {
                 || self.pass_from_m != session.pass_from_m;
         }
         let dt = dt.min(0.25);
-        self.ride_pacers(route, dt);
+        let rider = (
+            session.road_m(),
+            session.motion.speed_mps,
+            session.lateral_m,
+        );
+        self.ride_pacers(route, Some(rider), dt);
     }
 
-    fn ride_pacers(&mut self, route: &Route, dt: f32) {
+    /// The pacers' step; `rider` where the rider is, how fast it goes and
+    /// its line, to be gone by as the others are.
+    fn ride_pacers(&mut self, route: &Route, rider: Option<(f64, f32, f32)>, dt: f32) {
         let length = f64::from(route.length);
-        // Where each was a moment ago, and how fast: who goes by whom.
-        let before: Vec<(f64, f32)> = self
+        // Where each was a moment ago, how fast and on which line: who
+        // goes by whom.
+        let before: Vec<(f64, f32, f32)> = self
             .pacers
             .iter()
-            .map(|p| (p.motion.distance_m, p.motion.speed_mps))
+            .map(|p| (p.motion.distance_m, p.motion.speed_mps, p.lateral_m))
+            .chain(rider)
             .collect();
         for (k, pacer) in self.pacers.iter_mut().enumerate() {
             let d = pacer.motion.distance_m;
@@ -290,18 +302,32 @@ impl Company {
                 // Back to its start, as the rider.
                 pacer.motion.distance_m -= length;
             }
-            // Its line, or the one left of it while it goes by a slower
-            // one.
-            let (low, _) = route::lines(route, d);
+            // Its line, or the one left of those it goes by, slower and
+            // on its line (right of them where the road has no room).
+            let (low, high) = route::lines(route, d);
             let line = line_of(route, d);
-            let passing = before.iter().enumerate().any(|(j, (theirs, speed))| {
-                let gap = self.course.gap_m(*theirs, d);
-                j != k && *speed < pacer.motion.speed_mps && (-PASSED_M..PASS_FROM_M).contains(&gap)
-            });
-            let wanted = if passing {
-                (line - PASSING_M).max(low)
-            } else {
-                line
+            let caught = before
+                .iter()
+                .enumerate()
+                .filter(|(j, (theirs, speed, theirs_line))| {
+                    let gap = self.course.gap_m(*theirs, d);
+                    *j != k
+                        && *speed < pacer.motion.speed_mps
+                        && (-PASSED_M..PASS_FROM_M).contains(&gap)
+                        && (theirs_line - line).abs() < passing::ROOM_M
+                })
+                .map(|(_, (_, _, theirs_line))| *theirs_line);
+            let wanted = match (caught.clone().reduce(f32::min), caught.reduce(f32::max)) {
+                (Some(leftmost), Some(rightmost)) => {
+                    if leftmost - PASSING_M >= low {
+                        leftmost - PASSING_M
+                    } else if rightmost + PASSING_M <= high {
+                        rightmost + PASSING_M
+                    } else {
+                        low
+                    }
+                }
+                _ => line,
             };
             let step = (wanted - pacer.lateral_m).clamp(-ACROSS_MPS * dt, ACROSS_MPS * dt);
             pacer.lateral_m += step;
@@ -410,6 +436,21 @@ impl Company {
                     ghost: member.ghost,
                     emote: None,
                 })
+            })
+            .collect()
+    }
+
+    /// The pacers as the rider goes round them (`crate::passing`): how
+    /// far ahead or behind, their line, their speed. The ghosts are seen
+    /// through, and ridden through.
+    pub fn near(&self, session: &RideSession) -> Vec<Near> {
+        let mine = session.road_m();
+        self.pacers
+            .iter()
+            .map(|p| Near {
+                gap_m: self.course.gap_m(p.motion.distance_m, mine),
+                lateral_m: p.lateral_m,
+                speed_mps: p.motion.speed_mps,
             })
             .collect()
     }
@@ -642,13 +683,13 @@ mod tests {
         let line = company.pacers[1].lateral_m;
         let mut widest = 0.0f32;
         for _ in 0..200 {
-            company.ride_pacers(&route, 0.05);
+            company.ride_pacers(&route, None, 0.05);
             widest = widest.max(line - company.pacers[1].lateral_m);
         }
         assert!(widest > PASSING_M * 0.8, "{widest}");
         // By, and back on its line.
         for _ in 0..200 {
-            company.ride_pacers(&route, 0.05);
+            company.ride_pacers(&route, None, 0.05);
         }
         let (slow, fast) = (&company.pacers[0], &company.pacers[1]);
         assert!(fast.motion.distance_m - slow.motion.distance_m > 10.0);
@@ -656,6 +697,62 @@ mod tests {
         assert!(
             (slow.lateral_m - line).abs() < 0.01,
             "the slower kept its line"
+        );
+    }
+
+    #[test]
+    fn a_pacer_goes_by_the_rider_on_its_left_and_the_rider_by_a_pacer() {
+        let route = ring(600.0);
+        let mut session = RideSession::start(Rider::default(), None, Some(&route), 0.0);
+        let mut company = Company::new(&route, &[40], &session);
+        company.off = true;
+        // The rider a little ahead on the pacer's line, slower.
+        let line = company.pacers[0].lateral_m;
+        company.pacers[0].motion.distance_m = 20.0;
+        company.pacers[0].motion.speed_mps = 11.0;
+        let rider = |d: f64| Some((d, 6.0, line));
+        let mut widest = 0.0f32;
+        let mut d = 40.0;
+        for _ in 0..200 {
+            company.ride_pacers(&route, rider(d), 0.05);
+            d += 6.0 * 0.05;
+            widest = widest.max(line - company.pacers[0].lateral_m);
+        }
+        assert!(widest > PASSING_M * 0.8, "{widest}");
+        // The rider on its own line, out of the way: left alone.
+        let mut company = Company::new(&route, &[40], &session);
+        company.off = true;
+        company.pacers[0].motion.distance_m = 20.0;
+        company.pacers[0].motion.speed_mps = 11.0;
+        for _ in 0..100 {
+            company.ride_pacers(&route, Some((30.0, 6.0, line + 0.9)), 0.05);
+            assert!((company.pacers[0].lateral_m - line).abs() < 1e-4);
+        }
+        // The rider who catches a slower pacer on its line goes by on its
+        // left, nobody steering, and back.
+        let mut company = Company::new(&route, &[15], &session);
+        company.off = true;
+        company.pacers[0].motion.distance_m = 30.0;
+        company.pacers[0].motion.speed_mps = 5.0;
+        session.motion.speed_mps = 10.0;
+        session.lateral_m = company.pacers[0].lateral_m;
+        let input = Input {
+            trainer: Some((300.0, 90.0)),
+            ..Input::default()
+        };
+        let (start, mut leftmost) = (session.lateral_m, session.lateral_m);
+        for _ in 0..30 * 15 {
+            let steer = session.make_way(0.0, &company.near(&session), Some(&route));
+            session.step(&Input { steer, ..input }, Some(&route), true, 1.0 / 30.0);
+            company.step(&session, &route, 1.0 / 30.0);
+            leftmost = leftmost.min(session.lateral_m);
+        }
+        assert!(start - leftmost > 0.75, "{start} {leftmost}");
+        assert!(session.road_m() > company.pacers[0].motion.distance_m + 10.0);
+        assert!(
+            (session.lateral_m - start).abs() < 0.1,
+            "{}",
+            session.lateral_m
         );
     }
 

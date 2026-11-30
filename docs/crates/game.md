@@ -321,8 +321,9 @@ pacers the game makes up, at 1.5 to 4 W/kg (`PACERS`), named to make
 a cyclist smile in each language (`company.names`) and riding for
 Listenbourg under its flag (`listenbourg::FLAG`), who wait on
 the line a few metres ahead, set off with the rider, go round for as
-long as the ride lasts, ease off down the hills and go by a slower one
-on its left; and ghosts, the laps of the route's board as they went
+long as the ride lasts, ease off down the hills and go by a slower one,
+or the rider on their line, on the left (on the right where the road
+has no room left); and ghosts, the laps of the route's board as they went
 (asked for on a thread as the ride starts), each starting a lap with
 the rider and gone once theirs is done. Chosen on the route's page
 (`config::Company`: the pacers under the warm-up, a ghost a time ticked
@@ -334,6 +335,28 @@ map, the profile; minded by the cars), the ghosts seen through
 (`crates/godot`'s `company.rs`, `mesh::ghost`), names that would cover
 each other one row above the other. `--demo --route F --pacers 25,30
 --ghost-s 3600` shows them.
+
+`passing.rs` is going by another cyclist, on the track and on a road:
+whoever comes up behind someone goes round them, never through them.
+The rider's game moves the rider (`RideSession::make_way`, called by
+the game shell before each step with the others near, `Near`: those
+riding together, `Presence::near`, and the pacers, `Company::near`;
+the ghosts are seen through and ridden through, and the world's
+cyclists pull over for the rider as before). The player steers round
+(the Zwift Ride's paddles, Left and Right) and is left to it unless a
+wheel is already in someone's; where they do not, whatever they ride
+with, the game steers for them (`steer_to`, a bike's way: turned in
+proportion to how far the line is, so that it comes onto it without
+swinging past) once someone on their line is within a bike's length
+and what the rider closes in on them over 2 s, round them and whoever
+rides beside them, 0.9 m aside, and back to the line it took the rider
+from once 2.5 m past them all. On the track by the outside, up the
+banking, as the track's rules have it (never by the inside of a rider
+along the bottom), down it only where there is no room above; on a
+road on the left, on the right only where there is no room on the
+left. Not while standing, nor while a ride begun beside a friend is
+carried level with them (`join.rs`). Those who come up behind the
+rider are theirs to steer: the others' own games, the pacers.
 
 `inspect.rs` looks a route (or the velodrome's track, a loop of its
 lap) over rather than riding it ("Inspecter le parcours" under

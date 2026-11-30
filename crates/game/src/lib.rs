@@ -51,6 +51,7 @@ pub mod night;
 pub mod opacity;
 pub mod overview;
 pub mod painted;
+pub mod passing;
 pub mod photo;
 pub mod picture;
 pub mod pitch;

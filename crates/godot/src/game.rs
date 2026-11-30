@@ -1393,6 +1393,17 @@ impl INode3D for RustineGame {
                     .place(route.as_deref(), at, look.speed_mps(), dt);
             }
         } else {
+            // Whoever the rider comes up behind is gone round: by the
+            // player, or by the game where they do not steer round
+            // (`passing`). Not while carried beside a friend.
+            let mut input = input;
+            if riding && self.join.is_none() {
+                let mut near = self.presence.near(&self.session, route.is_none());
+                if let (Some(company), Some(_)) = (&self.company, route.as_deref()) {
+                    near.extend(company.near(&self.session));
+                }
+                input.steer = self.session.make_way(input.steer, &near, route.as_deref());
+            }
             self.session.step(&input, route.as_deref(), riding, dt);
             // Begun beside someone: carried level with them for a while,
             // once riding together has them on the road.

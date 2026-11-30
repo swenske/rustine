@@ -1,1 +1,2 @@
-🔧 Fixed: at the velodrome, your older encrypted rides count on the lap board too.
+🚴 When you catch up with a cyclist, you move aside to pass: with the controllers, or on your own if you don't. Then you return to your line.
+🗺️ At the velodrome, the bends bank up gradually, as on a real track: nearly flat at the bottom, steeper the higher you ride.

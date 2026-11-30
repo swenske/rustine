@@ -1,1 +1,2 @@
-🔧 Corrigé : au vélodrome, tes anciennes sorties chiffrées entrent aussi au classement des tours.
+🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler : aux manettes, ou automatiquement si tu ne le fais pas. Puis tu reprends ta ligne.
+🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste : presque plat en bas, de plus en plus pentu vers le haut.

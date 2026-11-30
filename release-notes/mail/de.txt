@@ -1,1 +1,2 @@
-🔧 Behoben: Auf der Radrennbahn zählen auch deine älteren verschlüsselten Fahrten in der Runden-Rangliste.
+🚴 Holst du einen Radfahrer ein, scherst du zum Überholen aus: mit den Controllern, oder von selbst, wenn du es nicht tust. Dann kehrst du auf deine Linie zurück.
+🗺️ Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn: unten fast flach, je höher du fährst, desto steiler.

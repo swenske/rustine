@@ -38,6 +38,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error as WsError, HandshakeError, Message, WebSocket};
 
 use crate::api::normalize_server;
+use crate::passing::Near;
 use crate::ride::{self, RideSession};
 use crate::velodrome::LAP_M;
 
@@ -440,6 +441,28 @@ impl Presence {
                     said.speed_mps,
                 ))
             })
+    }
+
+    /// The others as this game's rider goes round them
+    /// (`crate::passing`): how far ahead of the rider each is drawn or
+    /// behind, its line, its speed. None while the rider is not where
+    /// they are (on the track, `on_track`, or a route's road).
+    pub fn near(&self, session: &RideSession, on_track: bool) -> Vec<Near> {
+        if (self.course == Course::Track) != on_track {
+            return Vec::new();
+        }
+        let mine = self.course.mine(session);
+        self.riders
+            .values()
+            .filter_map(|remote| {
+                let (said, _) = remote.said?;
+                Some(Near {
+                    gap_m: self.course.gap_m(remote.drawn.distance_m, mine),
+                    lateral_m: remote.drawn.lateral_m,
+                    speed_mps: said.speed_mps,
+                })
+            })
+            .collect()
     }
 
     /// The others on a route's road, as cars see them: how far along it
@@ -1191,6 +1214,11 @@ mod tests {
         session.motion.elapsed_s = 60.0;
         let others = presence.others(&session);
         assert!((others[0].gap_m - 50.0).abs() < 1.0, "{}", others[0].gap_m);
+        // Gone round where they ride, on the road and not on the track.
+        let near = presence.near(&session, false);
+        assert_eq!(near.len(), 1);
+        assert!((near[0].gap_m - 50.0).abs() < 1.0 && near[0].lateral_m == 1.5);
+        assert!(presence.near(&session, true).is_empty());
         // Gone from the route: back to the track.
         presence.leave();
         assert_eq!(presence.course(), Course::Track);
