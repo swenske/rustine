@@ -1,7 +1,7 @@
 //! What is ridden, drawn: the velodrome, or a route's world as
 //! `rustine_game::route::World` makes it.
 
-use glam::Vec3;
+use glam::{Mat3, Quat, Vec3};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::label_3d::DrawFlags;
 use godot::classes::{Label3D, MeshInstance3D, Node3D, StandardMaterial3D};
@@ -108,19 +108,20 @@ impl Drawn {
     }
 }
 
-/// A banner's name, as its brand writes it, flat on the wall.
+/// A banner's name, as its brand writes it, flat on the wall, tilted as
+/// the banner is.
 fn banner_name(banner: &velodrome::Banner) -> Gd<Label3D> {
     /// How many pixels high a letter is drawn, before it is sized in
     /// metres.
     const FONT_PX: i32 = 64;
-    let (at, toward, letter_m) = velodrome::name_at(banner);
+    let (at, toward, right, letter_m) = velodrome::name_at(banner);
     let mut name = Label3D::new_alloc();
     name.set_position(crate::convert::vector(at));
-    name.set_rotation(godot::builtin::Vector3::new(
-        0.0,
-        toward.x.atan2(toward.z),
-        0.0,
-    ));
+    // Its letters along its x, their tops along its y, its face to its z.
+    let up = toward.cross(right).normalize();
+    name.set_quaternion(crate::convert::quaternion(Quat::from_mat3(
+        &Mat3::from_cols(right, up, toward),
+    )));
     name.set_font_size(FONT_PX);
     // Drawn bold: its outline in its own colour.
     name.set_outline_size(10);

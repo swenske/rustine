@@ -417,6 +417,30 @@ track (`rustine_net::ride::track_room`, asked for by
 none without an account on a server that keeps boards). The hidden
 `--stand` looks at it from the stand during a ride.
 
+`velodrome.rs` builds the track as the rules have one built (the UCI's,
+and the French federation's guide to building a velodrome, FFC 2019,
+looked up on 2026-11-30 at a player's word that a track is level
+between the measurement line and the sprinters' and climbs more
+higher up): its inner edge level all round, across it a straight line
+from that edge to the wall (the width measured along the slope, so
+that the wall comes in where the banking rises), banked 12° along the
+straights and 42.84° round the middle of the bends (the guide's figure
+for a 250 m track whose bends are 22 m round). The banking is brought
+up and down gradually (`banked`, a half wave), within the guide's rule
+of a degree a metre of the inner edge on the whole (2.5° at most):
+from 6 m before a bend to 26 m into it, and from 20 m before its end to
+16 m into the straight after it, steeper going out than coming in so
+that riders leaving a bend at speed are not carried up the track
+(tested). A line low on the track hardly climbs into a bend (9 cm on
+the measurement line, 0.5 % at most; 28 cm on the riders' usual line,
+1.4 %; 40 cm on the sprinters' line, 2 %), more the higher it is (1.2 m
+on the stayers' line, 3.3 m along the wall, 17 % at most), which is
+what the rider feels and the
+trainer follows (`ride::track_grade`; before, the banking came in
+21 m within the bend, a slope nearly half as steep again). The lap, the
+straights, the bends and the finish line are where they were: the
+laps counted and the times on the board are as before.
+
 `velodrome.rs` also hangs banners on the inside of the track's wall,
 as at a real velodrome, along its two straights only, none over the
 finish line: Rustine's, and other free projects of its author's, Janus,
@@ -430,6 +454,11 @@ writes (`name_at`). Not in the bends: there the wall is drawn in chords
 up to 2.6 cm inside its curve, which cut through a banner, and a flat
 name would go into it (seen on 2026-11-29); on the straights it is as
 straight as drawn, grounds, logos and names 2.5, 3.5 and 6 cm off it.
+At the ends of the straights, where the banking changes, the wall comes
+in and goes up a little (drawn every 2 m there, within a centimetre of
+its curve, tested): the banners follow it, their logos and names
+facing it and tilted as its edge rises (`wall_facing`; `name_at` says
+the way the name is written along).
 
 `presence.rs` is riding together: a thread holds the connection during
 a ride, a game says where its rider is ten times a second and when on

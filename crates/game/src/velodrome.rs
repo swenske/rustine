@@ -5,6 +5,19 @@
 //! the left), centred on the origin with the straights along X. Distances
 //! along the track follow the inner edge; a rider's line is a lateral
 //! offset from it.
+//!
+//! It is built as the rules have a track built (the UCI's, and the French
+//! federation's guide to building a velodrome, FFC 2019): its inner edge
+//! level all round, across it a straight line from that edge to the wall,
+//! banked 12° along the straights and 42.84° round the middle of a bend of
+//! 22 m (the guide's figure for a 250 m track of that radius). The banking
+//! is brought up and down gradually, no more than a degree a metre of the
+//! inner edge on the whole (the guide's rule; 2.5° at most), starting on
+//! the straight before a bend and ending well into the straight after
+//! it, the exit steeper than the entry, so that riders leaving a bend at
+//! speed are not carried up the track. A line low on the track hardly
+//! climbs into a bend (9 cm on the measurement line, 40 on the sprinters'
+//! line); the higher the line, the more it climbs (3.3 m along the wall).
 
 use std::f32::consts::PI;
 
@@ -19,7 +32,15 @@ pub const WIDTH_M: f32 = 7.0;
 /// The flat blue band ("côte d'azur") inside the track.
 pub const BLUE_BAND_M: f32 = 1.0;
 pub const BANK_STRAIGHT_DEG: f32 = 12.0;
-pub const BANK_BEND_DEG: f32 = 42.0;
+/// The banking round the middle of a bend: the FFC's guide has 42.84° for
+/// a 250 m track whose bends are 22 m round (85 km/h at most).
+pub const BANK_BEND_DEG: f32 = 42.84;
+/// Where the banking is brought up to a bend's, metres of the inner edge:
+/// from this far before the bend starts to this far into it; and brought
+/// down, from this far before it ends to this far after: a degree a metre
+/// at most on the whole, longer and later going out than coming in.
+const BANKING_IN_M: (f32, f32) = (6.0, 26.0);
+const BANKING_OUT_M: (f32, f32) = (20.0, 16.0);
 /// Where riders ride when nothing else decides: just above the sprinters'
 /// line.
 pub const RIDING_LINE_M: f32 = 0.6;
@@ -40,14 +61,32 @@ pub struct Station {
     pub bank: f32,
 }
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+/// From 0 to 1 as `t` goes from 0 to 1, gently at both ends (a half
+/// wave): never steeper than half as much again as its mean.
+fn eased(t: f32) -> f32 {
+    0.5 - 0.5 * (PI * t.clamp(0.0, 1.0)).cos()
 }
 
-/// 0 at both ends of a bend, 1 over its middle.
-fn bend_profile(progress: f32) -> f32 {
-    smoothstep(0.0, 0.3, progress) * smoothstep(1.0, 0.7, progress)
+/// How far the banking is up to a bend's `s` metres along the track: 0
+/// along the straights, 1 round the middle of the bends.
+fn banked(s: f32) -> f32 {
+    let st = straight_m();
+    let bend = PI * RADIUS_M;
+    let (before, into) = BANKING_IN_M;
+    let (out, after) = BANKING_OUT_M;
+    for start in [st, 2.0 * st + bend] {
+        // Metres past this bend's start, from a little before it.
+        let mut x = (s - start).rem_euclid(LAP_M);
+        if x > LAP_M - before {
+            x -= LAP_M;
+        }
+        if x <= bend + after {
+            let up = eased((x + before) / (before + into));
+            let down = eased((bend + after - x) / (out + after));
+            return up.min(down);
+        }
+    }
+    0.0
 }
 
 pub fn station(s: f32) -> Station {
@@ -56,34 +95,21 @@ pub fn station(s: f32) -> Station {
     let bend = PI * RADIUS_M;
     // Work in a (u, v) plane seen from above, v pointing north; x = u and
     // z = -v in the world, whose up is +Y.
-    let (u, v, du, dv, progress) = if s < st {
-        (-st / 2.0 + s, -RADIUS_M, 1.0, 0.0, None)
+    let (u, v, du, dv) = if s < st {
+        (-st / 2.0 + s, -RADIUS_M, 1.0, 0.0)
     } else if s < st + bend {
         let a = -PI / 2.0 + (s - st) / RADIUS_M;
         let (sin, cos) = a.sin_cos();
-        (
-            st / 2.0 + RADIUS_M * cos,
-            RADIUS_M * sin,
-            -sin,
-            cos,
-            Some((s - st) / bend),
-        )
+        (st / 2.0 + RADIUS_M * cos, RADIUS_M * sin, -sin, cos)
     } else if s < 2.0 * st + bend {
-        (st / 2.0 - (s - st - bend), RADIUS_M, -1.0, 0.0, None)
+        (st / 2.0 - (s - st - bend), RADIUS_M, -1.0, 0.0)
     } else {
         let a = PI / 2.0 + (s - 2.0 * st - bend) / RADIUS_M;
         let (sin, cos) = a.sin_cos();
-        (
-            -st / 2.0 + RADIUS_M * cos,
-            RADIUS_M * sin,
-            -sin,
-            cos,
-            Some((s - 2.0 * st - bend) / bend),
-        )
+        (-st / 2.0 + RADIUS_M * cos, RADIUS_M * sin, -sin, cos)
     };
     let forward = Vec3::new(du, 0.0, -dv).normalize();
-    let bank_deg = BANK_STRAIGHT_DEG
-        + (BANK_BEND_DEG - BANK_STRAIGHT_DEG) * progress.map(bend_profile).unwrap_or(0.0);
+    let bank_deg = BANK_STRAIGHT_DEG + (BANK_BEND_DEG - BANK_STRAIGHT_DEG) * banked(s);
     Station {
         inner: Vec3::new(u, 0.0, -v),
         forward,
@@ -121,8 +147,9 @@ pub fn position(s: f64, d: f32) -> (f64, f64) {
     )
 }
 
-/// Distances where the track mesh is cut: few on the straights, many in
-/// the bends.
+/// Distances where the track mesh is cut: every 2 m or so, where the
+/// track turns and where its banking changes (the ends of the straights,
+/// where the wall comes in and goes up as the banking does).
 fn samples() -> Vec<f32> {
     let st = straight_m();
     let bend = PI * RADIUS_M;
@@ -132,9 +159,9 @@ fn samples() -> Vec<f32> {
             out.push(start + len * i as f32 / n as f32);
         }
     };
-    push_range(0.0, st, 8);
+    push_range(0.0, st, 28);
     push_range(st, bend, 36);
-    push_range(st + bend, st, 8);
+    push_range(st + bend, st, 28);
     push_range(2.0 * st + bend, bend, 36);
     out.push(LAP_M);
     out
@@ -401,7 +428,8 @@ pub struct Banner {
 /// last, metres; the finish line has none over it. They line the two
 /// straights only: in the bends the wall is drawn in chords up to
 /// 2.6 cm inside its curve, which cut through a banner, and a flat name
-/// would go into it.
+/// would go into it. At the ends of the straights, where the banking
+/// changes, the wall comes in and goes up a little: they follow it.
 const BANNER_M: f32 = 4.8;
 const BANNER_EVERY_M: f32 = 6.0;
 const FINISH_CLEAR_M: f32 = 2.0;
@@ -448,28 +476,45 @@ pub fn banners() -> Vec<Banner> {
     out
 }
 
+/// The way the wall's face looks `s` metres along the track (towards the
+/// track, level), and the way along it a rider looking at it has on the
+/// right (back along the track, rising as its edge rises there).
+fn wall_facing(s: f32) -> (Vec3, Vec3) {
+    const STEP_M: f32 = 0.05;
+    let (behind, _) = surface(s - STEP_M, WIDTH_M);
+    let (ahead, _) = surface(s + STEP_M, WIDTH_M);
+    let right = (behind - ahead).normalize();
+    let toward = right.cross(Vec3::Y).normalize();
+    (toward, right)
+}
+
 /// A point on the wall's face `up` metres over the track's edge, `off`
 /// metres towards the track, `s` metres along it; and the way the wall
 /// faces there (towards the track, level).
 fn on_wall(s: f32, up: f32, off: f32) -> (Vec3, Vec3) {
     let (edge, _) = surface(s, WIDTH_M);
-    let toward = -station(s).outward;
+    let (toward, _) = wall_facing(s);
     (edge + Vec3::Y * up + toward * off, toward)
 }
 
 /// Where a banner's name is written: the middle of its letters, the way
-/// they face (towards the track), and how high a letter is.
-pub fn name_at(banner: &Banner) -> (Vec3, Vec3, f32) {
+/// they face (towards the track, level), the way they are written along
+/// (as the banner goes, which rises with the track's edge where the
+/// banking changes), and how high a letter is.
+pub fn name_at(banner: &Banner) -> (Vec3, Vec3, Vec3, f32) {
     let middle = (banner.from + banner.to) / 2.0;
     let (at, toward) = on_wall(middle, (BANNER_LOW_M + BANNER_HIGH_M) / 2.0, NAME_OFF_M);
-    (at, toward, LETTER_M)
+    let (_, right) = wall_facing(middle);
+    (at, toward, right, LETTER_M)
 }
 
 /// What a logo is drawn on: a plate on the wall, its middle at `at`,
-/// `right` the way a rider looking at it has on the right.
+/// `right` the way a rider looking at it has on the right, `up` its top
+/// (both tilted as the banner is).
 struct Plate {
     at: Vec3,
     right: Vec3,
+    up: Vec3,
     toward: Vec3,
     /// Metres a unit of the logo's own drawing is.
     unit: f32,
@@ -482,7 +527,7 @@ impl Plate {
     fn point(&self, (x, y): (f32, f32)) -> Vec3 {
         self.at
             + self.right * ((x - self.middle.0) * self.unit)
-            + Vec3::Y * ((self.middle.1 - y) * self.unit)
+            + self.up * ((self.middle.1 - y) * self.unit)
     }
 
     /// A shape of the drawing, its corners in turn, filled from its
@@ -598,11 +643,13 @@ fn circle((x, y): (f32, f32), r: f32) -> Vec<(f32, f32)> {
 /// A brand's logo on its plate, as its SVG draws it.
 fn logo(m: &mut FlatMesh, brand: Brand, s: f32) {
     let (at, toward) = on_wall(s, (BANNER_LOW_M + BANNER_HIGH_M) / 2.0, LOGO_OFF_M);
-    // Looking at the wall (along -toward), the right hand.
-    let right = Vec3::Y.cross(toward).normalize();
+    // Looking at the wall (along -toward), the right hand, and up.
+    let (_, right) = wall_facing(s);
+    let up = toward.cross(right).normalize();
     let plate = |side: f32, middle: (f32, f32)| Plate {
         at,
         right,
+        up,
         toward,
         unit: LOGO_M / side,
         middle,
@@ -795,6 +842,85 @@ mod tests {
     }
 
     #[test]
+    fn the_banking_comes_as_the_rules_have_it() {
+        // The FFC's guide: the inner edge level, the banking brought up
+        // and down no faster than a degree a metre on the whole and 2.5°
+        // at most, on part of the straights too, the exit steeper.
+        let st = straight_m();
+        let bend = PI * RADIUS_M;
+        let deg = |s: f32| station(s).bank.to_degrees();
+        let mut s = 0.0;
+        while s < LAP_M {
+            assert!(surface(s, 0.0).0.y.abs() < 1e-6, "{s}");
+            let rate = (deg(s + 0.1) - deg(s)).abs() / 0.1;
+            assert!(rate <= 2.5, "{s}: {rate}°/m");
+            s += 0.1;
+        }
+        for start in [st, 2.0 * st + bend] {
+            // From the straights' banking to the bends' in no less than a
+            // metre a degree, either way.
+            let between =
+                |s: &f32| deg(*s) > BANK_STRAIGHT_DEG + 1e-3 && deg(*s) < BANK_BEND_DEG - 1e-3;
+            let up: Vec<f32> = (0..400)
+                .map(|k| start - 10.0 + k as f32 * 0.1)
+                .filter(between)
+                .collect();
+            let (first, last) = (up[0], up[up.len() - 1]);
+            assert!(
+                last - first >= BANK_BEND_DEG - BANK_STRAIGHT_DEG,
+                "{first} {last}"
+            );
+            let end = start + bend;
+            let down: Vec<f32> = (0..500)
+                .map(|k| end - 30.0 + k as f32 * 0.1)
+                .filter(between)
+                .collect();
+            let (first, last) = (down[0], down[down.len() - 1]);
+            assert!(
+                last - first >= BANK_BEND_DEG - BANK_STRAIGHT_DEG,
+                "{first} {last}"
+            );
+            // Already up a little where the bend starts, still well up
+            // where it ends; steeper going out than coming in.
+            assert!(deg(start) > BANK_STRAIGHT_DEG + 1.0);
+            assert!(deg(end) > deg(start) + 5.0);
+            for k in -5..26 {
+                let x = k as f32;
+                assert!(deg(end - x) >= deg(start + x) - 1e-3, "{x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_low_line_hardly_climbs_into_a_bend_a_high_one_more() {
+        // How much a line rises from the straights to the bends, and how
+        // steeply at most: a few centimetres along the measurement line,
+        // under 2 % along the sprinters' line, more the higher it is.
+        let climb = |d: f32| {
+            let (mut low, mut high, mut steepest) = (f32::MAX, f32::MIN, 0.0f32);
+            let mut was = surface(0.0, d).0.y;
+            for k in 1..=2500 {
+                let y = surface(k as f32 * 0.1, d).0.y;
+                (low, high) = (low.min(y), high.max(y));
+                steepest = steepest.max((y - was).abs() / 0.1);
+                was = y;
+            }
+            (high - low, steepest)
+        };
+        let rise =
+            |d: f32| d * (BANK_BEND_DEG.to_radians().sin() - BANK_STRAIGHT_DEG.to_radians().sin());
+        let mut was = (0.0, 0.0);
+        for (d, steepest_at_most) in [(0.2, 0.005), (0.85, 0.021), (2.45, 0.06), (WIDTH_M, 0.17)] {
+            let (up, steepest) = climb(d);
+            assert!((up - rise(d)).abs() < 0.01, "{d}: {up}");
+            assert!(steepest < steepest_at_most, "{d}: {steepest}");
+            assert!(up > was.0 && steepest > was.1, "{d}");
+            was = (up, steepest);
+        }
+        assert!(climb(0.2).0 < 0.1 && climb(0.85).0 < 0.45);
+    }
+
+    #[test]
     fn surface_normals_point_up() {
         for i in 0..250 {
             let (_, n) = surface(i as f32, 3.0);
@@ -822,8 +948,18 @@ mod tests {
                     .any(|s| banner.from >= *s && banner.to <= s + straight_m()),
                 "{banner:?}"
             );
-            for s in [banner.from, banner.to] {
-                assert!(station(s).bank.to_degrees() - BANK_STRAIGHT_DEG < 1e-3);
+            // The wall drawn from its corners stays within a centimetre
+            // of where the banner is laid, where the banking changes too.
+            let corners = samples();
+            for w in corners.windows(2) {
+                let (s0, s1) = (w[0], w[1]);
+                if s1 < banner.from || s0 > banner.to {
+                    continue;
+                }
+                let (a, _) = surface(s0, WIDTH_M);
+                let (b, _) = surface(s1, WIDTH_M);
+                let (curve, _) = surface((s0 + s1) / 2.0, WIDTH_M);
+                assert!(((a + b) / 2.0).distance(curve) < 0.01, "{banner:?} {s0}");
             }
             assert!(banner.to < finish - FINISH_CLEAR_M || banner.from > finish + FINISH_CLEAR_M);
             assert_eq!(banner.brand, Brand::ALL[k % Brand::ALL.len()]);
@@ -871,16 +1007,32 @@ mod tests {
     fn a_banner_stands_in_front_of_the_wall_its_name_further() {
         // The wall's face between two of its corners, where it is furthest
         // inside its curve: a banner, its logos and its name stand off it.
+        let mut tilted = 0;
         for banner in banners() {
-            let (name, toward, letter) = name_at(&banner);
-            assert!((toward.length() - 1.0).abs() < 1e-4 && toward.y == 0.0);
-            assert!(letter > 0.2);
+            let (name, toward, right, letter) = name_at(&banner);
+            assert!((toward.length() - 1.0).abs() < 1e-4 && toward.y.abs() < 1e-6);
+            assert!((right.length() - 1.0).abs() < 1e-4 && right.dot(toward).abs() < 1e-4);
+            // Written back along the track, as a rider looking at the wall
+            // reads, tilted as the track's edge rises.
             let middle = (banner.from + banner.to) / 2.0;
+            assert!(right.dot(station(middle).forward) < -0.95);
+            let (a, _) = surface(middle + 0.5, WIDTH_M);
+            let (b, _) = surface(middle - 0.5, WIDTH_M);
+            assert!(
+                (right.y - (b.y - a.y) / a.distance(b)).abs() < 5e-3,
+                "{banner:?}"
+            );
+            if right.y.abs() > 0.02 {
+                tilted += 1;
+            }
+            assert!(letter > 0.2);
             let (edge, _) = surface(middle, WIDTH_M);
             let off = (name - edge).dot(toward);
             assert!(off > 0.04, "{off}");
             // Over the track's edge, under the wall's top.
             assert!(name.y > edge.y + 0.2 && name.y < edge.y + 0.75);
         }
+        // Those at the ends of the straights.
+        assert!(tilted >= 4, "{tilted}");
     }
 }
