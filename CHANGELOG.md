@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.90.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.89.1...v0.90.0) (2026-11-30)
+
+### Features
+
+* a Speed camera, and no camera goes into what is built ([d527482](https://gitlab.sw-servers.net/swenske/rustine/commit/d52748237f0bbae31844c16b32e47f4e0e6c6c16))
+* the velodrome's bends bank up as a real track's ([6834c75](https://gitlab.sw-servers.net/swenske/rustine/commit/6834c7515f7bb7c1bbc218014f22f78b4f10fb7e))
+* the velodrome's times to the hundredth, long names slide on its big screen ([3b53d25](https://gitlab.sw-servers.net/swenske/rustine/commit/3b53d25ae556fbafcfe3942cdf03cca23393fbc1))
+* virtual riders ride again the boards' laps, the routes say who rides ([6d3c031](https://gitlab.sw-servers.net/swenske/rustine/commit/6d3c031c77ac1cc1a4e5c9dfcc2845dd5e87a1f8))
+* whoever catches up with someone goes round them ([e146225](https://gitlab.sw-servers.net/swenske/rustine/commit/e14622502118c735b7d6d3116f28b2a663c77492))
+
 ## [0.89.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.89.0...v0.89.1) (2026-11-29)
 
 ### Bug Fixes
