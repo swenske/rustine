@@ -4,7 +4,8 @@
 //! (`lap_board::glyph`). In a ride it shows in turn the lap going on and
 //! the last three, the ride's best lap, the track's best times over 90
 //! days and since the beginning with their riders' names and flags (the
-//! server's board of `rustine_net::ride::track_room`), and what a camera
+//! server's board of `rustine_net::ride::track_room`; a name too long for
+//! its room slides there and back), and what a camera
 //! sees of the rider, from above, beside and in front; for a while after
 //! each lap, the laps. In the menus, the track's name and the hour, and
 //! the times. A game shell lights the lights as a [`Frame`] says, puts the
@@ -215,8 +216,16 @@ pub const LIVE_VIEWS: [View; 3] = [View::Drone, View::Side, View::Front];
 /// The page shown `seconds` into the game (the pages go round with the
 /// game's own clock), the lap going on `running` seconds old.
 pub fn page(seconds: f64, has: Has, running: Option<f64>) -> Page {
-    if has.riding && has.laps > 0 && running.is_some_and(|s| s < AFTER_LAP_S) {
-        return Page::Laps;
+    paged(seconds, has, running).0
+}
+
+/// [`page`], and how long it has shown, seconds.
+pub fn paged(seconds: f64, has: Has, running: Option<f64>) -> (Page, f64) {
+    if has.riding
+        && has.laps > 0
+        && let Some(since) = running.filter(|s| *s < AFTER_LAP_S)
+    {
+        return (Page::Laps, since);
     }
     let mut pages: Vec<(Page, f64)> = Vec::new();
     if has.riding {
@@ -240,11 +249,11 @@ pub fn page(seconds: f64, has: Has, running: Option<f64>) -> Page {
     let mut at = seconds.rem_euclid(total);
     for (page, long) in &pages {
         if at < *long {
-            return *page;
+            return (*page, at);
         }
         at -= long;
     }
-    pages[0].0
+    (pages[0].0, 0.0)
 }
 
 /// What the screen is lit from.
@@ -257,6 +266,9 @@ pub struct Shown<'a> {
     pub me: Option<&'a str>,
     /// The hour in the world, from midnight.
     pub hour: f32,
+    /// How long the page has shown, seconds ([`paged`]): where a long
+    /// name has slid to.
+    pub since: f64,
 }
 
 /// The lights of a page: each light's colour, row by row from the top
@@ -279,6 +291,17 @@ const DIM: [u8; 3] = [120, 56, 40];
 /// Where the rows of a list start, from the top.
 const TITLE_Y: i32 = 2;
 const RULE_Y: i32 = 11;
+/// Where a list's names start, and where its times end, across; the dark
+/// lights at least between a name's room and the widest time.
+const NAME_X: i32 = 32;
+const TIME_RIGHT: i32 = 137;
+const NAME_GAP: i32 = 5;
+/// A name too long for its room stands so long at each end, seconds,
+/// and slides so many lights a second, or faster where it has far to go,
+/// so that its end shows within [`NAME_SLIDE_S`].
+const NAME_HOLD_S: f64 = 1.2;
+const NAME_SPEED: f64 = 18.0;
+const NAME_SLIDE_S: f64 = 3.5;
 
 impl Frame {
     fn new() -> Self {
@@ -302,6 +325,20 @@ impl Frame {
 
     /// Writes `text` from `x` (its left) and `y` (its top).
     fn write(&mut self, text: &str, x: i32, y: i32, scale: i32, color: [u8; 3]) {
+        self.write_within(text, x, y, scale, color, (0, WIDE as i32 - 1));
+    }
+
+    /// [`Frame::write`], lighting only the columns from `room.0` to
+    /// `room.1`.
+    fn write_within(
+        &mut self,
+        text: &str,
+        x: i32,
+        y: i32,
+        scale: i32,
+        color: [u8; 3],
+        room: (i32, i32),
+    ) {
         for (n, c) in plain(text).chars().enumerate() {
             let left = x + n as i32 * 6 * scale;
             for (row, line) in glyph(c).iter().enumerate() {
@@ -311,11 +348,10 @@ impl Frame {
                     }
                     for dy in 0..scale {
                         for dx in 0..scale {
-                            self.light(
-                                left + column as i32 * scale + dx,
-                                y + row as i32 * scale + dy,
-                                color,
-                            );
+                            let at = left + column as i32 * scale + dx;
+                            if (room.0..=room.1).contains(&at) {
+                                self.light(at, y + row as i32 * scale + dy, color);
+                            }
                         }
                     }
                 }
@@ -342,33 +378,57 @@ impl Frame {
     }
 }
 
-/// The first `n` letters of `text`.
-fn cut(text: &str, n: usize) -> String {
-    plain(text).chars().take(n).collect()
-}
-
-/// A lap's time to the tenth, in the language's way: `18,7`, `1:02,4`.
-pub fn lap_text(seconds: f64) -> String {
-    tenths_text((seconds.max(0.0) * 10.0).round() as u64)
-}
-
-fn tenths_text(ds: u64) -> String {
-    let point = i18n::number(0.5, 1).chars().nth(1).unwrap_or('.');
-    let (minutes, rest) = (ds / 600, ds % 600);
-    let (seconds, tenth) = (rest / 10, rest % 10);
-    if minutes > 0 {
-        format!("{minutes}:{seconds:02}{point}{tenth}")
+/// How many lights a name `beyond` lights wider than its room has slid
+/// to the left, `since` seconds into its page: it stands at its start,
+/// slides until its end shows, stands, and comes back.
+fn slid(beyond: i32, since: f64) -> i32 {
+    if beyond <= 0 {
+        return 0;
+    }
+    let far = f64::from(beyond);
+    let speed = NAME_SPEED.max(far / NAME_SLIDE_S);
+    let slide = far / speed;
+    let at = since.max(0.0) % (2.0 * (NAME_HOLD_S + slide));
+    let lights = if at < NAME_HOLD_S {
+        0.0
+    } else if at < NAME_HOLD_S + slide {
+        (at - NAME_HOLD_S) * speed
+    } else if at < 2.0 * NAME_HOLD_S + slide {
+        far
     } else {
-        format!("{seconds}{point}{tenth}")
+        far - (at - 2.0 * NAME_HOLD_S - slide) * speed
+    };
+    (lights.floor() as i32).clamp(0, beyond)
+}
+
+/// A lap's time to the hundredth, in the language's way: `18,66`,
+/// `1:02,47`.
+pub fn lap_text(seconds: f64) -> String {
+    parts_text((seconds.max(0.0) * 100.0).round() as u64, 100)
+}
+
+/// A time of `parts` `per_s`ths of a second (10 or 100), with as many
+/// figures after the point.
+fn parts_text(parts: u64, per_s: u64) -> String {
+    let point = i18n::number(0.5, 1).chars().nth(1).unwrap_or('.');
+    let (whole, part) = (parts / per_s, parts % per_s);
+    let (minutes, seconds) = (whole / 60, whole % 60);
+    let figures = if per_s >= 100 { 2 } else { 1 };
+    if minutes > 0 {
+        format!("{minutes}:{seconds:02}{point}{part:0figures$}")
+    } else {
+        format!("{seconds}{point}{part:0figures$}")
     }
 }
 
-/// A time of the board: to the tenth where the server knows it.
+/// A time of the board: to the hundredth where the server knows it, else
+/// to the tenth (a lap kept before), else in seconds.
 pub fn time_text(time: &Time) -> String {
-    match time.time_ds {
-        Some(ds) => tenths_text(u64::from(ds)),
-        None if time.time_s >= 60 => format!("{}:{:02}", time.time_s / 60, time.time_s % 60),
-        None => time.time_s.to_string(),
+    match (time.time_cs, time.time_ds) {
+        (Some(cs), _) => parts_text(u64::from(cs), 100),
+        (None, Some(ds)) => parts_text(u64::from(ds), 10),
+        _ if time.time_s >= 60 => format!("{}:{:02}", time.time_s / 60, time.time_s % 60),
+        _ => time.time_s.to_string(),
     }
 }
 
@@ -436,7 +496,12 @@ pub fn frame(page: Page, shown: &Shown<'_>) -> Frame {
                 {
                     rows.push(own);
                 }
-                for (row, time) in rows.iter().enumerate() {
+                // The names' room, the same for every row: up to the
+                // widest time.
+                let said: Vec<String> = rows.iter().map(|time| time_text(time)).collect();
+                let widest = said.iter().map(|t| Frame::wide(t, 1)).max().unwrap_or(0);
+                let room = (NAME_X, TIME_RIGHT - widest - NAME_GAP);
+                for (row, (time, said)) in rows.iter().zip(&said).enumerate() {
                     let y = 26 + row as i32 * 11 + i32::from(row == 3) * 2;
                     let (ink, figures) = if me(time) {
                         (GREEN, GREEN)
@@ -447,8 +512,11 @@ pub fn frame(page: Page, shown: &Shown<'_>) -> Frame {
                     if let Some(code) = &time.rider.country {
                         f.flags.push((code.clone(), 21, y as usize));
                     }
-                    f.write(&cut(&time.rider.display_name, 11), 32, y, 1, ink);
-                    f.ending(&time_text(time), 137, y, figures);
+                    let name = &time.rider.display_name;
+                    let beyond = Frame::wide(name, 1) - (room.1 - room.0 + 1);
+                    let x = NAME_X - slid(beyond, shown.since);
+                    f.write_within(name, x, y, 1, ink, room);
+                    f.ending(said, TIME_RIGHT, y, figures);
                 }
             }
         }
@@ -575,6 +643,7 @@ mod tests {
             time_s: ds.map_or(19, |ds| (ds + 5) / 10),
             at: 0,
             time_ds: ds,
+            time_cs: None,
         }
     }
 
@@ -608,6 +677,7 @@ mod tests {
             board: Some(&board),
             me: Some("léa"),
             hour: 14.5,
+            since: 0.0,
         };
         let f = frame(Page::Times { ever: false }, &shown);
         // A flag for each rider who says their country, theirs included.
@@ -631,10 +701,95 @@ mod tests {
     }
 
     #[test]
-    fn times_are_written_to_the_tenth_in_the_language() {
-        assert_eq!(lap_text(18.66), "18,7");
-        assert_eq!(lap_text(62.4), "1:02,4");
+    fn times_are_written_to_the_hundredth_in_the_language() {
+        assert_eq!(lap_text(18.664), "18,66");
+        assert_eq!(lap_text(62.405), "1:02,41");
+        assert_eq!(lap_text(20.0), "20,00");
+        assert_eq!(lap_text(60.996), "1:01,00");
+        // The board's: to the hundredth where the server knows it, to the
+        // tenth for a lap kept before, else the seconds.
+        let tenths = time(1, "a", None, Some(187));
+        assert_eq!(time_text(&tenths), "18,7");
+        let hundredths = Time {
+            time_cs: Some(1866),
+            ..tenths.clone()
+        };
+        assert_eq!(time_text(&hundredths), "18,66");
+        assert_eq!(
+            time_text(&Time {
+                time_cs: Some(6207),
+                ..tenths
+            }),
+            "1:02,07"
+        );
         assert_eq!(time_text(&time(1, "a", None, None)), "19");
+    }
+
+    #[test]
+    fn a_name_too_long_slides_there_and_back_within_its_room() {
+        // A short name stands still.
+        assert!((0..100).all(|k| slid(0, f64::from(k) * 0.1) == 0));
+        assert_eq!(slid(-12, 3.0), 0);
+        // A long one stands, slides to its end, stands, comes back.
+        let beyond = 40;
+        let at: Vec<i32> = (0..120)
+            .map(|k| slid(beyond, f64::from(k) * 0.05))
+            .collect();
+        assert_eq!(at[0], 0);
+        assert_eq!(at[(NAME_HOLD_S / 0.05) as usize - 1], 0);
+        assert!(at.contains(&beyond));
+        assert!(at.windows(2).all(|w| (w[1] - w[0]).abs() <= 2), "{at:?}");
+        let end = at.iter().position(|x| *x == beyond).unwrap();
+        assert!(f64::from(end as u32) * 0.05 <= NAME_HOLD_S + NAME_SLIDE_S + 0.05);
+        assert!(at[end..].iter().any(|x| *x < beyond), "and back");
+        // Far to go, faster: its end shows as soon.
+        let far = (0..200)
+            .map(|k| f64::from(k) * 0.05)
+            .find(|s| slid(300, *s) == 300)
+            .unwrap();
+        assert!(far <= NAME_HOLD_S + NAME_SLIDE_S + 0.1, "{far}");
+
+        // On the screen, the name never lights beyond its room, which the
+        // widest time leaves, and shows its end in turn.
+        let long = "Bartholomew Featherstonehaugh";
+        let board = Board {
+            recent: vec![
+                Time {
+                    time_cs: Some(1866),
+                    ..time(1, long, Some("GB"), Some(187))
+                },
+                time(2, "Ana", Some("ES"), Some(191)),
+            ],
+            ..Board::default()
+        };
+        let laps = Laps::default();
+        let lit_at = |since: f64| {
+            let f = frame(
+                Page::Times { ever: false },
+                &Shown {
+                    laps: &laps,
+                    board: Some(&board),
+                    me: None,
+                    hour: 12.0,
+                    since,
+                },
+            );
+            let y = f.flags[0].2;
+            (0..WIDE as i32)
+                .filter(|x| (y..y + 7).any(|y| f.lights[y * WIDE + *x as usize] == WHITE))
+                .collect::<Vec<i32>>()
+        };
+        let widest = Frame::wide("18,66", 1);
+        let room = (NAME_X, TIME_RIGHT - widest - NAME_GAP);
+        let first = lit_at(0.0);
+        assert!(first.iter().all(|x| (room.0..=room.1).contains(x)));
+        // (Twelve letters fit, the twelfth the space after the first name.)
+        assert!(first.contains(&NAME_X) && *first.last().unwrap() > room.1 - 12);
+        let slid_far = lit_at(NAME_HOLD_S + NAME_SLIDE_S + 0.1);
+        assert!(slid_far.iter().all(|x| (room.0..=room.1).contains(x)));
+        assert_ne!(first, slid_far);
+        // Its last letter, an H, ends where the room does.
+        assert!(slid_far.contains(&room.1) || slid_far.contains(&(room.1 - 1)));
     }
 
     #[test]
@@ -645,6 +800,7 @@ mod tests {
             board: None,
             me: None,
             hour: 9.25,
+            since: 0.0,
         };
         for page in [
             Page::Welcome,

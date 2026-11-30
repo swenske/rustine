@@ -250,7 +250,7 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
 }
 
 #[tokio::test]
-async fn the_velodrome_has_its_board_timed_from_the_line_to_the_tenth() {
+async fn the_velodrome_has_its_board_timed_from_the_line_to_the_hundredth() {
     let server = open_server();
     let admin = server.admin().await;
     let lea = server.player(&admin, "lea").await;
@@ -279,10 +279,13 @@ async fn the_velodrome_has_its_board_timed_from_the_line_to_the_tenth() {
         .keep_lapping(&ana, track(3, 200, Some(230), Source::Keyboard))
         .await;
     let board = server.board_of(&lea, &track_room()).await;
-    // The same whole seconds, told apart by their tenths.
+    // The same whole seconds, told apart by their tenths, and their
+    // hundredths for the games that know them.
     assert_eq!(names(&board.recent), [("tom", 18), ("lea", 18)]);
     let tenths: Vec<_> = board.recent.iter().map(|t| t.time_ds).collect();
     assert_eq!(tenths, [Some(179), Some(182)]);
+    let hundredths: Vec<_> = board.recent.iter().map(|t| t.time_cs).collect();
+    assert_eq!(hundredths, [Some(1786), Some(1825)]);
     assert_eq!(board.mine_ever.as_ref().map(|t| t.rank), Some(2));
     // No route's board takes them.
     assert!(server.board(&lea).await.ever.is_empty());
@@ -312,6 +315,30 @@ async fn the_velodrome_has_its_board_timed_from_the_line_to_the_tenth() {
         [("ana", Some(167)), ("tom", Some(179)), ("lea", Some(182))]
     );
     assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
+
+    // A lap kept to the tenth only, before the hundredths, ranks by its
+    // tenths: 17.9 s behind Tom's 17.86 s.
+    server
+        .state
+        .db()
+        .execute(
+            "UPDATE activities SET best_s = 18, best_ds = 179, best_cs = NULL WHERE client_id = ?1",
+            [format!("{:032x}", 4)],
+        )
+        .unwrap();
+    let board = server.board_of(&lea, &track_room()).await;
+    assert_eq!(
+        board
+            .ever
+            .iter()
+            .map(|t| (t.rider.username.as_str(), t.time_ds, t.time_cs))
+            .collect::<Vec<_>>(),
+        [
+            ("tom", Some(179), Some(1786)),
+            ("ana", Some(179), None),
+            ("lea", Some(182), Some(1825))
+        ]
+    );
 }
 
 #[tokio::test]

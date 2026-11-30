@@ -432,7 +432,9 @@ letters (`Frame`, the riders' flags laid in by the game shell). In a
 ride on the track it shows in turn (`page`, on the game's clock) the lap
 going on and the last three, the ride's best lap, the track's best
 times over 90 days and since the beginning (the second only where it
-is not the first again), the riders' names and flags, the player's own
+is not the first again), the riders' names and flags (a name too long
+for the room the widest time leaves slides there and back, `slid`, on
+how long its page has shown, `paged`), the player's own
 in green and under the first three where it is not among them, and
 what a camera of its own sees of the rider (drone, side, front,
 `camera::place`'s, four seconds each; not in the light mode); for five
@@ -440,8 +442,8 @@ seconds after a lap, the laps whatever else. In the menus and looking
 the track over, the track's name and the hour, and the times. The
 ride's laps are its session's (`RideSession::laps`, `Laps`: each line
 found between the two frames round it on the ride's clock, counted
-again when the clock starts again, `begin_again`), to the tenth in the
-language's way (`lap_text`); the times are the server's board of the
+again when the clock starts again, `begin_again`), to the hundredth in
+the language's way (`lap_text`, the lap going on too); the times are the server's board of the
 track (`rustine_net::ride::track_room`, asked for by
 `Menus::want_track_board` once, again once a ride reached the server;
 none without an account on a server that keeps boards). The hidden
@@ -518,7 +520,10 @@ countries: nothing of whose they were goes with them (no choice to keep
 one's own out, the owner's word of 2026-11-30).
 
 `recorder.rs` keeps a ride started from the menu of an account: a line
-for each second of the ride's own clock in a journal
+for each second of the ride's own clock in a journal (its distance the
+one at the second itself, `Seconds::at_m`, the frame after it less
+what it rode since, as the server times a lap of the velodrome from
+them to the hundredth; up to 0.89, the frame's)
 (`rides/<id>.rec` in the data directory), and a line for what the ride
 saw as soon as it is seen (`souvenir,rainbow`: `souvenirs.rs`, from
 what the picture shows, ten minutes of dark for the night), and once
@@ -547,8 +552,9 @@ ride-done` shows it. A route ridden whole and kept (a lap of a
 loop, a road to its end) asks for its stars when the ride ends
 (`menus/boards.rs`, on a server that says `boards`), and a route's
 details show its best times (under the list) and its stars; the
-velodrome's, its track's board, to the tenth as its big screen says
-them (`big_screen::time_text`), without ghosts.
+velodrome's, its track's board, to the hundredth as its big screen
+says them (`big_screen::time_text`; to the tenth a lap kept before
+0.90), without ghosts.
 
 `shared_routes.rs` brings the server's routes when a session starts:
 kept per server in the data directory (`routes/<server>/`), a file

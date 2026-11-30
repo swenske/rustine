@@ -2048,7 +2048,7 @@ impl INode3D for RustineGame {
                 ..Has::default()
             }
             .times(board);
-            let page = big::page(self.seconds, has, laps.running());
+            let (page, since) = big::paged(self.seconds, has, laps.running());
             let frame = big::frame(
                 page,
                 &Shown {
@@ -2056,6 +2056,7 @@ impl INode3D for RustineGame {
                     board,
                     me: self.menus.user.as_ref().map(|user| user.username.as_str()),
                     hour: self.clock.hour,
+                    since,
                 },
             );
             let live = match page {

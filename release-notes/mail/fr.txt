@@ -2,5 +2,6 @@
 🗺️ La liste des parcours dit combien de cyclistes, et de joueurs virtuels, y roulent en ce moment.
 🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler, aux manettes ou automatiquement, puis tu reprends ta ligne.
 🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste.
+🏆 Au vélodrome, les temps se lisent au centième de seconde, et un nom trop long défile sur le grand écran.
 👋 Au premier lancement, le jeu demande ton poids, ton année de naissance, ton sexe, ta FTP et ta FC max, et dit à quoi ils servent.
 🔧 Corrigé : le vélodrome montre ses meilleurs temps dans Parcours.

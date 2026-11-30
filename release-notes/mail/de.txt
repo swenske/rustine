@@ -2,5 +2,6 @@
 🗺️ Die Streckenliste zeigt, wie viele Radfahrer und virtuelle Fahrer gerade auf jeder Strecke fahren.
 🚴 Holst du einen Radfahrer ein, scherst du zum Überholen aus, mit den Controllern oder von selbst, und kehrst dann auf deine Linie zurück.
 🗺️ Auf der Radrennbahn steigen die Kurven allmählich an, wie auf einer echten Bahn.
+🏆 Auf der Radrennbahn stehen die Zeiten auf die Hundertstelsekunde, und ein zu langer Name läuft über die große Anzeigetafel.
 👋 Beim ersten Start fragt das Spiel nach Gewicht, Geburtsjahr, Geschlecht, FTP und max. Herzfrequenz und sagt, wofür sie dienen.
 🔧 Behoben: Die Radrennbahn zeigt ihre Bestzeiten unter Strecken.

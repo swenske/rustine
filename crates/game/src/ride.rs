@@ -745,6 +745,8 @@ pub struct Seconds {
     /// moved.
     from: Option<(f64, f64)>,
     counted: usize,
+    /// Where the rider was at the last second counted, metres.
+    at_m: f64,
 }
 
 impl Seconds {
@@ -758,24 +760,39 @@ impl Seconds {
         self.counted
     }
 
+    /// Where the rider was at the second [`Seconds::tick`] counted last,
+    /// metres (as `Motion::distance_m`): at that second itself, rather
+    /// than at the frame after it, up to a frame further on, which a lap
+    /// timed from the seconds to the hundredth would feel. Never less
+    /// than at the second before.
+    pub fn at_m(&self) -> f64 {
+        self.at_m
+    }
+
     /// The second that has just gone by at this frame, if one has (one a
     /// frame at most: a slow frame's are caught up on the next ones), its
     /// number from 0; none before the rider first moves.
     pub fn tick(&mut self, session: &RideSession) -> Option<usize> {
         let (at_m, at_s) = (session.motion.distance_m, session.motion.elapsed_s);
-        let from_s = match self.from {
-            Some((_, from_s)) => from_s,
+        let (from_m, from_s) = match self.from {
+            Some(from) => from,
             None => {
                 if session.motion.speed_mps < 0.5 && session.power_w <= 0.0 {
                     return None;
                 }
                 self.from = Some((at_m, at_s));
-                at_s
+                self.at_m = at_m;
+                (at_m, at_s)
             }
         };
         if (at_s - from_s).floor() < self.counted as f64 {
             return None;
         }
+        // The frame came this long after the second: back by what was
+        // ridden meanwhile.
+        let late_s = (at_s - from_s - self.counted as f64).clamp(0.0, 1.0);
+        let back_m = f64::from(session.motion.speed_mps) * late_s;
+        self.at_m = (at_m - back_m).max(self.at_m).max(from_m);
         self.counted += 1;
         Some(self.counted - 1)
     }
@@ -1075,6 +1092,40 @@ mod tests {
             line.join(",")
         );
         Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_second_is_where_the_rider_was_at_it_whatever_the_frames() {
+        // 12.5 m/s from 40 m along: second k at 40 + 12.5 k, not at the
+        // frame after it.
+        for dt in [1.0 / 120.0, 1.0 / 60.0, 1.0 / 7.0, 0.35] {
+            let mut session = RideSession::default();
+            session.motion.speed_mps = 12.5;
+            session.motion.distance_m = 40.0;
+            let mut seconds = Seconds::default();
+            let mut at = Vec::new();
+            for n in 0..(30.0 / dt) as usize {
+                session.motion.elapsed_s = n as f64 * dt;
+                session.motion.distance_m = 40.0 + 12.5 * n as f64 * dt;
+                if seconds.tick(&session).is_some() {
+                    at.push(seconds.at_m());
+                }
+            }
+            assert!(at.len() >= 29, "{dt}");
+            for (k, m) in at.iter().enumerate() {
+                assert!((m - (40.0 + 12.5 * k as f64)).abs() < 1e-6, "{dt}: {k} {m}");
+            }
+        }
+        // Slowing down hard, never back behind the second before.
+        let mut session = RideSession::default();
+        session.motion.speed_mps = 5.0;
+        let mut seconds = Seconds::default();
+        seconds.tick(&session);
+        session.motion.elapsed_s = 1.9;
+        session.motion.distance_m = 0.5;
+        session.motion.speed_mps = 30.0;
+        seconds.tick(&session);
+        assert_eq!(seconds.at_m(), 0.0);
     }
 
     #[test]

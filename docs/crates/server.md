@@ -265,9 +265,12 @@ go on it as the old routes' do, those whose samples the server reads
 (`place_track_rides`); of those it keeps sealed, the game that opens
 them gives their seconds back once (`GET /activities/unplaced`, `PUT
 /activities/{id}/placed`, `vault::place_old_track`), taken only where
-their SHA-256 is the one the server kept, timed, and not kept. A best lap is kept to the tenth too
-(`best_ds`, `Samples::best_lap_ds_from`, `Time::time_ds`), which ranks
-the boards, a ride kept before by its seconds (`LAP_KEY`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
+their SHA-256 is the one the server kept, timed, and not kept. A best lap is kept to the tenth
+and to the hundredth too (`best_ds`, `best_cs`, `Samples::best_lap_ds_from`,
+`best_lap_cs_from`, `Time::time_ds`, `time_cs`), which rank the boards,
+a ride kept before by its tenths, or before those its seconds
+(`LAP_KEY`): the laps already kept are not timed again, as the server
+does not keep where on the track a ride set off. `api/social.rs` is who follows whom (`rustine_net::social`, whole
 journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
 a rider shows before they said yes; who says yes may follow back at
 once (`?follow_back=true`, `rustine_net::social::Accepting`, on a server

@@ -149,6 +149,7 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
     };
     let best_s = length.and_then(|length| ride.samples.best_lap_s_from(length, from));
     let best_ds = length.and_then(|length| ride.samples.best_lap_ds_from(length, from));
+    let best_cs = length.and_then(|length| ride.samples.best_lap_cs_from(length, from));
     // Its route's climbs, timed the same way.
     let climbs = length
         .map(|length| {
@@ -165,6 +166,7 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
         room,
         best_s,
         best_ds,
+        best_cs,
         trace: traced(&ride.samples, length, from),
         climbs,
     }
@@ -188,28 +190,31 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
     let mut placed = 0;
     for ride in waiting {
         let length_m = ride.length_m.round().max(0.0) as u32;
-        let (best_s, best_ds, trace) = if Source::from_text(&ride.source) == Source::Trainer {
+        let room = Some(route_room(&ride.route, length_m as f32));
+        let lapped = if Source::from_text(&ride.source) == Source::Trainer {
             let (format, data) = db::samples_of(&state.db(), ride.id)?;
             match expand(format, &data) {
-                Ok(samples) => (
-                    samples.best_lap_s(length_m),
-                    samples.best_lap_ds_from(length_m, 0),
-                    traced(&samples, Some(length_m), 0),
-                ),
+                Ok(samples) => db::Lapped {
+                    room,
+                    best_s: samples.best_lap_s(length_m),
+                    best_ds: samples.best_lap_ds_from(length_m, 0),
+                    best_cs: samples.best_lap_cs_from(length_m, 0),
+                    trace: traced(&samples, Some(length_m), 0),
+                    climbs: Vec::new(),
+                },
                 Err(e) => {
                     tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}");
-                    (None, None, None)
+                    db::Lapped {
+                        room,
+                        ..db::Lapped::default()
+                    }
                 }
             }
         } else {
-            (None, None, None)
-        };
-        let lapped = db::Lapped {
-            room: Some(route_room(&ride.route, length_m as f32)),
-            best_s,
-            best_ds,
-            trace,
-            climbs: Vec::new(),
+            db::Lapped {
+                room,
+                ..db::Lapped::default()
+            }
         };
         if db::place_ride(&state.db(), ride.id, &lapped)? {
             placed += 1;
@@ -229,6 +234,7 @@ fn track_lapped(samples: &Samples) -> db::Lapped {
         room: Some(track_room()),
         best_s: samples.best_lap_s_from(length, TRACK_FROM_M),
         best_ds: samples.best_lap_ds_from(length, TRACK_FROM_M),
+        best_cs: samples.best_lap_cs_from(length, TRACK_FROM_M),
         trace: traced(samples, Some(length), TRACK_FROM_M),
         climbs: Vec::new(),
     }

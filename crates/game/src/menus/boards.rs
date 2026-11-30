@@ -88,6 +88,7 @@ pub fn preview(found: &[Found]) -> Boards {
         time_s,
         at: 1_794_400_000 - days_ago * 86_400,
         time_ds: None,
+        time_cs: None,
     };
     let recent = vec![
         time(1, rider("tom", "Tom", "FR"), 5_412, 3),

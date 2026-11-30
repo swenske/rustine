@@ -314,6 +314,15 @@ impl Samples {
             .map(|(_, from, to)| ((to - from) * 10.0).round().max(10.0) as u32)
     }
 
+    /// The same lap in hundredths of a second: what the velodrome's
+    /// times say, from games that write where the rider was at each
+    /// second itself (since 0.90; the frame after it before, up to a
+    /// hundredth or two later).
+    pub fn best_lap_cs_from(&self, length_m: u32, from_m: u32) -> Option<u32> {
+        self.best_lap(length_m, from_m)
+            .map(|(_, from, to)| ((to - from) * 100.0).round().max(100.0) as u32)
+    }
+
     /// How the fastest whole lap ([`Samples::best_lap_s`]) went: the
     /// decimetres ridden from its line at each second from its start, to
     /// the first second at or past its end, a lap or more. What a ghost
@@ -879,8 +888,10 @@ mod tests {
         steady.distance_dm = vec![0, 70, 140, 210, 280, 350];
         assert_eq!(steady.best_lap_s(1000), None, "not a whole lap");
         steady.distance_dm = (0..40u32).map(|k| k * 70).collect();
-        // 200 m at 7 m/s: 28.6 s.
+        // 200 m at 7 m/s: 28.6 s; 250 m, 35.71 s.
         assert_eq!(steady.best_lap_s(200), Some(29));
+        assert_eq!(steady.best_lap_ds_from(200, 0), Some(286));
+        assert_eq!(steady.best_lap_cs_from(250, 0), Some(3571));
         // Too short a route has no laps.
         assert_eq!(steady.best_lap_s(MIN_LAP_M - 1), None);
         assert_eq!(Samples::default().best_lap_s(2000), None);

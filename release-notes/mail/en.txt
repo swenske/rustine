@@ -2,5 +2,6 @@
 🗺️ The list of routes says how many cyclists, and virtual riders, ride each right now.
 🚴 When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
 🗺️ At the velodrome, the bends bank up gradually, as on a real track.
+🏆 At the velodrome, times read to the hundredth of a second, and a name too long scrolls on the big screen.
 👋 On the first start, the game asks for your weight, year of birth, sex, FTP and max heart rate, and says what they are for.
 🔧 Fixed: the velodrome shows its best times in Routes.

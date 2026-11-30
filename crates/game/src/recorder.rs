@@ -691,8 +691,10 @@ impl Recorder {
         let Some(written) = ride.seconds.tick(session) else {
             return;
         };
-        let at_m = session.motion.distance_m;
-        let (from_m, _) = ride.seconds.from().unwrap_or((at_m, 0.0));
+        // Where the rider is at this frame, and was at the second itself.
+        let now_m = session.motion.distance_m;
+        let at_m = ride.seconds.at_m();
+        let (from_m, _) = ride.seconds.from().unwrap_or((now_m, 0.0));
         if ride.journal.is_none() {
             let opened = ride
                 .path
@@ -718,7 +720,7 @@ impl Recorder {
                 // On the track, how far past the finish line it set off:
                 // its laps are timed from the line.
                 (None, _) => {
-                    let set_off = session.track_m() - (at_m - from_m);
+                    let set_off = session.track_m() - (now_m - from_m);
                     let past = (set_off - f64::from(crate::velodrome::finish_line_m()))
                         .rem_euclid(f64::from(crate::velodrome::LAP_M));
                     Some(past.round() as u32 % crate::velodrome::LAP_M as u32).filter(|m| *m > 0)

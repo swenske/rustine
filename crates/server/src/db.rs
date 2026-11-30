@@ -731,6 +731,12 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     );
 ",
+    // A ride's best lap in hundredths of a second too, as the velodrome's
+    // big screen says it; none for the rides kept before (the boards rank
+    // them by their tenths, else their seconds, `LAP_KEY`).
+    r"
+    ALTER TABLE activities ADD COLUMN best_cs INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2274,8 +2280,9 @@ pub fn count_activities(conn: &Connection, user_id: i64) -> Result<i64> {
 pub struct Lapped {
     pub room: Option<String>,
     pub best_s: Option<u32>,
-    /// The same, in tenths of a second.
+    /// The same, in tenths of a second, and in hundredths.
     pub best_ds: Option<u32>,
+    pub best_cs: Option<u32>,
     pub trace: Option<Vec<u8>>,
     /// The fastest up each of its route's climbs, seconds.
     pub climbs: Vec<(Climb, u32)>,
@@ -2327,9 +2334,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests, souvenirs, pedal_turns, best_ds) \
+         room, best_s, bests, souvenirs, pedal_turns, best_ds, best_cs) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2367,6 +2374,7 @@ pub fn keep_activity(
                 .transpose()?,
             totals.pedal_turns,
             lapped.best_ds,
+            lapped.best_cs,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -2599,8 +2607,15 @@ pub fn samples_of(conn: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
 pub fn place_ride(conn: &Connection, id: i64, lapped: &Lapped) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
     let placed = tx.execute(
-        "UPDATE activities SET room = ?2, best_s = ?3, best_ds = ?4 WHERE id = ?1 AND room IS NULL",
-        params![id, lapped.room, lapped.best_s, lapped.best_ds],
+        "UPDATE activities SET room = ?2, best_s = ?3, best_ds = ?4, best_cs = ?5 \
+         WHERE id = ?1 AND room IS NULL",
+        params![
+            id,
+            lapped.room,
+            lapped.best_s,
+            lapped.best_ds,
+            lapped.best_cs
+        ],
     )? > 0;
     if placed && let (Some(_), Some(trace)) = (lapped.best_s, &lapped.trace) {
         tx.execute(
@@ -4909,9 +4924,10 @@ pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
 }
 
-/// What ranks a ride's best lap on a board: its tenths of a second, or
-/// for a ride kept before they were, its seconds made tenths.
-const LAP_KEY: &str = "COALESCE(a.best_ds, a.best_s * 10)";
+/// What ranks a ride's best lap on a board: its hundredths of a second,
+/// or for a ride kept before they were, its tenths, or before those its
+/// seconds, made hundredths.
+pub const LAP_KEY: &str = "COALESCE(a.best_cs, a.best_ds * 10, a.best_s * 100)";
 
 /// Each active rider's best time on a route since `since`, the fastest
 /// first, `limit` of them.
@@ -4920,7 +4936,7 @@ fn best_times(conn: &Connection, room: &str, since: i64, limit: i64) -> Result<V
     // best was in.
     let mut query = conn.prepare(&format!(
         "SELECT u.username, u.display_name, u.country, MIN({LAP_KEY}), a.best_s, a.best_ds, \
-         a.started_at \
+         a.started_at, a.best_cs \
          FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
          WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
          GROUP BY a.user_id ORDER BY MIN({LAP_KEY}), a.started_at, u.username LIMIT ?3"
@@ -4931,17 +4947,19 @@ fn best_times(conn: &Connection, room: &str, since: i64, limit: i64) -> Result<V
             r.get::<_, u32>(4)?,
             r.get::<_, Option<u32>>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, Option<u32>>(7)?,
         ))
     })?;
     let mut times = Vec::new();
     for (k, row) in rows.enumerate() {
-        let (rider, time_s, time_ds, at) = row?;
+        let (rider, time_s, time_ds, at, time_cs) = row?;
         times.push(Time {
             rank: k as u32 + 1,
             rider,
             time_s,
             at,
             time_ds,
+            time_cs,
         });
     }
     Ok(times)
@@ -4954,7 +4972,7 @@ fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<O
         .query_row(
             &format!(
                 "SELECT u.username, u.display_name, u.country, MIN({LAP_KEY}), a.best_s, \
-                 a.best_ds, a.started_at \
+                 a.best_ds, a.started_at, a.best_cs \
                  FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
                  WHERE a.room = ?1 AND a.user_id = ?2 AND a.best_s IS NOT NULL \
                  AND a.started_at >= ?3 GROUP BY a.user_id"
@@ -4967,11 +4985,12 @@ fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<O
                     r.get::<_, u32>(4)?,
                     r.get::<_, Option<u32>>(5)?,
                     r.get::<_, i64>(6)?,
+                    r.get::<_, Option<u32>>(7)?,
                 ))
             },
         )
         .optional()?;
-    let Some((rider, key, time_s, time_ds, at)) = best else {
+    let Some((rider, key, time_s, time_ds, at, time_cs)) = best else {
         return Ok(None);
     };
     let faster: u32 = conn.query_row(
@@ -4990,6 +5009,7 @@ fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<O
         time_s,
         at,
         time_ds,
+        time_cs,
     }))
 }
 
@@ -5069,6 +5089,7 @@ fn climbers(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<V
             time_s,
             at,
             time_ds: None,
+            time_cs: None,
         };
         match boards.last_mut() {
             Some(board) if board.climb == climb => {
