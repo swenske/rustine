@@ -61,9 +61,9 @@ mod vault;
 #[cfg(test)]
 mod vault_flows;
 
-pub(crate) use activities::expand_trace;
 pub(crate) use activities::read as read_activity;
 pub(crate) use activities::{count_old_turns, measure_old_rides, place_old_rides, trace_old_laps};
+pub(crate) use activities::{expand_samples, expand_trace};
 pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;

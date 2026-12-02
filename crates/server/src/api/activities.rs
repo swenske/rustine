@@ -110,6 +110,11 @@ fn sealed_ride() -> ApiError {
     )
 }
 
+/// The samples of a ride kept as they came (`db::SAMPLES_ZLIB_JSON`).
+pub(crate) fn expand_samples(data: &[u8]) -> anyhow::Result<Samples> {
+    expand(db::SAMPLES_ZLIB_JSON, data)
+}
+
 fn expand(format: i64, data: &[u8]) -> anyhow::Result<Samples> {
     anyhow::ensure!(
         format == db::SAMPLES_ZLIB_JSON,

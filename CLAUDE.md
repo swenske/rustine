@@ -197,8 +197,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   is not re-entrant: a function that takes it says so). The directory
   never fetches an address it is given; riding together relays and
   simulates nothing (its virtual riders, `virtual_riders.rs`, play back
-  laps of the boards under made-up names and countries, anonymous: the
-  owner's wish of 2026-11-30). What a server stores about people is said on its
+  members' rides kept in clear, or laps of the boards, once each, under
+  made-up names and countries, anonymous: the owner's wish of
+  2026-11-30). What a server stores about people is said on its
   privacy page (`web.privacy` in the catalogues): a change to one is a
   change to the other. Whole journeys are tested in `api/*_flows.rs`.
   Each part (accounts, mails, the pages, rides, boards, social, notices,

@@ -561,9 +561,12 @@ one (`hud.virtual_speed`), and the player goes round them as round
 anybody. The list of roads says how many ride each now, and how many
 virtual riders with them (`menus::routes::Rooms`, asked every 15 s
 while it shows, on a server that says `virtual_riders`). Every
-member's laps may be ridden again by them, under made-up names and
-countries: nothing of whose they were goes with them (no choice to keep
-one's own out, the owner's word of 2026-11-30).
+member's rides the server keeps as they came, and laps of the boards,
+may be ridden again by them, under made-up names and countries: nothing
+of whose they were goes with them (no choice to keep one's own out, the
+owner's word of 2026-11-30); each rides its outing once and leaves, and
+another comes in its place (`Left`, `Joined`, which the game takes as
+any rider's).
 
 `recorder.rs` keeps a ride started from the menu of an account: a line
 for each second of the ride's own clock in a journal (its distance the

@@ -191,25 +191,49 @@ the signs a rider sends them from the icons' menu (`Emote`, one every
 
 `virtual_riders.rs` is the virtual riders a room has while a game that
 asks for them (`?virtual=1`) rides there (the owner's wish of
-2026-11-30): made of the latest laps of the room's board whose trace is
-kept (`db::virtual_laps`, the track's under `track_room`; only an
-active member's, every member's alike: nothing of whose lap it is goes
-with it, which keeps it anonymous, the owner's word; a lap that goes
-back, or averages under 12 km/h, let go), as many as the route's
-length says (`how_many`: four on the track, one every 2.5 km of a
-route, 3 to 12), each under a name and a country it draws together
-(`PEOPLE`: common names of fourteen countries, none of a champion's),
-in colours it draws (no climber's dots), with a user name no account
-can have (`~` and its number). `presence.rs` makes them with the
-first game that asks (`Room::join_asking`), sets them off on its first
-word (`Pack::set_off`): ahead and behind it in turn on a route, up to a
-fifth of its length (300 m to 3 km), round the lap on the track, each
-as many seconds into its lap as puts it there; then plays each back,
-lap after lap (on the track from the finish line, `TRACK_FINISH_M`,
-laps adding up; on a route from its start again), to the games that
-ask only, at the relay's pace, with no line (each game chooses it) and
-no watts; a second game that asks finds them where they are; they go
-with the last that asked. `GET /ride/rooms` tells a member how many
+2026-11-30): each rides an outing of the room again, once, whole, then
+leaves as a rider whose ride ends, and another comes in its place
+5 s to a minute later (`Pack::turnover`, the owner's wish of
+2026-12-02: up to 0.90 each rode one lap again and again, setting off
+anew at its line). Its outings (`Outings`, read off the server's
+threads, `outings_of`, only for a room without them yet) are, first,
+the latest whole rides of the room kept as they came
+(`db::virtual_rides`: never a sealed one, which the server cannot
+read and asks nothing more of; at least five minutes, on a trainer;
+its distance at each second, the seconds standing at its end let go
+and but three before it set off, `ride`), on a route from where it
+began along it (`activities.route_from_m`, kept since 0.91; the start
+for a ride kept before), its laps going round; and, where a room has
+fewer than three of those, the latest laps of its board whose trace is
+kept (`db::virtual_laps`): on a route a lap, the road whole, on the
+track a chain of 15 to 40 of them (`Pack::chain`, each next lap one
+that sets off within 1 m/s of how the last one ended, else the
+nearest, laid end to end on one clock, `chained`). The track's are
+under `track_room`; only an active member's, every member's alike:
+nothing of whose outing it is goes with it, which keeps it anonymous,
+the owner's word; an outing that goes back, or averages under 12 km/h,
+let go. A route's length is its laps' (the shortest trace's: a trace
+ends at most a second past its line); a route without a lap has none.
+They are as many as the route's length says (`how_many`: four on the
+track, one every 2.5 km of a route, 3 to 12), each under a name and a
+country it draws together (`PEOPLE`: common names of fourteen
+countries, none of a champion's), in colours it draws (no climber's
+dots), with a user name no account can have (`~` and its number).
+`presence.rs` makes them with the first game that asks
+(`Room::join_asking`), sets them off on its first word
+(`Pack::set_off`), each on its way: ahead and behind it in turn on a
+route, up to a fifth of its length (300 m to 3 km), where its outing
+passes within its first four fifths (the whole rides first, else the
+next, wherever it then is), round the lap on the track, 15 to 60 % into
+its outing; one that comes later sets off at the start of its own
+(standing, where the ride did), on a route where it began, on the
+track round the lap as far as it can from the riders there
+(`Pack::away`). It plays each back (on the track from the finish line,
+`TRACK_FINISH_M`, laps adding up; on a route along it, a lap from its
+line again), to the games that ask only, at the relay's pace, telling
+them of those who leave and come (`Left`, `Joined`), with no line
+(each game chooses it) and no watts; a second game that asks finds
+them where they are; they go with the last that asked. `GET /ride/rooms` tells a member how many
 ride each room, and how many virtual riders with them
 (`rustine_net::ride::RoomCount`), nothing of who. Whole journeys in
 `api/boards_flows.rs`.

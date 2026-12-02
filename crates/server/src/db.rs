@@ -737,6 +737,14 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE activities ADD COLUMN best_cs INTEGER;
 ",
+    // Where along its route a ride began, metres, as its game said
+    // (`NewActivity::route_from_m`; on the velodrome how far past its
+    // finish line): where a virtual rider that rides it again sets off
+    // (`virtual_riders.rs`). None for the rides kept before, which began
+    // at the start as most do.
+    r"
+    ALTER TABLE activities ADD COLUMN route_from_m INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2334,9 +2342,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests, souvenirs, pedal_turns, best_ds, best_cs) \
+         room, best_s, bests, souvenirs, pedal_turns, best_ds, best_cs, route_from_m) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2375,6 +2383,7 @@ pub fn keep_activity(
             totals.pedal_turns,
             lapped.best_ds,
             lapped.best_cs,
+            ride.route_from_m,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -2736,6 +2745,31 @@ pub fn virtual_laps(conn: &Connection, room: &str, limit: i64) -> Result<Vec<Vec
          ORDER BY a.started_at DESC LIMIT ?2",
     )?;
     let rows = query.query_map(params![room, limit], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The rides of a room kept as they came (never a sealed one: the server
+/// cannot read those, and asks nothing more of them), compressed, the
+/// latest first, at most `limit`, each with where along its route it
+/// began (none: kept before that was): what the virtual riders ride again
+/// whole, under names made up. Only an active rider's, only on a trainer,
+/// as any lap of a board, and of `min_s` seconds at least.
+pub fn virtual_rides(
+    conn: &Connection,
+    room: &str,
+    min_s: u32,
+    limit: i64,
+) -> Result<Vec<(Option<u32>, Vec<u8>)>> {
+    let mut query = conn.prepare(
+        "SELECT a.route_from_m, s.data FROM activities a \
+         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+         JOIN activity_samples s ON s.activity_id = a.id AND s.format = ?2 \
+         WHERE a.room = ?1 AND a.source = 'trainer' AND a.elapsed_s >= ?3 \
+         ORDER BY a.started_at DESC LIMIT ?4",
+    )?;
+    let rows = query.query_map(params![room, SAMPLES_ZLIB_JSON, min_s, limit], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -5423,6 +5457,72 @@ mod tests {
         delete_user(&conn, lea.id).unwrap();
         assert!(take_token(&conn, "t", Purpose::Reset).unwrap().is_none());
         assert!(user_by_id(&conn, lea.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn virtual_riders_ride_again_only_rides_kept_as_they_came() {
+        use rustine_net::activity::Samples;
+        let conn = open_in_memory().unwrap();
+        let lea = create_user(&conn, &plain("lea", false)).unwrap();
+        let ride = |id: u32, source: Source, seconds: u32| NewActivity {
+            workout: None,
+            souvenirs: Vec::new(),
+            climbs: Vec::new(),
+            sealed: None,
+            id: format!("{id:032x}"),
+            started_at: 1_794_000_000 + i64::from(id),
+            utc_offset_s: None,
+            title: "Tour du lac".to_string(),
+            route: Some("Tour du lac".to_string()),
+            country: None,
+            source,
+            route_length_m: Some(2_000),
+            route_from_m: Some(700),
+            samples: Samples {
+                distance_dm: (0..seconds).map(|k| k * 90).collect(),
+                speed_cms: vec![900; seconds as usize],
+                power_w: vec![200; seconds as usize],
+                cadence_rpm: vec![90; seconds as usize],
+                ..Samples::default()
+            },
+        };
+        let lapped = Lapped {
+            room: Some("room".to_string()),
+            ..Lapped::default()
+        };
+        let keep = |ride: &NewActivity, stored| {
+            keep_activity(
+                &conn,
+                lea.id,
+                ride,
+                &ride.samples.totals(),
+                &lapped,
+                &Bests::default(),
+                stored,
+            )
+            .unwrap();
+        };
+        keep(&ride(1, Source::Trainer, 600), Stored::Clear(b"clear"));
+        // Sealed (its copy for Strava none the less), from the keys, too
+        // short: never.
+        keep(
+            &ride(2, Source::Trainer, 600),
+            Stored::Sealed {
+                envelope: b"sealed",
+                digest: [0; 32],
+                for_strava: Some(b"copy"),
+            },
+        );
+        keep(&ride(3, Source::Keyboard, 600), Stored::Clear(b"keys"));
+        keep(&ride(4, Source::Trainer, 100), Stored::Clear(b"short"));
+        assert_eq!(
+            virtual_rides(&conn, "room", 300, 10).unwrap(),
+            vec![(Some(700), b"clear".to_vec())]
+        );
+        assert!(virtual_rides(&conn, "other", 300, 10).unwrap().is_empty());
+        // Nor an account's that is not active.
+        set_state(&conn, lea.id, AccountState::Disabled).unwrap();
+        assert!(virtual_rides(&conn, "room", 300, 10).unwrap().is_empty());
     }
 
     #[test]

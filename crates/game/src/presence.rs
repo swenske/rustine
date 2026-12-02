@@ -1404,6 +1404,63 @@ mod tests {
     }
 
     #[test]
+    fn a_virtual_rider_whose_outing_is_over_goes_and_the_one_in_its_place_comes() {
+        let (to_game, events) = mpsc::channel();
+        let (outgoing, _from_game) = mpsc::channel();
+        let mut presence = Presence {
+            connection: Some(Connection {
+                outgoing,
+                events: Mutex::new(events),
+            }),
+            ..Presence::default()
+        };
+        let mut session = RideSession::start(rustine_sim::Rider::default(), None, None, 0.25);
+        let bot = |id: u64, name: &str| Who {
+            id,
+            username: format!("~{id}"),
+            display_name: name.to_string(),
+            appearance: Appearance::default(),
+            country: Some("IT".to_string()),
+            virtual_rider: true,
+        };
+        let send = |message| to_game.send(Event::Message(message)).unwrap();
+        let at = |id, distance_m, speed_mps| rustine_net::ride::Position {
+            id,
+            state: said(distance_m, speed_mps),
+        };
+        send(ServerMessage::Welcome {
+            you: 1,
+            riders: vec![bot(7, "Chiara Gallo")],
+        });
+        send(ServerMessage::States {
+            riders: vec![at(7, 300.0, 12.0)],
+        });
+        let changes = presence.hear(1.0, &mut session, None);
+        assert!(changes.contains(&Change::Came(7, Appearance::default())));
+        assert_eq!(presence.others(&session).len(), 1);
+        // Its ride over, it leaves as a rider does; another comes, from a
+        // standing start.
+        send(ServerMessage::Left { id: 7 });
+        send(ServerMessage::Joined {
+            rider: bot(8, "Urs Favre"),
+        });
+        send(ServerMessage::States {
+            riders: vec![at(8, 120.0, 0.5)],
+        });
+        let changes = presence.hear(2.0, &mut session, None);
+        assert_eq!(
+            changes,
+            vec![Change::Gone(7), Change::Came(8, Appearance::default())]
+        );
+        let others = presence.others(&session);
+        assert_eq!(others.len(), 1);
+        assert_eq!(others[0].name, "Urs Favre");
+        assert!(others[0].virtual_rider);
+        let placed = presence.place(2.0, 1.0 / 60.0, None, None);
+        assert_eq!(placed.len(), 1);
+    }
+
+    #[test]
     fn a_game_asks_for_the_virtual_riders_of_its_room_only_when_it_wants_them() {
         let url = "wss://rustine.example.org/api/v1/ride/ws";
         let route =
