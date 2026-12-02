@@ -1,10 +1,1 @@
-🏡 Im Velodrom zwei neue Großbildschirme in der Mitte der Kurven; die Live-Bilder laufen auch, wenn du die Bahn prüfst.
-🏆 Unter dem Rundenzähler läuft die Zeit der Runde; an jeder Linie zeigt er deine Zeit 3 Sekunden lang.
-🏆 Deine beste Runde kommt sofort auf die Tafel der Bildschirme.
-🎯 Eine beendete Einheit hört von selbst auf und zeigt ihre Bilanz; der FTP-Test auch.
-🎯 Der Name einer Fahrt mit Einheit beginnt mit einem Emoji ihrer Art, auch auf Strava.
-🏅 Neue Erfolge sind mit einem Punkt markiert und oben auf ihrer Seite genannt.
-👥 Virtuelle Fahrer fahren eine ganze Fahrt nach, gehen dann, und andere kommen.
-🌙 Nachts leuchten die Rustine-Banner der Bildschirme, der Rundenzähler und der Bögen über der Straße.
-🛠️ Administratoren bekommen einen eigenen Brief, den sie unter Verwaltung abwählen können.
-🔧 Behoben: Unter Windows erscheint die Bilanz am Ende einer Fahrt.
+🔧 Behoben: Die Oberleitungen der Bahn gehen über Brücken weiter.

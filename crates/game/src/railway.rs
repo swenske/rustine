@@ -25,6 +25,7 @@ const BALLAST: u32 = 0x8d8579;
 const SLEEPER: u32 = 0x9b958b;
 const RAIL: u32 = 0x5d5853;
 const MAST: u32 = 0x8c8f93;
+const WIRE: u32 = 0x3a3a3c;
 
 /// A railway every few metres, at the height of the top of its ballast:
 /// on a bridge at its own heights; elsewhere level across, the ground's
@@ -113,14 +114,211 @@ pub fn rail_line(route: &Route, rail: &Railway) -> Vec<Vec3> {
 pub fn railways(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
     let (line, ways) = (Line::of(route), Ways::of(route));
+    let lines: Vec<Vec<Vec3>> = route
+        .railways
+        .iter()
+        .map(|rail| rail_line(route, rail))
+        .collect();
+    let on_road: Vec<Vec<bool>> = lines
+        .iter()
+        .map(|points| on_road(route, &line, points))
+        .collect();
     for (n, rail) in route.railways.iter().enumerate() {
-        let points = rail_line(route, rail);
+        if lines[n].len() < 2 {
+            continue;
+        }
+        railway(&mut m, route, &line, rail, &lines[n], &on_road[n]);
+    }
+    // The masts and the wires of each electrified line, along all its
+    // pieces as one.
+    let clear = |p: Vec3| {
+        let off_the_road = line
+            .off(p.x, p.z)
+            .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k) + 1.0);
+        off_the_road
+            && !ways.within(p.x, p.z, |way| {
+                (way.heights.is_none()).then_some(way.width / 2.0 + 0.8)
+            })
+    };
+    for pieces in electric_lines(route, &lines) {
+        let (first, _) = pieces[0];
+        let rail = &route.railways[first];
+        let (points, on_road) = joined(&pieces, &lines, &on_road);
         if points.len() < 2 {
             continue;
         }
-        railway(&mut m, route, &line, &ways, rail, &points, n as u32);
+        let across = across_of(&points);
+        masts(
+            &mut m,
+            &points,
+            &across,
+            rail.half_width(),
+            rail.tracks.clamp(1, 4),
+            &on_road,
+            first as u32,
+            &clear,
+        );
     }
     m
+}
+
+/// How far apart the ends of two pieces of a line may be, along it and
+/// across: the importer cuts a line where it goes onto a bridge, and the
+/// bridge's piece reaches a few metres onto the ground on each side.
+const JOINED_ALONG_M: f32 = 8.0;
+const JOINED_ACROSS_M: f32 = 1.5;
+
+/// An end of a railway: which, and whether it is its last point.
+type End = (usize, bool);
+
+/// The electrified lines of a route: its electrified railways joined end
+/// to end where one goes on from another with as many tracks (a line is
+/// cut where it goes onto a bridge, and wherever the map cuts it), in
+/// order, each piece with whether it is walked backwards.
+fn electric_lines(route: &Route, lines: &[Vec<Vec3>]) -> Vec<Vec<(usize, bool)>> {
+    let usable = |k: usize| route.railways[k].electric && lines[k].len() >= 2;
+    let flat = |p: Vec3| Vec2::new(p.x, p.z);
+    // An end of a piece (its last point, or its first): where it is, and
+    // the level way out of the piece there.
+    let end = |k: usize, last: bool| -> (Vec2, Vec2) {
+        let p = &lines[k];
+        let (inner, outer) = if last {
+            (p[p.len() - 2], p[p.len() - 1])
+        } else {
+            (p[1], p[0])
+        };
+        (
+            flat(outer),
+            (flat(outer) - flat(inner)).normalize_or(Vec2::X),
+        )
+    };
+    let ends: Vec<End> = (0..lines.len())
+        .filter(|&k| usable(k))
+        .flat_map(|k| [(k, false), (k, true)])
+        .collect();
+    // Two ends that meet: out of one is into the other, the other's end
+    // close along the first and very close across it. The closest pairs
+    // first, each end in one pair at most.
+    let mut pairs: Vec<(f32, End, End)> = Vec::new();
+    for (i, &a) in ends.iter().enumerate() {
+        for &b in &ends[i + 1..] {
+            if a.0 == b.0 || route.railways[a.0].tracks != route.railways[b.0].tracks {
+                continue;
+            }
+            let ((pa, out_a), (pb, out_b)) = (end(a.0, a.1), end(b.0, b.1));
+            if out_a.dot(out_b) > -0.8 {
+                continue;
+            }
+            let gap = pb - pa;
+            let (along, across) = (gap.dot(out_a), gap.perp_dot(out_a).abs());
+            if along.abs() <= JOINED_ALONG_M && across <= JOINED_ACROSS_M {
+                pairs.push((across + 0.1 * along.abs(), a, b));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut partner: std::collections::HashMap<End, End> = std::collections::HashMap::new();
+    for (_, a, b) in pairs {
+        if !partner.contains_key(&a) && !partner.contains_key(&b) {
+            partner.insert(a, b);
+            partner.insert(b, a);
+        }
+    }
+    // A piece walked forwards comes in at its first point and goes out at
+    // its last; backwards, the other way.
+    let mut walked = vec![false; lines.len()];
+    let mut out = Vec::new();
+    for start in (0..lines.len()).filter(|&k| usable(k)) {
+        if walked[start] {
+            continue;
+        }
+        // Back to where the line begins (or round a loop to this piece).
+        let (mut k, mut backwards) = (start, false);
+        while let Some(&(before, its_end)) = partner.get(&(k, backwards)) {
+            if before == start || walked[before] {
+                break;
+            }
+            (k, backwards) = (before, !its_end);
+        }
+        let mut pieces = Vec::new();
+        loop {
+            walked[k] = true;
+            pieces.push((k, backwards));
+            match partner.get(&(k, !backwards)) {
+                Some(&(next, its_end)) if !walked[next] => (k, backwards) = (next, its_end),
+                _ => break,
+            }
+        }
+        out.push(pieces);
+    }
+    out
+}
+
+/// The points of a line's pieces one after the other, and whether each is
+/// on the route's road; where a piece begins behind where the one before
+/// ended (a bridge's piece reaching onto the ground), its points until it
+/// goes on beyond.
+fn joined(
+    pieces: &[(usize, bool)],
+    lines: &[Vec<Vec3>],
+    on_road: &[Vec<bool>],
+) -> (Vec<Vec3>, Vec<bool>) {
+    let mut points: Vec<Vec3> = Vec::new();
+    let mut road: Vec<bool> = Vec::new();
+    for &(k, backwards) in pieces {
+        let mut piece: Vec<(Vec3, bool)> = lines[k]
+            .iter()
+            .copied()
+            .zip(on_road[k].iter().copied())
+            .collect();
+        if backwards {
+            piece.reverse();
+        }
+        let mut from = 0;
+        if let [.., before, last] = points[..] {
+            let out = (last - before).with_y(0.0).normalize_or(Vec3::X);
+            while from < piece.len() && (piece[from].0 - last).with_y(0.0).dot(out) <= 0.5 {
+                from += 1;
+            }
+        }
+        for &(p, on) in &piece[from..] {
+            points.push(p);
+            road.push(on);
+        }
+    }
+    (points, road)
+}
+
+/// The level way across a line at each of its points.
+fn across_of(points: &[Vec3]) -> Vec<Vec3> {
+    let n = points.len();
+    (0..n)
+        .map(|k| {
+            let along = (points[(k + 1).min(n - 1)] - points[k.saturating_sub(1)])
+                .with_y(0.0)
+                .normalize_or(Vec3::X);
+            Vec3::new(-along.z, 0.0, along.x)
+        })
+        .collect()
+}
+
+/// Which points of a railway are on the route's road, on the level with
+/// it, where it crosses it.
+fn on_road(route: &Route, line: &Line, points: &[Vec3]) -> Vec<bool> {
+    let flat: Vec<Vec2> = points.iter().map(|p| Vec2::new(p.x, p.z)).collect();
+    let crossings = crossings(route, line, &flat);
+    points
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            on_the_road(
+                route,
+                line,
+                *p,
+                crossings.iter().any(|c| c.abs_diff(k) <= 3),
+            )
+        })
+        .collect()
 }
 
 /// Where a railway crosses the route's road: the points of it after which
@@ -150,42 +348,23 @@ fn on_the_road(route: &Route, line: &Line, p: Vec3, near_a_crossing: bool) -> bo
         })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A railway's ballast, its banks or its bridge's deck, its sleepers and
+/// its rails, and its level crossings (its masts and wires are its line's,
+/// `railways`).
 fn railway(
     m: &mut FlatMesh,
     route: &Route,
     line: &Line,
-    ways: &Ways,
     rail: &Railway,
     points: &[Vec3],
-    seed: u32,
+    on_road: &[bool],
 ) {
     let g = &route.grid;
     let n = points.len();
     let half = rail.half_width();
-    let across: Vec<Vec3> = (0..n)
-        .map(|k| {
-            let along = (points[(k + 1).min(n - 1)] - points[k.saturating_sub(1)])
-                .with_y(0.0)
-                .normalize_or(Vec3::X);
-            Vec3::new(-along.z, 0.0, along.x)
-        })
-        .collect();
+    let across = across_of(points);
     let bridge = rail.heights.is_some();
     let flat: Vec<Vec2> = points.iter().map(|p| Vec2::new(p.x, p.z)).collect();
-    let crossings = crossings(route, line, &flat);
-    let on_road: Vec<bool> = points
-        .iter()
-        .enumerate()
-        .map(|(k, p)| {
-            on_the_road(
-                route,
-                line,
-                *p,
-                crossings.iter().any(|c| c.abs_diff(k) <= 3),
-            )
-        })
-        .collect();
     let crossing = |k: usize| on_road[k] || on_road[(k + 1).min(n - 1)];
     // The ballast, and its sides sloping down to the ground; on a bridge,
     // the deck under it.
@@ -264,7 +443,7 @@ fn railway(
     let tracks = rail.tracks.clamp(1, 4);
     for track in 0..tracks {
         let middle = (f32::from(track) - f32::from(tracks - 1) / 2.0) * Railway::TRACKS_APART_M;
-        sleepers(m, points, &across, middle, &on_road, &near);
+        sleepers(m, points, &across, middle, on_road, &near);
         // Across the road, the boards of the crossing between and beside
         // the rails, darker than the asphalt.
         let boards = rail.gauge() / 2.0 + 0.45;
@@ -290,18 +469,6 @@ fn railway(
                 );
             }
         }
-    }
-    if rail.electric {
-        let clear = |p: Vec3| {
-            let off_the_road = line
-                .off(p.x, p.z)
-                .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k) + 1.0);
-            off_the_road
-                && !ways.within(p.x, p.z, |way| {
-                    (way.heights.is_none()).then_some(way.width / 2.0 + 0.8)
-                })
-        };
-        masts(m, points, &across, half, tracks, &on_road, seed, &clear);
     }
     // A level crossing: a St Andrew's cross on each side of the road.
     for k in 1..n {
@@ -354,7 +521,8 @@ fn sleepers(
 #[allow(clippy::too_many_arguments)]
 /// The masts of an electrified line, every `MASTS_M` on one side of it,
 /// each with its arm over the tracks; and the contact wire of each track,
-/// from arm to arm.
+/// from arm to arm, all along the line (over its bridges as on the
+/// ground).
 fn masts(
     m: &mut FlatMesh,
     points: &[Vec3],
@@ -394,7 +562,7 @@ fn masts(
     }
     for arm in &arms {
         for pair in arm.windows(2) {
-            m.beam(pair[0], pair[1], 0.035, rgb(0x3a3a3c));
+            m.beam(pair[0], pair[1], 0.035, rgb(WIRE));
         }
     }
 }
@@ -435,7 +603,7 @@ mod tests {
         // the single track.
         let wires: Vec<Vec3> = faces
             .iter()
-            .filter(|(_, c)| *c == rgb(0x3a3a3c))
+            .filter(|(_, c)| *c == rgb(WIRE))
             .flat_map(|(corners, _)| corners.to_vec())
             .collect();
         assert!(!wires.is_empty());
@@ -445,6 +613,51 @@ mod tests {
         );
         // No railway in a route that has none.
         assert_eq!(railways(&made_up()).triangle_count(), 0);
+    }
+
+    #[test]
+    fn the_wires_go_on_over_a_bridge() {
+        // The village's main line is three pieces along z = -200, the
+        // middle one on a bridge from x = -226 to -174: each track's wire
+        // runs on from one piece to the next, over the bridge, all along.
+        let route = village();
+        let drawn = railways(&route);
+        let wires: Vec<Vec<Vec3>> = drawn
+            .faces()
+            .filter(|(_, c)| *c == rgb(WIRE))
+            .map(|(corners, _)| corners.to_vec())
+            .collect();
+        for z in [-202.0f32, -198.0] {
+            for x in (-450..=440).step_by(2) {
+                let x = x as f32;
+                assert!(
+                    wires.iter().any(|corners| {
+                        let (low, high) = corners
+                            .iter()
+                            .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.x), h.max(p.x)));
+                        corners.iter().all(|p| (p.z - z).abs() < 0.2) && low <= x && x <= high
+                    }),
+                    "no wire over the track at z = {z}, x = {x}"
+                );
+            }
+        }
+        // The masts stand on one side of the line all along it, as on one
+        // line (their arms reach over it).
+        let poles: Vec<f32> = drawn
+            .faces()
+            .filter(|(corners, c)| {
+                *c == rgb(MAST)
+                    && corners
+                        .iter()
+                        .all(|p| (4.0..8.0).contains(&(p.z + 200.0).abs()))
+            })
+            .map(|(corners, _)| corners[0].z + 200.0)
+            .collect();
+        assert!(!poles.is_empty());
+        assert!(
+            poles.iter().all(|z| *z > 0.0) || poles.iter().all(|z| *z < 0.0),
+            "masts on both sides of the line"
+        );
     }
 
     #[test]

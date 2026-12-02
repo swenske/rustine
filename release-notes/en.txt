@@ -1,3 +1,1 @@
-At the velodrome: two big screens in the bends, the lap's chrono under the counter, and your record on the board at once.
-A session or the FTP test stops at its end; your new achievements are marked; virtual riders ride a whole ride, then leave.
-At night, the Rustine banners light up. Fixed: on Windows, the summary at the end of a ride shows.
+Fixed: railway overhead wires carry on over bridges.

@@ -1071,7 +1071,9 @@ road is placed in it.
 `railway.rs` lays a
 railway on a profile of its own (gentler than a road's): ballast,
 sleepers near the route, rails, the masts and wires of an electrified
-line (never on a road or a way), its bridges; where it crosses the
+line (never on a road or a way; along the line as one, its pieces
+joined end to end where the file cuts it, at a bridge among others, so
+that its wires go on over the bridge), its bridges; where it crosses the
 route's road on the level, at the road's height, with the crossing's
 boards and a St Andrew's cross on each side. `camping.rs` fills a
 campsite with its pitches, in rows along its longest side (a tent, a
