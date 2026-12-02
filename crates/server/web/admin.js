@@ -2,7 +2,8 @@
 // and the others, chosen and folded, to switch off, on, ban, or remove,
 // and the addresses banned; what the players told
 // the administrators; the routes shared with the members, to add, replace
-// or remove; the home page's pictures, framed here (crop.js).
+// or remove; the home page's pictures, framed here (crop.js); what the
+// server mails its administrators as such.
 //
 // Everything a person typed (names, messages) is put in the page as text,
 // never as HTML.
@@ -841,6 +842,35 @@ document.getElementById("key-form").addEventListener("submit", async (event) => 
   await keys();
 });
 
+// What the server mails this administrator as one: what each version
+// changes for whoever runs it, on the Monday after.
+async function mails() {
+  const answer = await api("GET", "/admin/mails");
+  const section = document.getElementById("mails");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  document.getElementById("admin-news").checked = answer.body.news !== false;
+}
+
+document.getElementById("admin-news").addEventListener("change", async (event) => {
+  const box = event.currentTarget;
+  const error = document.getElementById("mails-error");
+  error.hidden = true;
+  box.disabled = true;
+  try {
+    const answer = await api("PUT", "/admin/mails", { news: box.checked });
+    if (answer.status !== 200) {
+      box.checked = !box.checked;
+      error.textContent = refusal(answer);
+      error.hidden = false;
+    }
+  } catch {
+    box.checked = !box.checked;
+  } finally {
+    box.disabled = false;
+  }
+});
+
 // The labels beside an account's name: where it stands when it cannot log
 // in (banned in red, the other states in grey), an administrator's, one
 // linked with Strava (which counts the athletes of this server's
@@ -1130,6 +1160,7 @@ async function lists() {
   await homeShots();
   await instances();
   await keys();
+  await mails();
   choose();
 }
 

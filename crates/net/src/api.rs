@@ -416,6 +416,17 @@ pub struct StravaCapacity {
     pub athletes: Option<u32>,
 }
 
+/// Of what an administrator is told by mail as one (`GET` and `PUT
+/// /admin/mails`): what each version changes for whoever runs the server
+/// (the lines of `release-notes/mail/` that start with
+/// [`crate::version::FOR_ADMINISTRATORS`]), the Monday morning after it.
+/// A change says only what changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AdminMails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub news: Option<bool>,
+}
+
 /// Creates the administrator account on a fresh server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupRequest {

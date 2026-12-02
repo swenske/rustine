@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use directories::ProjectDirs;
 use minisign_verify::{PublicKey, Signature};
-use rustine_net::version::Version;
+use rustine_net::version::{Version, for_administrators};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
@@ -145,7 +145,10 @@ impl Offer {
 
     /// What is new, a line a thing, in this language when the release
     /// says it in it (French without it): what it says at length, each
-    /// line with its emoji, else its short notes, line by line.
+    /// line with its emoji, else its short notes, line by line. Never what
+    /// is for the administrators of a server alone (a line that starts
+    /// with 🛠️, `rustine_net::version::for_administrators`), which a
+    /// manifest of 0.90 and before carried.
     pub fn news_in(&self, lang: &str) -> Vec<NewsLine> {
         let said = |lang: &str| {
             self.news
@@ -158,7 +161,7 @@ impl Offer {
             .unwrap_or_else(|| self.notes_in(lang))
             .lines()
             .map(str::trim)
-            .filter(|line| !line.is_empty())
+            .filter(|line| !line.is_empty() && !for_administrators(line))
             .map(NewsLine::of)
             .collect()
     }
@@ -893,11 +896,18 @@ mod tests {
         // a language it does not speak.
         spoken.news.insert(
             "fr".to_string(),
-            "🗺️ Un nouveau parcours.\n\n⚙️ Un réglage : le vent.\n🔧 Corrigé : 2 plantages.\n"
+            "🗺️ Un nouveau parcours.\n\n⚙️ Un réglage : le vent.\n🛠️ Pour les administrateurs.\n🔧 Corrigé : 2 plantages.\n"
                 .to_string(),
         );
+        // What is for the administrators of a server alone is not the
+        // players'.
         let lines = spoken.news_in("de");
         assert_eq!(lines.len(), 3);
+        assert!(
+            lines
+                .iter()
+                .all(|line| !line.words.contains("administrateurs"))
+        );
         // An emoji as the game's fonts draw it: without the mark that
         // asks for its colour picture, in its words either.
         assert_eq!(lines[0].emoji.as_deref(), Some("\u{1f5fa}"));

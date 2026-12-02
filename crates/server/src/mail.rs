@@ -1061,6 +1061,34 @@ impl Texts<'_> {
         let text = |part: &str| i18n::format(self.lang, &format!("mail.news.{part}"), &all);
         self.pictured(to, text("subject"), text("body"), &heads, pictures)
     }
+
+    /// To an administrator (`name`): what the versions change for whoever
+    /// runs the server, a version after another (`versions`, its lines in
+    /// the reader's language), its name in bold in the HTML; and where on
+    /// the website it is turned off.
+    pub fn admin_news(&self, to: &str, name: &str, versions: &[(&str, &str)]) -> Mail {
+        let heads: Vec<String> = versions
+            .iter()
+            .map(|(version, _)| {
+                i18n::format(self.lang, "mail.news.version", &[value("version", version)])
+            })
+            .collect();
+        let said = heads
+            .iter()
+            .zip(versions)
+            .map(|(head, (_, lines))| format!("{head}\n{}", lines.trim()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let link = format!("{}#mails", self.page("/admin"));
+        let all = [
+            value("instance", &self.instance),
+            value("name", &name),
+            value("versions", &said),
+            value("link", &link),
+        ];
+        let text = |part: &str| i18n::format(self.lang, &format!("mail.admin_news.{part}"), &all);
+        self.pictured(to, text("subject"), text("body"), &heads, Vec::new())
+    }
 }
 
 #[cfg(test)]
@@ -1145,6 +1173,11 @@ mod tests {
                             poster: None,
                         },
                     ],
+                ),
+                texts.admin_news(
+                    to,
+                    "Léa",
+                    &[("0.50.0", "🛠️ Un réglage"), ("0.50.1", "🛠️ Un autre")],
                 ),
             ]
             .into_iter()
@@ -1499,6 +1532,27 @@ mod tests {
         let first = routes.body.find("Rustine 0.50.1").unwrap();
         assert!(first < routes.body.find("Nouveaux parcours").unwrap());
         assert!(news.body.contains("\nRustine 0.50.0\n🏆 Des temps") && !news.body.contains('*'));
+        // What is new for the administrators: each version's name in bold,
+        // and where the mail is turned off, the administration's page.
+        let admins = TEXTS.admin_news("lea@example.org", "Léa", &[("0.50.0", "🛠️ Un réglage <b>")]);
+        assert!(
+            admins
+                .html
+                .contains("<strong>Rustine 0.50.0</strong><br>🛠️ Un réglage &lt;b&gt;"),
+            "{}",
+            admins.html
+        );
+        assert!(
+            admins
+                .body
+                .contains("https://rustine.example.org/fr/admin#mails"),
+            "{}",
+            admins.body
+        );
+        assert_eq!(
+            admins.subject,
+            "Rustine : quoi de neuf pour les administrateurs ?"
+        );
         // The paper across the whole width, the sky and the first hills
         // above it, the hills rising from it below, and on their last band,
         // in the sky's colour, what the text ends with. Pictures above and

@@ -61,6 +61,33 @@ impl FromStr for Version {
     }
 }
 
+/// The emoji that starts a line of what a release brings
+/// (`release-notes/mail/`) said to the administrators of a server alone:
+/// what changes for whoever runs one. The players' Monday mail and the
+/// game's update page leave those lines out; the administrators have a
+/// mail of their own.
+pub const FOR_ADMINISTRATORS: &str = "\u{1f6e0}";
+
+/// Whether a line of what a release brings is for the administrators
+/// alone: its first word is [`FOR_ADMINISTRATORS`], with or without the
+/// mark that asks for an emoji's colour picture (U+FE0F).
+pub fn for_administrators(line: &str) -> bool {
+    line.split_whitespace()
+        .next()
+        .is_some_and(|first| first.replace('\u{fe0f}', "") == FOR_ADMINISTRATORS)
+}
+
+/// The lines of what a release brings (`news`, a line a thing) for the
+/// administrators (`administrators`) or for everybody else, trimmed, a
+/// line each; empty when none is.
+pub fn news_for(news: &str, administrators: bool) -> String {
+    news.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && for_administrators(line) == administrators)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +102,16 @@ mod tests {
             assert_eq!(Version::parse(bad), None, "{bad}");
         }
         assert_eq!("1.2".parse::<Version>(), Err(InvalidVersion));
+    }
+
+    #[test]
+    fn the_administrators_lines_go_apart() {
+        let news = "🚴 Ride\n\n🛠️ Admin, coloured\n  🛠 Admin, plain\n🔧 Fixed: 🛠️ not first";
+        assert_eq!(news_for(news, false), "🚴 Ride\n🔧 Fixed: 🛠️ not first");
+        assert_eq!(news_for(news, true), "🛠️ Admin, coloured\n🛠 Admin, plain");
+        assert_eq!(news_for("🛠️ Admin", false), "");
+        assert!(!for_administrators("🛠️x Not quite"));
+        assert!(!for_administrators(""));
     }
 
     #[test]

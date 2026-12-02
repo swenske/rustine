@@ -745,6 +745,15 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE activities ADD COLUMN route_from_m INTEGER;
 ",
+    // What each version changes for whoever runs the server, mailed to
+    // its administrators apart from what is new for the players
+    // (`news.rs`): whether one wants it, and the latest they were told of
+    // (none yet: up to what the players' mail told them, which said it
+    // all before, else since they joined).
+    r"
+    ALTER TABLE users ADD COLUMN mail_admin_news INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN admin_news_until INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5917,6 +5926,49 @@ pub fn told_news(conn: &Connection, user_id: i64, until: i64) -> Result<()> {
     conn.execute(
         "UPDATE users SET news_until = ?2 WHERE id = ?1",
         params![user_id, until],
+    )?;
+    Ok(())
+}
+
+/// The administrators to tell what the versions change for whoever runs
+/// the server: active, with an address, wanting it; each with the latest
+/// they were told of (before the first such mail, the latest the
+/// players' mail told them of, which said it too; else when they
+/// joined).
+pub fn admin_news_readers(conn: &Connection) -> Result<Vec<(User, i64)>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {USER_COLUMNS}, COALESCE(u.admin_news_until, u.news_until, u.created_at) \
+         FROM users u WHERE u.state = 'active' AND u.is_admin AND u.email IS NOT NULL \
+         AND u.mail_admin_news ORDER BY u.id"
+    ))?;
+    let rows = query.query_map([], |r| Ok((user_from(r)?, r.get(USER_COLUMN_COUNT)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Administrator `user_id` was told what the versions change for whoever
+/// runs the server up to `until`.
+pub fn told_admin_news(conn: &Connection, user_id: i64, until: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET admin_news_until = ?2 WHERE id = ?1",
+        params![user_id, until],
+    )?;
+    Ok(())
+}
+
+/// Whether `user_id` wants the administrators' mail of what is new.
+pub fn admin_mails(conn: &Connection, user_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT mail_admin_news FROM users WHERE id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// `user_id` wants the administrators' mail of what is new, or not.
+pub fn set_admin_mails(conn: &Connection, user_id: i64, news: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET mail_admin_news = ?2 WHERE id = ?1",
+        params![user_id, news],
     )?;
     Ok(())
 }

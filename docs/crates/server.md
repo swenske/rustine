@@ -330,7 +330,17 @@ routes shared new since (`route_news`, a table filled when a route of
 a name not shared yet is, never by a route replaced nor one shared
 before it; `db::route_news`), each with its poster in the reader's
 language made a small JPEG (`news::small_poster`, the `image` crate),
-an inline picture of the HTML above its line (`Mail::pictures`). `/stats` adds
+an inline picture of the HTML above its line (`Mail::pictures`). A line
+that starts with 🛠️ (`rustine_net::version::FOR_ADMINISTRATORS`) is
+what a version changes for whoever runs the server: never in the
+players' mail (a version with nothing else is not named there), nor in
+the manifest the game reads (`scripts/make-manifest.sh`; the game leaves
+it out of an older one too, `Offer::news_in`), but in a mail of its own
+to the administrators, the same Monday morning (`news::administrators`,
+first: the first time, from where the players' mail left them, which
+said it all before; `users.admin_news_until`), which one turns off on
+the website's administration page, « Mes mails » (`GET`/`PUT
+/admin/mails`, `AdminMails`, `users.mail_admin_news`). `/stats` adds
 up what all the members rode, for the game's home page; the website's
 shows the same sums to everyone (`web.rs`' `together`: kilometres,
 metres climbed, hours, no names; how many members waits until they are

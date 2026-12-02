@@ -18,7 +18,9 @@
 # game from 0.81 on shows when it offers the update (an older one reads
 # the notes). Without the mark that asks a mail reader for an emoji's
 # colour picture (U+FE0F): the game's fonts have one picture of each, and
-# game 0.81.0 drew that mark as a little box after some.
+# game 0.81.0 drew that mark as a little box after some. Without what is
+# for the administrators of a server alone either (a line that starts with
+# 🛠️): their own Monday mail says it, players do not run servers.
 #
 # LINUX_ARCHIVE=FILE adds the Linux game (make linux-archive), served
 # from beside the installer's directory (.../download/linux). Games on
@@ -49,13 +51,22 @@ def asset(path, base):
         "sha256": hashlib.sha256(data).hexdigest(),
     }
 
+# A line that starts with this is for the administrators of a server
+# alone (rustine_net::version::FOR_ADMINISTRATORS): not the players'.
+FOR_ADMINISTRATORS = "\U0001f6e0"
+
+def players(text):
+    lines = (line.strip() for line in text.splitlines())
+    return "\n".join(line for line in lines
+                     if line and line.split()[0] != FOR_ADMINISTRATORS)
+
 def news():
     said = {}
     for lang in ("fr", "en", "de"):
         path = os.path.join(e["NEWS_DIR"], f"{lang}.txt")
         if e["NEWS_DIR"] and os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                text = f.read().replace("\ufe0f", "").strip()
+                text = players(f.read().replace("\ufe0f", ""))
             if text:
                 said[lang] = text
     return {"news": said} if said else {}

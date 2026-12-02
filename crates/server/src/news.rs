@@ -6,10 +6,17 @@
 //! its poster, small, in the reader's language where it has one. A rider
 //! who joined after a version or a route is not told of it; one who does
 //! not want it says so in the game (`MailSettings::news`).
+//!
+//! What a version changes for whoever runs the server (a line that starts
+//! with 🛠️, `rustine_net::version::FOR_ADMINISTRATORS`) is not the
+//! players': it goes to the administrators alone, in a mail of their own
+//! the same Monday morning, which one turns off on the website's
+//! administration page (`AdminMails`, `db::admin_news_readers`).
 
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
+use rustine_net::version::news_for;
 
 use crate::db;
 use crate::i18n::{self, Lang};
@@ -94,13 +101,35 @@ pub fn last_monday(now: i64) -> i64 {
     }
 }
 
+/// What each of `releases` brought, in `lang` (else in the server's own
+/// language): the lines for the administrators, or the others; the
+/// versions with none of them left out.
+fn said_in(releases: &[db::Release], lang: Lang, administrators: bool) -> Vec<(String, String)> {
+    releases
+        .iter()
+        .filter_map(|release| {
+            let notes: BTreeMap<String, String> =
+                serde_json::from_str(&release.notes).unwrap_or_default();
+            let said = notes
+                .get(lang.code())
+                .or_else(|| notes.get(i18n::fallback().code()))?;
+            let lines = news_for(said, administrators);
+            (!lines.is_empty()).then(|| (release.version.clone(), lines))
+        })
+        .collect()
+}
+
 /// Mails each rider who wants it what came since they were last told,
-/// up to the latest Monday morning. How many mails went (the mailer's
-/// budget may hold some back: they go at a later hour).
+/// up to the latest Monday morning, and each administrator who wants it
+/// what the versions change for whoever runs the server. How many mails
+/// went (the mailer's budget may hold some back: they go at a later
+/// hour).
 pub fn run(state: &AppState, now: i64) -> Result<usize> {
     let until = last_monday(now);
+    // The administrators' first: the first time, theirs starts where the
+    // players' mail, which said it all before, left them.
+    let mut sent = administrators(state, now, until)?;
     let readers = db::news_readers(&state.db())?;
-    let mut sent = 0;
     // Each poster made small once a run, in each language asked.
     let mut made = HashMap::new();
     for (user, after) in readers {
@@ -118,20 +147,10 @@ pub fn run(state: &AppState, now: i64) -> Result<usize> {
             continue;
         };
         let texts = state.texts().speaking(user.lang);
-        let notes: Vec<BTreeMap<String, String>> = releases
+        let said = said_in(&releases, texts.lang, false);
+        let versions: Vec<(&str, &str)> = said
             .iter()
-            .map(|release| serde_json::from_str(&release.notes).unwrap_or_default())
-            .collect();
-        let versions: Vec<(&str, &str)> = releases
-            .iter()
-            .zip(&notes)
-            .filter_map(|(release, notes)| {
-                let said = notes
-                    .get(texts.lang.code())
-                    .or_else(|| notes.get(i18n::fallback().code()))?;
-                Some((release.version.as_str(), said.as_str()))
-            })
-            .filter(|(_, said)| !said.trim().is_empty())
+            .map(|(version, lines)| (version.as_str(), lines.as_str()))
             .collect();
         let routes: Vec<RouteNews<'_>> = routes
             .iter()
@@ -150,6 +169,39 @@ pub fn run(state: &AppState, now: i64) -> Result<usize> {
         let mail = texts.news(address, &user.display_name, &versions, &routes);
         if state.mailer().notify(mail, now) {
             db::told_news(&state.db(), user.id, latest)?;
+            sent += 1;
+        }
+    }
+    Ok(sent)
+}
+
+/// Mails each administrator who wants it what the versions that came
+/// since they were last told change for whoever runs the server, up to
+/// `until`. How many mails went.
+fn administrators(state: &AppState, now: i64, until: i64) -> Result<usize> {
+    let readers = db::admin_news_readers(&state.db())?;
+    let mut sent = 0;
+    for (user, after) in readers {
+        let releases = db::releases(&state.db(), after, until)?;
+        let Some(latest) = releases.iter().map(|release| release.at).max() else {
+            continue;
+        };
+        let Some(address) = user.email.as_deref() else {
+            continue;
+        };
+        let texts = state.texts().speaking(user.lang);
+        let said = said_in(&releases, texts.lang, true);
+        if said.is_empty() {
+            db::told_admin_news(&state.db(), user.id, latest)?;
+            continue;
+        }
+        let versions: Vec<(&str, &str)> = said
+            .iter()
+            .map(|(version, lines)| (version.as_str(), lines.as_str()))
+            .collect();
+        let mail = texts.admin_news(address, &user.display_name, &versions);
+        if state.mailer().notify(mail, now) {
+            db::told_admin_news(&state.db(), user.id, latest)?;
             sent += 1;
         }
     }
@@ -241,5 +293,171 @@ mod tests {
         // Never twice.
         assert_eq!(run(&server.state, MONDAY + WEEK_S + 3600).unwrap(), 0);
         let _ = lea;
+    }
+
+    #[test]
+    fn what_changes_for_whoever_runs_the_server_goes_to_its_administrators_alone() {
+        let server = TestServer::with(Settings {
+            name: "Test".into(),
+            ..Settings::default()
+        });
+        let member = |username: &str, is_admin| {
+            let email = format!("{username}@example.org");
+            db::create_user(
+                &server.state.db(),
+                &NewUser {
+                    username,
+                    display_name: &username.to_uppercase(),
+                    password_hash: "phc",
+                    is_admin,
+                    email: Some(&email),
+                    state: AccountState::Active,
+                    message: None,
+                    lang: None,
+                },
+            )
+            .unwrap()
+            .id
+        };
+        let ana = member("ana", true);
+        let _lea = member("lea", false);
+        let bob = member("bob", true);
+        server
+            .state
+            .db()
+            .execute("UPDATE users SET created_at = ?1", [MONDAY - 30 * DAY_S])
+            .unwrap();
+        // Bob wants no letter of the administrators.
+        db::set_admin_mails(&server.state.db(), bob, false).unwrap();
+        let tuesday = MONDAY + DAY_S;
+        db::keep_release(
+            &server.state.db(),
+            "0.60.0",
+            r#"{"fr":"🚴 Des virages\n🛠️ Une variable de plus"}"#,
+            tuesday,
+        )
+        .unwrap();
+        // A version that changes nothing for the players.
+        db::keep_release(
+            &server.state.db(),
+            "0.60.1",
+            r#"{"fr":"🛠️ Les sauvegardes, ailleurs"}"#,
+            tuesday + 60,
+        )
+        .unwrap();
+        assert_eq!(run(&server.state, MONDAY + WEEK_S).unwrap(), 4);
+        let mails = server.new_mails();
+        let to = |address: &str| -> Vec<&crate::mail::Mail> {
+            mails.iter().filter(|mail| mail.to == address).collect()
+        };
+        // The players' mail: what they ride, never what runs the server,
+        // nor a version that brought them nothing.
+        for address in ["ana@example.org", "lea@example.org", "bob@example.org"] {
+            let theirs: Vec<_> = to(address)
+                .into_iter()
+                .filter(|mail| !mail.subject.contains("administrateurs"))
+                .collect();
+            assert_eq!(theirs.len(), 1, "{address}");
+            let body = &theirs[0].body;
+            assert!(body.contains("🚴 Des virages"), "{body}");
+            assert!(!body.contains("🛠"), "{body}");
+            assert!(!body.contains("0.60.1"), "{body}");
+        }
+        // The administrators': Ana's, with both versions' lines; none to
+        // Léa, who is not one, nor to Bob, who turned it off.
+        let letters: Vec<_> = mails
+            .iter()
+            .filter(|mail| mail.subject.contains("administrateurs"))
+            .collect();
+        assert_eq!(letters.len(), 1);
+        assert_eq!(letters[0].to, "ana@example.org");
+        let body = &letters[0].body;
+        assert!(
+            body.contains("Rustine 0.60.0\n🛠️ Une variable de plus"),
+            "{body}"
+        );
+        assert!(
+            body.contains("Rustine 0.60.1\n🛠\u{fe0f} Les sauvegardes"),
+            "{body}"
+        );
+        assert!(!body.contains("🚴"), "{body}");
+        // Never twice.
+        assert_eq!(run(&server.state, MONDAY + WEEK_S + 3600).unwrap(), 0);
+        // A version with nothing for them: Ana hears nothing of it, and is
+        // told up to it all the same.
+        db::keep_release(
+            &server.state.db(),
+            "0.61.0",
+            r#"{"fr":"🚴 Encore des virages"}"#,
+            MONDAY + WEEK_S + DAY_S,
+        )
+        .unwrap();
+        assert_eq!(run(&server.state, MONDAY + 2 * WEEK_S).unwrap(), 3);
+        assert!(
+            server
+                .new_mails()
+                .iter()
+                .all(|mail| !mail.subject.contains("administrateurs"))
+        );
+        let told: i64 = server
+            .state
+            .db()
+            .query_row(
+                "SELECT admin_news_until FROM users WHERE id = ?1",
+                [ana],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(told, MONDAY + WEEK_S + DAY_S);
+    }
+
+    #[test]
+    fn the_administrators_letter_starts_where_the_players_mail_left_them() {
+        let server = TestServer::with(Settings {
+            name: "Test".into(),
+            ..Settings::default()
+        });
+        let ana = db::create_user(
+            &server.state.db(),
+            &NewUser {
+                username: "ana",
+                display_name: "Ana",
+                password_hash: "phc",
+                is_admin: true,
+                email: Some("ana@example.org"),
+                state: AccountState::Active,
+                message: None,
+                lang: None,
+            },
+        )
+        .unwrap()
+        .id;
+        server
+            .state
+            .db()
+            .execute("UPDATE users SET created_at = ?1", [MONDAY - 30 * DAY_S])
+            .unwrap();
+        // A version told in full by the players' mail, before the letter
+        // was: not told again.
+        db::keep_release(
+            &server.state.db(),
+            "0.59.0",
+            r#"{"fr":"🛠️ Déjà dit"}"#,
+            MONDAY - DAY_S,
+        )
+        .unwrap();
+        db::told_news(&server.state.db(), ana, MONDAY - DAY_S).unwrap();
+        db::keep_release(
+            &server.state.db(),
+            "0.60.0",
+            r#"{"fr":"🛠️ Nouveau"}"#,
+            MONDAY + DAY_S,
+        )
+        .unwrap();
+        assert_eq!(run(&server.state, MONDAY + WEEK_S).unwrap(), 1);
+        let mails = server.new_mails();
+        assert_eq!(mails.len(), 1);
+        assert!(mails[0].body.contains("🛠️ Nouveau"), "{}", mails[0].body);
+        assert!(!mails[0].body.contains("Déjà dit"), "{}", mails[0].body);
     }
 }

@@ -13,6 +13,8 @@ cd "$(dirname "$0")/.."
 # says which): those the game's own fonts draw, as it lists the same
 # lines when it offers the update. Another one first goes here, once the
 # update page of a debug build (`--preview update`) is seen to draw it.
+# A line that starts with 🛠️ is for the administrators of a server alone:
+# their own Monday mail says it, the players' mail and the game do not.
 palette="🏆 🏅 📊 🚴 🎯 📅 📡 🎮 🎨 👥 🗺️ 🏡 ⛪ 🚧 🚦 🌳 🌊 ⛅ 🌙 🚗 🔊 📸 🖼️ 🖥️ ⚡ ⚙️ 🔐 🔒 🌐 ✉️ 📖 👋 ⬆️ 🛠️ 🔧"
 for lang in fr en de; do
     file=release-notes/$lang.txt

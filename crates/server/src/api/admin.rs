@@ -1,10 +1,13 @@
 //! What administrators do: approve or refuse the accounts asked for,
-//! switch accounts off and on, ban their addresses, remove them.
+//! switch accounts off and on, ban their addresses, remove them; and what
+//! they are told by mail as administrators.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use rustine_net::api::{AccountState, AdminUser, Ban, BanRequest, ErrorCode, StravaCapacity};
+use rustine_net::api::{
+    AccountState, AdminMails, AdminUser, Ban, BanRequest, ErrorCode, StravaCapacity,
+};
 use rustine_net::rules;
 use rustine_net::security::EventKind;
 use serde::Deserialize;
@@ -264,6 +267,31 @@ pub async fn strava_capacity(
             .strava
             .as_ref()
             .and_then(|app| app.athletes),
+    }))
+}
+
+/// Of what the administrator is told by mail as one.
+pub async fn mails(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+) -> ApiResult<Json<AdminMails>> {
+    Ok(Json(AdminMails {
+        news: Some(db::admin_mails(&state.db(), admin.id)?),
+    }))
+}
+
+/// A change to it: what it does not say stays as it is.
+pub async fn set_mails(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Json(change): Json<AdminMails>,
+) -> ApiResult<Json<AdminMails>> {
+    let conn = state.db();
+    if let Some(news) = change.news {
+        db::set_admin_mails(&conn, admin.id, news)?;
+    }
+    Ok(Json(AdminMails {
+        news: Some(db::admin_mails(&conn, admin.id)?),
     }))
 }
 

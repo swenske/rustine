@@ -8,6 +8,8 @@ mod achievements_flows;
 mod activities;
 mod admin;
 #[cfg(test)]
+mod admin_mails_flows;
+#[cfg(test)]
 mod bans_flows;
 #[cfg(test)]
 mod boards_flows;
@@ -302,6 +304,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/bans", get(admin::bans))
         .route("/admin/bans/{id}", delete(admin::lift_ban))
         .route("/admin/strava", get(admin::strava_capacity))
+        .route("/admin/mails", get(admin::mails).put(admin::set_mails))
         .fallback(not_found)
 }
 

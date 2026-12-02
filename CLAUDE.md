@@ -456,7 +456,9 @@ both ways.
   markings, 🌳 trees and animals, 🌊 water, ⛅ weather and sky, 🌙 night,
   🚗 traffic, 🔊 sound, 📸 the photo mode, 🖼️ posters; 🖥️ the picture,
   ⚡ speed, 🔐 the account, 🔒 privacy, 🌐 the website, ✉️ mails, 📖 the
-  guide, 👋 first steps, ⬆️ updates, 🛠️ administration, ⚙️ a setting
+  guide, 👋 first steps, ⬆️ updates, 🛠️ administration (for the
+  administrators of a server alone: their own Monday mail, never the
+  players' nor the game's), ⚙️ a setting
   that is none of these, 🔧 fixes, last. The game lists the same lines
   when it offers the update, with its own fonts: the script holds the
   palette and refuses an emoji that is not of it, and a new one goes

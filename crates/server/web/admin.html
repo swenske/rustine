@@ -60,6 +60,7 @@
         <a href="#directory">{{admin.directory}} <span class="count"></span></a>
         <a href="#telemetry">{{admin.telemetry}} <span class="count"></span></a>
         <a href="#keys">{{admin.keys}} <span class="count"></span></a>
+        <a href="#mails">{{admin.mails}} <span class="count"></span></a>
       </nav>
       <div class="panes">
         <section class="pane" id="requests">
@@ -201,6 +202,13 @@
             <p class="note">{{admin.key_shown_once}}</p>
             <p><code id="made-key-value"></code></p>
           </div>
+        </section>
+
+        <section class="pane" id="mails" hidden>
+          <h2>{{admin.mails}}</h2>
+          <p class="meta">{{admin.mails_intro}}</p>
+          <label class="tick"><input id="admin-news" type="checkbox"> {{admin.admin_news}}</label>
+          <p class="error" id="mails-error" hidden></p>
         </section>
       </div>
     </div>
