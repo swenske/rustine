@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.91.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.90.0...v0.91.0) (2026-12-02)
+
+### Features
+
+* the guided FTP test ends its ride once cooled down, as a session does ([6db0823](https://gitlab.sw-servers.net/swenske/rustine/commit/6db082327a52ff255e3fae18f0274714accfbcd4))
+* the velodrome's bend screens, a lap chrono, banners lit at night, sessions that stop ([ddc3551](https://gitlab.sw-servers.net/swenske/rustine/commit/ddc3551004cb623065899f1fe4c3c60b8c9dc8a5))
+* the velodrome's big screens film the rider while the track is inspected ([05bf3f9](https://gitlab.sw-servers.net/swenske/rustine/commit/05bf3f9f14c47e499b39b5656c59423c97a554f9))
+* virtual riders ride a whole outing once, then leave for another ([dd7a539](https://gitlab.sw-servers.net/swenske/rustine/commit/dd7a5398636e9f144ef66750478efb7537219294))
+* what is for administrators goes to them alone, in a mail of their own ([6b885f0](https://gitlab.sw-servers.net/swenske/rustine/commit/6b885f0da78f720867f6199e02a20f50f4511d66))
+
+### Bug Fixes
+
+* a ride's summary shows on Windows too ([fecde60](https://gitlab.sw-servers.net/swenske/rustine/commit/fecde605977895b38745497d31ca456795548a63))
+
 ## [0.90.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.89.1...v0.90.0) (2026-11-30)
 
 ### Features
