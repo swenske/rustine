@@ -2473,6 +2473,9 @@ impl RustineGame {
 
     /// What arriving on a screen does.
     fn arrive(&mut self, screen: Screen) {
+        // Which screens followed one another, in the log: what a player
+        // saw, when they say something did not show.
+        info!(from = ?self.screen_before, "screen: {screen:?}");
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
         if screen == Screen::Ride {
             // A warm-up first: the route starts on its way, under the
@@ -3034,6 +3037,12 @@ impl RustineGame {
             self.menus
                 .ride_done(rustine_game::menus::recap::Recap::of(ride));
         }
+        info!(
+            kept = sent.is_some(),
+            seconds = sent.as_ref().map_or(0, |ride| ride.samples.power_w.len()),
+            then = ?self.menus.screen,
+            "the ride is over"
+        );
         self.presence.leave();
         self.company = None;
         if let Some(mut painted) = self.painted.take() {

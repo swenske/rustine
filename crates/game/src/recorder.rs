@@ -224,6 +224,18 @@ fn new_id() -> String {
     format!("{:016x}{:016x}", draw(), draw())
 }
 
+/// A ride's journal read again as it is sent, before it is (once the
+/// server has it, it is gone): let go first, as Windows' locks are no
+/// mere word, and a journal still held could not be read there (games up
+/// to 0.90 showed no summary on Windows).
+fn read_back(journal: File, path: &Path) -> Option<NewActivity> {
+    drop(journal);
+    match read_journal(path) {
+        Journal::Ride(_, ride) => Some(*ride),
+        Journal::Going | Journal::Nothing => None,
+    }
+}
+
 /// What a file of the journals' directory holds.
 #[derive(Debug, PartialEq)]
 enum Journal {
@@ -817,12 +829,7 @@ impl Recorder {
             }
             let _ = file.flush();
             let _ = file.sync_data();
-            // Read again as it is sent, before it is: once the server has
-            // it, it is gone.
-            kept = File::open(&ride.path)
-                .ok()
-                .and_then(ride_of)
-                .map(|(_, ride)| ride);
+            kept = read_back(file, &ride.path);
         }
         if let (Some(server), Some(token), Some(username)) = (server, token, username) {
             self.send_waiting(server, token, username);
@@ -1128,6 +1135,20 @@ mod tests {
         assert_eq!(finished_title(&road, false, 3), "Le tour");
         assert_eq!(finished_title(&head("lea"), false, 1), "Le tour");
         assert_eq!(finished_title(&head("lea"), false, 2), "Le tour (2 tours)");
+    }
+
+    #[test]
+    fn a_ride_over_is_read_again_once_its_journal_is_let_go() {
+        let dir = scratch("back");
+        let head = head("lea");
+        let path = journal(&dir, &head, 90, 0, true);
+        // Held as a ride holds it while it goes.
+        let held = File::options().append(true).open(&path).unwrap();
+        held.try_lock().unwrap();
+        assert_eq!(read_journal(&path), Journal::Going);
+        let ride = read_back(held, &path).expect("the ride, for its summary");
+        assert_eq!(ride.samples.power_w.len(), 90);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

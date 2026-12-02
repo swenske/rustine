@@ -566,8 +566,12 @@ sent when the ride ends or at the next login, and deleted once the
 server has it; a journal is only ever sent to the server and the
 account it was ridden for. What a ride kept came to is said once it is
 over (`menus/recap.rs`, `Screen::RideDone`; a session's under its
-summary), from the ride as the journal sends it (`Recorder::finish`
-reads it back): what it adds up to, the power, the heart, the cadence
+summary; the log says how each ride ended, kept or not and the screen
+then up, and every change of screen, for when a player says a summary
+did not show), from the ride as the journal sends it (`Recorder::finish`
+reads it back, `read_back`, once it has let it go: a lock is no mere
+word on Windows, where a journal still held reads as nothing): what it
+adds up to, the power, the heart, the cadence
 and the speed, each its mean (as the ride's page says it), highest and
 lowest (of the seconds that say something), the ride's chart, and what
 it achieved, the server's tiers reached since it started, once the
