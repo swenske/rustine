@@ -535,6 +535,20 @@ impl FlatMesh {
         }
     }
 
+    /// The same mesh, made round a foot and turned by `turn` about the
+    /// vertical (a model whose face looks to +z), set at `foot` in the
+    /// world.
+    pub fn placed(mut self, foot: Vec3, turn: f32) -> FlatMesh {
+        let rotation = Quat::from_rotation_y(turn);
+        for p in &mut self.positions {
+            *p = (foot + rotation * Vec3::from(*p)).to_array();
+        }
+        for n in &mut self.normals {
+            *n = (rotation * Vec3::from(*n)).to_array();
+        }
+        self
+    }
+
     /// Adds all of another mesh to this one.
     pub fn append(&mut self, mut other: FlatMesh) {
         self.positions.append(&mut other.positions);

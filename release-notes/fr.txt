@@ -1,3 +1,3 @@
-Des joueurs virtuels refont avec toi de vraies sorties de membres ; la liste des parcours dit combien de cyclistes y roulent.
-Tu te décales pour doubler ; au vélodrome, les virages se relèvent comme sur une vraie piste et les temps se lisent au centième.
-Nouvelle caméra Vitesse ; le premier lancement demande ton poids, ta FTP et ta FC max. Corrigé : la caméra dans les murs, les temps du vélodrome.
+Au vélodrome : deux écrans géants dans les virages, le chrono du tour sous le compteur, et ton record au tableau tout de suite.
+Une séance s'arrête à sa fin ; tes nouveaux hauts faits sont marqués ; les joueurs virtuels font une sortie entière, puis s'en vont.
+La nuit, les bandeaux Rustine s'allument. Corrigé : sous Windows, le bilan de fin de sortie s'affiche.

@@ -2,7 +2,9 @@
 //! them at the top; then every one there is, a badge each, a hexagon like
 //! the sun of the series' posters, in colour once reached (its tier
 //! under it), grey with how far along it is before; those reached can go
-//! on the rider's card, three at most. And a rider's card's own.
+//! on the rider's card, three at most; those reached since the player
+//! last looked carry a red dot, and are named first. And a rider's
+//! card's own.
 
 use godot::builtin::{PackedVector2Array, Vector2};
 use godot::classes::control::{MouseFilter, SizeFlags};
@@ -16,8 +18,8 @@ use rustine_net::achievements::{Audience, Got, Key, SHOWCASE};
 
 use super::super::Action;
 use super::super::ui::{
-    ACCENT, Actions, SOFT, Shell, TEXT, button, column, keyed, paint, rgb, row, spring, strong,
-    word,
+    ACCENT, Actions, SOFT, Shell, TEXT, button, column, keyed, paint, pin_badge, rgb, row, spring,
+    strong, text, word,
 };
 use super::{Context, card, error, heading, muted, spinner};
 
@@ -121,7 +123,12 @@ fn cell(context: &Context, actions: &Actions, one: &Shown1) -> Gd<Control> {
     line.add_theme_constant_override("separation", 14);
     line.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let reached = one.got.is_some();
-    line.add_child(&badge(one.key, reached, one.secret, 66.0));
+    let mut drawn = badge(one.key, reached, one.secret, 66.0);
+    // Reached, or a tier up, since the player last looked.
+    if m.achievements.is_new(one.key) {
+        pin_badge(&mut drawn, None);
+    }
+    line.add_child(&drawn);
     let mut said = column(2);
     said.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let title = if one.secret {
@@ -190,6 +197,27 @@ pub fn achievements(context: &Context, actions: &Actions) -> Shell {
         .body
         .add_child(&strong(t("achievements.title"), 26, TEXT));
     muted(&mut shell.body, t("achievements.intro"));
+    // What came since the player last looked, by name: the red dot that
+    // led here says where.
+    let new = page.new_ones();
+    if !new.is_empty() {
+        let names: Vec<String> = new
+            .iter()
+            .map(|(key, tier)| {
+                let tiers = key.def().map_or(1, |def| def.tiers.len());
+                if tiers > 1 {
+                    tr!("achievements.new_tier", name = name(*key), n = tier)
+                } else {
+                    name(*key).to_string()
+                }
+            })
+            .collect();
+        shell.body.add_child(&text(
+            &tr!("achievements.new_since", names = names.join(", ")),
+            17,
+            ACCENT,
+        ));
+    }
     let Some(mine) = &page.mine else {
         if page.failed {
             error(&mut shell.body, &Some(t("achievements.failed").to_string()));

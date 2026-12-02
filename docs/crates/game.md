@@ -111,7 +111,9 @@ under it), grey with how far along before; who sees them; three to
 put on the card, which shows them to the other members. Asked for once
 a session and again when a ride reached the server; what was reached
 since the player last looked carries a red dot
-(`Config::achievements_seen`). `--preview achievements` shows it.
+(`Config::achievements_seen`), on the way to the page and, while it is
+up, on each badge reached or gone up a tier since, whose names it says
+at its top (`Page::new_ones`). `--preview achievements` shows it.
 
 `menus/fitness.rs` is the rider's fitness (`Screen::Fitness`, from the
 profile, on a server that says `fitness`): their FTP and highest heart
@@ -164,7 +166,9 @@ step changes and a higher one as the next starts (`sound.rs`'s
 `Heard::cue`, how loud on the Sound page), N or right on the Ride's pad
 (the icons' menu closed), twice within three seconds, on to the next
 step (`Session::ask_skip`: the first press is said on the strip, one
-by mistake left steps out); once over, its summary (`Screen::SessionDone`:
+by mistake left steps out); once over, its ride ends five seconds later
+(`SESSION_ENDS_AFTER_S` in crates/godot's `game.rs`, the strip saying so;
+not in a demo that went straight to it) on its summary (`Screen::SessionDone`:
 its score and stars, what was held, the power against what was asked,
 a line for each part, the time in each zone, how much of it the
 trainer held the power; under it, where the ride was kept, what it
@@ -270,7 +274,8 @@ what is built nor under the ground (`Keeper`): what stands within
 4 m (`solids.rs`; houses, walls, fences, bridges, tunnels, railways,
 landmarks, towers, cemeteries, campsites, waterworks, roundabouts,
 boulders and trunks, the lap board; at the velodrome its boards and
-wall, stand, big screen, banners and lap counter); not the trees,
+wall, stand, big screens, banners and lap counter, each where it
+stands, `placed_mesh`); not the trees,
 which it goes through as through leaves, nor a triangle thinner than
 25 cm (a post, a wire, a frame), which it would jump for. Where the
 line from the rider's head to it meets one, or the ground (not near a
@@ -432,7 +437,9 @@ longitude, `photo::geo_of`, the camera, the lens, the hour, the
 weather and the season), sent by the menus (`send_route_report`).
 
 `--photo "…"` asks it things (`photo::script`) and `--press "…"`
-presses keys and moves the mouse, without anyone at them.
+presses keys and moves the mouse, without anyone at them (four seconds
+into a ride on a route or the track, then whatever the screen:
+`wait*N` waits N frames, which is how a ride's end is tried).
 
 `lap_board.rs` says the laps a rider has done (none until the first
 is over): on a loop, a gantry over
@@ -442,15 +449,24 @@ railways, bridges), on the edge of the pavements in a street lined
 with houses (just beyond them where they start at the kerb, short of
 where cars park); under a banner in Rustine's colours, a panel of
 orange lights writes them in capitals (`lit`, a font of five by seven
-of its own), glowing by night as by day; at the velodrome, the same
-panel and banner on two legs at the edge of the infield after the
-finish line. A road with ends has none. Its letters (`glyph`) have a
+of its own), glowing by night as by day, the banner's box
+(`banner_box`) lit from inside as it gets dark, as a sign with neon in
+it (the owner's wish of 2026-12-02; the big screens' banners too); at
+the velodrome, the same panel and banner on two legs at the edge of
+the infield after the finish line, and under the laps a second panel,
+the lap going on to the hundredth, which holds a lap's time three
+seconds once its line is passed (`chrono_dots`,
+`big_screen::chrono_text`, `CHRONO_HOLD_S`; the owner's wish of
+2026-12-02). A road with ends has none. Its letters (`glyph`) have a
 few marks besides, and `plain` writes accented letters as theirs
 without the accent.
 
-`big_screen.rs` is the velodrome's big screen, as a stadium's:
-opposite the stand, behind the back straight's wall and short of the
-walkers' promenade, its lights over the wall as the stand sees them, a
+`big_screen.rs` holds the velodrome's big screens, as a stadium's
+(`screens`, all showing the same): opposite the stand, behind the back
+straight's wall, and behind the middle of each bend's, facing the
+infield (the owner's wish of 2026-12-02), short of the walkers'
+promenade, their lights over the wall as the stand sees them (higher
+in the bends, over their banked wall), a
 picture of 144 by 72 lights in colour written in the lap counter's
 letters (`Frame`, the riders' flags laid in by the game shell). In a
 ride on the track it shows in turn (`page`, on the game's clock) the lap
@@ -469,9 +485,15 @@ found between the two frames round it on the ride's clock, counted
 again when the clock starts again, `begin_again`), to the hundredth in
 the language's way (`lap_text`, the lap going on too); the times are the server's board of the
 track (`rustine_net::ride::track_room`, asked for by
-`Menus::want_track_board` once, again once a ride reached the server;
-none without an account on a server that keeps boards). The hidden
-`--stand` looks at it from the stand during a ride.
+`Menus::want_track_board` once, again once a ride reached the server,
+and every two minutes while the screens show it; none without an
+account on a server that keeps boards), with the ride's best lap the
+board would take put in at once where it beats the rider's own
+(`with_ride`, `Laps::best_on_board`: a lap whose every frame the trainer
+followed the grade as a board's lap must, `MIN_GRADE_PCT`, on a ride on
+a trainer kept, `Laps::mark`; the owner's wish of 2026-12-02), the
+server's word replacing it once the ride is there. The hidden
+`--stand` looks at the back one from the stand during a ride.
 
 `velodrome.rs` builds the track as the rules have one built (the UCI's,
 and the French federation's guide to building a velodrome, FFC 2019,
@@ -554,7 +576,8 @@ what the picture shows, ten minutes of dark for the night), and once
 it is over what it is called, its laps said when more than one
 (`title,Tour du lac (3 tours)`: `recorder::titled`, the laps as the
 boards count them, `RideSession::laps_ridden`; a session's ride is
-called after the session and the road, `ride_title.session`, and says
+called after the session and the road, `ride_title.session`, its
+family's emoji first, as Strava shows it, `workouts::emoji`, and says
 in its first line which session it follows, and a line `skip` where a
 step was left early, which it sends with the ride,
 `NewActivity::workout`, which a server judges again, one before 0.76

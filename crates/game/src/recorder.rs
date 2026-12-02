@@ -626,8 +626,13 @@ impl Recorder {
                         None => t("routes.velodrome").to_string(),
                     };
                     match &session {
-                        Some((name, _)) => {
-                            let title = tr!("ride_title.session", session = name, place = road);
+                        Some((name, run)) => {
+                            let title = tr!(
+                                "ride_title.session",
+                                emoji = crate::workouts::emoji(&run.key),
+                                session = name,
+                                place = road
+                            );
                             title.chars().take(MAX_TITLE_CHARS).collect()
                         }
                         None => road,

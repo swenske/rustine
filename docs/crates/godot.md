@@ -101,8 +101,9 @@ painted (an aircraft, the rain)
 and what glows; the riders' own (the rider's, those riding together,
 the pacers: `mesh::riders`), whose silhouette shows in a light coral through
 a tree or a house that hides one (Godot's stencil, X-ray), but in the
-photo mode. The velodrome's big screen (`big_screen.rs`,
-`rustine_game::big_screen`'s) is a quad whose shader,
+photo mode. The velodrome's big screens (`big_screen.rs`,
+`rustine_game::big_screen`'s, three showing one picture) are quads
+whose shader,
 `shaders/led.gdshader`, draws each pixel of its picture as a round
 light lit from within, as bright as stained glass (`BRIGHT` by the
 painted colours' dimming), melting the lights into their mean where
@@ -114,7 +115,13 @@ world as small as the lights, its camera put where the page says,
 drawn every other frame while that page shows and never otherwise; the
 lights are on a layer of their own (20) that camera leaves out, or it
 would film itself. Nothing of it is worked out while a route is
-ridden. The names on the velodrome's banners are `Label3D`s in the
+ridden. Their banners and the lap counters' (`lap_board::Lightbox`)
+are a box in Rustine's orange that glows from within as it gets dark
+(its emission by the night, `BANNER_GLOW`, and the painted colours'
+dimming) and the name over it in real letters (a `TextMesh`: a
+`Label3D`'s colour stops at white and its outline greys it), shaded by
+day and glowing brighter than the box by night, the neon itself
+(`WORDS_GLOW`). The names on the velodrome's banners are `Label3D`s in the
 world's light, bold (an outline of their own colour), `world.rs`'
 `banner_name`. Where the weather hides the land sooner than a fine day's
 haze (fog, rain, snow: `weather::Conditions::hiding_beyond`), the

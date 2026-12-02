@@ -1,34 +1,34 @@
-//! The velodrome's big screen (`rustine_game::big_screen`): its frame and
-//! its banner, and its lights, a picture of `WIDE` by `HIGH` pixels drawn
-//! as round lights (`shaders/led.gdshader`). The picture is the page's,
+//! The velodrome's big screens (`rustine_game::big_screen`, behind the
+//! back straight and both bends): each its frame, its banner (a sign lit
+//! from inside once it is dark, `lap_board::Lightbox`) and its lights, all
+//! of them one picture of `WIDE` by `HIGH` pixels drawn as round lights
+//! (`shaders/led.gdshader`). The picture is the page's,
 //! made again only when it changes, the riders' flags laid in. On the
 //! live page, under its words, what a camera of the screen's own sees of
 //! the rider: a viewport of the world as small as the lights, drawn every
-//! other frame while that page shows and never otherwise. The lights are
-//! on a layer that camera does not see, or it would film itself.
+//! other frame while that page shows and never otherwise, the same on
+//! every screen. The lights are on a layer that camera does not see, or it
+//! would film itself.
 
 use std::collections::HashMap;
 
 use glam::Vec3;
-use godot::builtin::{Color, PackedByteArray, Vector2, Vector2i, Vector3};
+use godot::builtin::{PackedByteArray, Vector2, Vector2i, Vector3};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::image::Format;
-use godot::classes::label_3d::DrawFlags;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, Image, ImageTexture, Label3D, MeshInstance3D, Node3D, QuadMesh, Shader,
-    ShaderMaterial, StandardMaterial3D, SubViewport,
+    Camera3D, Image, ImageTexture, MeshInstance3D, Node3D, QuadMesh, Shader, ShaderMaterial,
+    StandardMaterial3D, SubViewport,
 };
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, NewGd};
-use rustine_game::big_screen::{
-    FLAG_HIGH, FLAG_WIDE, Frame, HIGH, HIGH_M, WIDE, WIDE_M, banner_at, lights_at, mesh, placed,
-};
-use rustine_game::lap_board::BANNER;
+use rustine_game::big_screen::{FLAG_HIGH, FLAG_WIDE, Frame, HIGH, HIGH_M, WIDE, WIDE_M, screens};
 use rustine_game::ride::looking_to;
 
 use crate::convert::{quaternion, vector};
+use crate::lap_board::Lightbox;
 use crate::mesh::instance;
 
 /// The layer the lights are on, which the screen's own camera leaves out.
@@ -39,13 +39,12 @@ const LIGHTS_LAYER: i32 = 20;
 const BRIGHT: f32 = 2.6;
 /// The screen's camera's field, degrees.
 const FOV_DEG: f32 = 50.0;
-/// How many pixels high a letter of the banner is drawn, before it is
-/// sized in metres.
-const FONT_PX: i32 = 64;
 
 pub struct ScreenView {
     pub root: Gd<Node3D>,
     material: Gd<ShaderMaterial>,
+    /// Each screen's banner.
+    banners: Vec<Lightbox>,
     texture: Option<Gd<ImageTexture>>,
     /// What the lights show now.
     shown: Option<Frame>,
@@ -60,23 +59,8 @@ pub struct ScreenView {
 
 impl ScreenView {
     pub fn new(material: &Gd<StandardMaterial3D>) -> Self {
-        let (foot, turn) = placed();
         let mut root = Node3D::new_alloc();
-        root.set_position(vector(foot));
-        root.set_rotation(Vector3::new(0.0, turn, 0.0));
-        root.add_child(&instance(&mesh(), material));
-        // The banner over it, as the lap counter's.
-        let (at, letter_m) = banner_at();
-        let mut banner = Label3D::new_alloc();
-        banner.set_position(vector(at));
-        banner.set_font_size(FONT_PX);
-        banner.set_pixel_size(letter_m / FONT_PX as f32);
-        banner.set_draw_flag(DrawFlags::DOUBLE_SIDED, false);
-        banner.set_draw_flag(DrawFlags::SHADED, true);
-        banner.set_modulate(Color::from_rgba8(0xff, 0xfb, 0xf4, 255));
-        banner.set_text(BANNER);
-        root.add_child(&banner);
-        // The lights.
+        // The lights, one picture for all.
         let mut shader = Shader::new_gd();
         shader.set_code(include_str!("shaders/led.gdshader"));
         let mut lit = ShaderMaterial::new_gd();
@@ -87,13 +71,29 @@ impl ScreenView {
         );
         let mut quad = QuadMesh::new_gd();
         quad.set_size(Vector2::new(WIDE_M, HIGH_M));
-        let mut lights = MeshInstance3D::new_alloc();
-        lights.set_mesh(&quad);
-        lights.set_material_override(&lit);
-        lights.set_position(vector(lights_at()));
-        lights.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-        lights.set_layer_mask(1 << (LIGHTS_LAYER - 1));
-        root.add_child(&lights);
+        let mut banners = Vec::new();
+        for placed in screens() {
+            let mut screen = Node3D::new_alloc();
+            screen.set_position(vector(placed.foot));
+            screen.set_rotation(Vector3::new(0.0, placed.turn, 0.0));
+            screen.add_child(&instance(&placed.mesh(), material));
+            // The banner over it, as the lap counter's.
+            let (at, letter_m) = placed.banner_at();
+            banners.push(Lightbox::new(
+                &mut screen,
+                &placed.banner_box(),
+                at,
+                letter_m,
+            ));
+            let mut lights = MeshInstance3D::new_alloc();
+            lights.set_mesh(&quad);
+            lights.set_material_override(&lit);
+            lights.set_position(vector(placed.lights_at()));
+            lights.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            lights.set_layer_mask(1 << (LIGHTS_LAYER - 1));
+            screen.add_child(&lights);
+            root.add_child(&screen);
+        }
         // Its camera, and what it sees, a pixel a light.
         let mut viewport = SubViewport::new_alloc();
         viewport.set_size(Vector2i::new(WIDE as i32, HIGH as i32));
@@ -118,6 +118,7 @@ impl ScreenView {
         Self {
             root,
             material: lit,
+            banners,
             texture: None,
             shown: None,
             flags: HashMap::new(),
@@ -129,11 +130,14 @@ impl ScreenView {
     }
 
     /// A frame of the game: `frame` lit, as bright as the painted colours'
-    /// dimming `dim` says; live, the screen's camera at `eye` looking at
-    /// `target`.
-    pub fn show(&mut self, frame: Frame, live: Option<(Vec3, Vec3)>, dim: f32) {
+    /// dimming `dim` says, the banners as dark as `night` (0 by day, 1 at
+    /// night); live, the screens' camera at `eye` looking at `target`.
+    pub fn show(&mut self, frame: Frame, live: Option<(Vec3, Vec3)>, night: f32, dim: f32) {
         self.material
             .set_shader_parameter("strength", &(BRIGHT * dim).to_variant());
+        for banner in &mut self.banners {
+            banner.show(night, dim);
+        }
         if self.shown.as_ref() != Some(&frame) {
             self.light(&frame);
             self.shown = Some(frame);

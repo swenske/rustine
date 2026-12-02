@@ -1,9 +1,10 @@
-👥 Des joueurs virtuels roulent avec toi : ils refont de vraies sorties de membres, sous des noms et des pays inventés. Tu peux les décocher sur la fiche d'un parcours.
-🗺️ La liste des parcours dit combien de cyclistes, et de joueurs virtuels, y roulent en ce moment.
-🚴 Quand tu rattrapes un cycliste, tu te décales pour le doubler, aux manettes ou automatiquement, puis tu reprends ta ligne.
-🗺️ Au vélodrome, les virages se relèvent progressivement, comme sur une vraie piste.
-🏆 Au vélodrome, les temps se lisent au centième de seconde, et un nom trop long défile sur le grand écran.
-🎮 Nouvelle caméra Vitesse : basse et tout près derrière toi, son image s'élargit et ses bords filent d'autant plus que tu vas vite.
-👋 Au premier lancement, le jeu demande ton poids, ton année de naissance, ton sexe, ta FTP et ta FC max, et dit à quoi ils servent.
-🔧 Corrigé : le vélodrome montre ses meilleurs temps dans Parcours.
-🔧 Corrigé : la caméra ne passe plus dans les maisons ni les murs, ni sous la piste du vélodrome : elle passe au-dessus ou se rapproche de toi.
+🏡 Au vélodrome, deux nouveaux écrans géants au milieu des virages.
+🏆 Sous le compteur de tours, le chrono du tour en cours ; à chaque ligne, il montre ton temps 3 secondes.
+🏆 Ton meilleur tour entre au tableau des écrans dès que tu le fais.
+🎯 Une séance terminée s'arrête d'elle-même et montre son bilan.
+🎯 Le nom d'une sortie en séance commence par un emoji de son type, jusque sur Strava.
+🏅 Les hauts faits nouveaux sont marqués d'une pastille et nommés en haut de leur page.
+👥 Les joueurs virtuels refont une sortie entière, puis s'en vont, et d'autres arrivent.
+🌙 La nuit, les bandeaux Rustine des écrans, du compteur et des portiques s'allument.
+🛠️ Les administrateurs reçoivent leur propre lettre, qu'ils peuvent décocher dans Administration.
+🔧 Corrigé : sous Windows, le bilan s'affiche bien à la fin d'une sortie.

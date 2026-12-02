@@ -3,8 +3,9 @@
 //! reached and how far up, the others and how far along, the three they
 //! put on their card, and who sees the rest. Asked for once a session and
 //! again when a ride reached the server; what came since the player last
-//! looked carries a red dot (`Config::achievements_seen`). Another
-//! rider's, on their card.
+//! looked carries a red dot (`Config::achievements_seen`), on the way to
+//! the page and on each badge in it, whose names it says first
+//! (`Page::new_ones`). Another rider's, on their card.
 
 use rustine_net::achievements::{Audience, Choice, Got, Key, Mine, SHOWCASE, Shown};
 
@@ -24,6 +25,44 @@ pub struct Page {
     pub(super) asked: bool,
     /// Another rider's, as they let them be seen: by user name.
     pub of: Option<(String, Shown)>,
+    /// While the page is up, when the player had last looked before it
+    /// opened: what came since is new on it.
+    pub(super) seen_before: Option<i64>,
+}
+
+impl Page {
+    /// Whether `key` was reached, or went up a tier, since the player
+    /// last looked before the page opened.
+    pub fn is_new(&self, key: Key) -> bool {
+        let Some(before) = self.seen_before else {
+            return false;
+        };
+        self.mine
+            .as_ref()
+            .is_some_and(|mine| mine.got.iter().any(|g| g.key == key && g.at > before))
+    }
+
+    /// Those new on the page, each once, at their highest tier, the latest
+    /// first.
+    pub fn new_ones(&self) -> Vec<(Key, u8)> {
+        let (Some(before), Some(mine)) = (self.seen_before, &self.mine) else {
+            return Vec::new();
+        };
+        let mut new: Vec<&Got> = mine
+            .got
+            .iter()
+            .filter(|g| g.at > before && g.key != Key::Unknown)
+            .collect();
+        new.sort_by_key(|g| std::cmp::Reverse((g.at, g.tier)));
+        let mut ones: Vec<(Key, u8)> = Vec::new();
+        for g in new {
+            match ones.iter_mut().find(|(key, _)| *key == g.key) {
+                Some(one) => one.1 = one.1.max(g.tier),
+                None => ones.push((g.key, g.tier)),
+            }
+        }
+        ones
+    }
 }
 
 impl Menus {
@@ -86,11 +125,16 @@ impl Menus {
     }
 
     /// What the page shows is seen, every frame it is up: whether that
-    /// changed the configuration.
-    pub fn achievements_seen(&self, config: &mut Config) -> bool {
+    /// changed the configuration. What it shows new stays new while it is
+    /// up.
+    pub fn achievements_seen(&mut self, config: &mut Config) -> bool {
         if self.screen != Screen::Achievements {
+            self.achievements.seen_before = None;
             return false;
         }
+        self.achievements
+            .seen_before
+            .get_or_insert(config.achievements_seen);
         let latest = self
             .achievements
             .mine
@@ -367,5 +411,49 @@ mod tests {
         assert!(menus.achievements_seen(&mut config));
         assert!(!menus.new_achievements(&config));
         assert!(!menus.achievements_seen(&mut config), "nothing changed");
+    }
+
+    #[test]
+    fn the_page_says_which_are_new_while_it_is_up() {
+        let mut menus = Menus::default();
+        let mut config = Config {
+            achievements_seen: 100,
+            ..Config::default()
+        };
+        let got = |key, tier, at| Got { key, tier, at };
+        menus.achievements.mine = Some(Mine {
+            got: vec![
+                got(Key::FirstRide, 1, 50),
+                got(Key::Kilometres, 1, 60),
+                got(Key::Kilometres, 2, 150),
+                got(Key::VerticalKm, 1, 120),
+                got(Key::Kilometres, 3, 160),
+            ],
+            ..Mine::default()
+        });
+        // Not on the page: nothing is new on it.
+        assert!(!menus.achievements_seen(&mut config));
+        assert!(!menus.achievements.is_new(Key::Kilometres));
+        menus.screen = Screen::Achievements;
+        assert!(menus.achievements_seen(&mut config));
+        assert_eq!(config.achievements_seen, 160);
+        // Seen, and still new while the page is up: each once, at its
+        // highest tier, the latest first.
+        for _ in 0..2 {
+            assert!(menus.achievements.is_new(Key::Kilometres));
+            assert!(menus.achievements.is_new(Key::VerticalKm));
+            assert!(!menus.achievements.is_new(Key::FirstRide));
+            assert_eq!(
+                menus.achievements.new_ones(),
+                [(Key::Kilometres, 3), (Key::VerticalKm, 1)]
+            );
+            menus.achievements_seen(&mut config);
+        }
+        // Left, and opened again: none new.
+        menus.screen = Screen::Menu;
+        menus.achievements_seen(&mut config);
+        menus.screen = Screen::Achievements;
+        menus.achievements_seen(&mut config);
+        assert!(menus.achievements.new_ones().is_empty());
     }
 }

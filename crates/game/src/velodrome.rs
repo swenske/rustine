@@ -188,7 +188,8 @@ pub fn camera_floor(x: f32, z: f32) -> f32 {
 }
 
 /// What a camera keeps out of at the velodrome: its boards and wall, its
-/// stand, its big screen and banners, its lap counter.
+/// stand, its big screens and banners, its lap counter, each where it
+/// stands.
 pub fn solids() -> &'static Solids {
     static SOLIDS: OnceLock<Solids> = OnceLock::new();
     SOLIDS.get_or_init(|| {
@@ -197,9 +198,14 @@ pub fn solids() -> &'static Solids {
             track_mesh(&Palette::default()),
             stand_mesh(),
             banners_mesh(),
-            crate::big_screen::mesh(),
-            crate::lap_board::LapBoard::velodrome().mesh(),
-        ] {
+            crate::lap_board::LapBoard::velodrome().placed_mesh(),
+        ]
+        .into_iter()
+        .chain(
+            crate::big_screen::screens()
+                .iter()
+                .map(crate::big_screen::Placed::placed_mesh),
+        ) {
             solids.add_all(&mesh);
         }
         solids

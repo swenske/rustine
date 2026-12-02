@@ -1,3 +1,3 @@
-Virtual riders ride again real rides of members with you; the list of routes says how many cyclists ride each.
-You move aside to pass; at the velodrome, the bends bank up as on a real track and times read to the hundredth.
-New Speed camera; the first start asks for your weight, FTP and max heart rate. Fixed: the camera inside walls, the velodrome's times.
+At the velodrome: two big screens in the bends, the lap's chrono under the counter, and your record on the board at once.
+A session stops at its end; your new achievements are marked; virtual riders ride a whole ride, then leave.
+At night, the Rustine banners light up. Fixed: on Windows, the summary at the end of a ride shows.

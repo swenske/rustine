@@ -124,6 +124,9 @@ const READINGS_EVERY_S: f32 = 10.0;
 /// How long the mouse's pointer stays shown once the mouse stops, seconds:
 /// a player on the bike rides with the Ride's buttons, not the mouse.
 const POINTER_HIDES_AFTER_S: f32 = 3.0;
+/// How long a session over is still ridden before its ride ends, seconds:
+/// its last beep, and the strip saying it is over.
+const SESSION_ENDS_AFTER_S: f64 = 5.0;
 
 #[derive(GodotClass)]
 #[class(base = Node3D)]
@@ -153,6 +156,9 @@ pub struct RustineGame {
     /// rider asked to leave early since the last frame.
     workout: Option<Session>,
     skips_asked: u32,
+    /// When the session ridden was over, on the game's clock: its ride
+    /// ends a few seconds later.
+    session_over_at: Option<f64>,
     route_ready: bool,
     route_failed: bool,
     /// The route chosen to ride next: none is the velodrome.
@@ -327,10 +333,12 @@ pub struct RustineGame {
     /// bend and which way it faced on the road, when the photo mode began:
     /// its rider stays so, as it was, unless turned.
     rider_was: (f32, f32, f32),
-    /// `--press`: events as if from the keys and the mouse, each with the
-    /// frames to wait after it.
-    pressing: Vec<(Gd<InputEvent>, u32)>,
+    /// `--press`: events as if from the keys and the mouse (none, a
+    /// wait), each with the frames to wait after it, and whether the first
+    /// went: the others go whatever the screen.
+    pressing: Presses,
     press_wait: u32,
+    pressed_any: bool,
 }
 
 /// A picture on its way: rendered off the screen for a few frames, then
@@ -378,6 +386,7 @@ impl INode3D for RustineGame {
             col: None,
             workout: None,
             skips_asked: 0,
+            session_over_at: None,
             route_ready: false,
             route_failed: false,
             chosen: None,
@@ -471,6 +480,7 @@ impl INode3D for RustineGame {
             rider_was: (0.0, 0.0, 0.0),
             pressing: Vec::new(),
             press_wait: 0,
+            pressed_any: false,
         }
     }
 
@@ -1231,18 +1241,25 @@ impl INode3D for RustineGame {
         }
 
         // `--press`: the next key or move of the mouse, four seconds into
-        // a ride.
+        // a ride on its route (or the velodrome's), then on whatever
+        // screen follows.
+        let on_its_road =
+            self.course.is_some() || (self.chosen.is_none() && self.warm_up.is_none());
         if !self.pressing.is_empty()
-            && self.menus.screen == Screen::Ride
-            && self.course.is_some()
-            && self.seconds - self.ride_began > 4.0
+            && (self.pressed_any
+                || (self.menus.screen == Screen::Ride
+                    && on_its_road
+                    && self.seconds - self.ride_began > 4.0))
         {
+            self.pressed_any = true;
             if self.press_wait > 0 {
                 self.press_wait -= 1;
             } else {
                 let (event, wait) = self.pressing.remove(0);
                 self.press_wait = wait;
-                Keyboard::singleton().parse_input_event(&event);
+                if let Some(event) = event {
+                    Keyboard::singleton().parse_input_event(&event);
+                }
             }
         }
         // The photo mode: what was asked of it, the arrows held, a picture
@@ -1517,6 +1534,14 @@ impl INode3D for RustineGame {
                 self.recorder
                     .record(&self.session, route.as_deref(), followed);
             }
+            // A lap of the track goes on its board, as the server counts
+            // it, only where the trainer followed the grade enough all
+            // along it, a ride on a trainer kept.
+            self.session.laps.mark(
+                followed >= rustine_net::activity::MIN_GRADE_PCT
+                    && self.session.source == PowerSource::Trainer
+                    && self.recorder.keeping(),
+            );
             // The session counts its seconds as the journal does, and the
             // steps left early go to both between the same seconds.
             if let Some(workout) = &mut self.workout {
@@ -1537,6 +1562,20 @@ impl INode3D for RustineGame {
                 if let Some(on) = workout.erg_changed() {
                     self.recorder.erg(on);
                 }
+            }
+            // A session over ends its ride, a few seconds later, on its
+            // summary (the owner's wish of 2026-12-02); a demo that went
+            // straight to it, with nowhere to go back to, rides on.
+            match &self.workout {
+                Some(workout) if workout.is_over() && self.menus.ride_from != Screen::Ride => {
+                    let over_at = *self.session_over_at.get_or_insert(self.seconds);
+                    if self.seconds - over_at >= SESSION_ENDS_AFTER_S {
+                        self.session_over_at = None;
+                        info!("the session is over: its ride ends");
+                        self.menus.end_ride();
+                    }
+                }
+                _ => self.session_over_at = None,
             }
             let held = self
                 .photo_weather
@@ -1760,8 +1799,8 @@ impl INode3D for RustineGame {
         } else if riding && !on_road && self.args.stand {
             // From the stand's top rows, at the big screen across the
             // track.
-            let (foot, _) = rustine_game::big_screen::placed();
-            let screen = foot + Vec3::Y * 6.4;
+            let [back, ..] = rustine_game::big_screen::screens();
+            let screen = back.foot + Vec3::Y * 6.4;
             (screen, Vec3::new(screen.x * 0.5 + 4.0, 7.5, -36.0))
         } else if on_road && self.args.high {
             // From high above and behind: the country the road crosses.
@@ -2085,7 +2124,8 @@ impl INode3D for RustineGame {
                 Some(workout.strip(self.session.power_smooth_w, self.session.cadence_rpm));
         }
         // The laps done, on the boards that say them; looking a loop over,
-        // those it went round.
+        // those it went round. The velodrome's says the lap going on under
+        // them, while riding. Their banners light up as it gets dark.
         let dim = painted_dim(&self.daylight());
         let looked = self.inspection.as_ref().map(Inspection::laps);
         match (&mut self.course, &mut self.scoreboard) {
@@ -2093,18 +2133,24 @@ impl INode3D for RustineGame {
                 if let Some(board) = &mut course.board {
                     let laps =
                         looked.unwrap_or_else(|| self.session.laps_ridden(Some(&course.route)));
-                    board.show(laps, dim);
+                    board.show(laps, None, night, dim);
                 }
             }
-            (None, Some(board)) => board.show(
-                looked.unwrap_or_else(|| {
-                    laps_done(
-                        self.session.track_m() - f64::from(velodrome::finish_line_m()),
-                        velodrome::LAP_M,
-                    )
-                }),
-                dim,
-            ),
+            (None, Some(board)) => {
+                let timed = (riding && looked.is_none())
+                    .then(|| rustine_game::big_screen::chrono_text(&self.session.laps));
+                board.show(
+                    looked.unwrap_or_else(|| {
+                        laps_done(
+                            self.session.track_m() - f64::from(velodrome::finish_line_m()),
+                            velodrome::LAP_M,
+                        )
+                    }),
+                    timed.as_deref(),
+                    night,
+                    dim,
+                )
+            }
             _ => {}
         }
         // The velodrome's big screen, while it is there to be seen: the
@@ -2114,7 +2160,26 @@ impl INode3D for RustineGame {
             self.menus.want_track_board(self.config.token.as_deref());
             let on_track = riding && self.inspection.is_none();
             let laps = &self.session.laps;
-            let board = self.menus.track_board();
+            // The ride's best lap the board would take, on it at once.
+            let me = self
+                .menus
+                .user
+                .as_ref()
+                .map(|user| rustine_net::social::Rider {
+                    username: user.username.clone(),
+                    display_name: user.display_name.clone(),
+                    country: user.country.clone(),
+                });
+            let live_board = match (self.menus.track_board(), &me, laps.best_on_board()) {
+                (Some(board), Some(me), Some(lap)) if on_track => Some(big::with_ride(
+                    board,
+                    me,
+                    Some(lap),
+                    rustine_game::clock::now(),
+                )),
+                _ => None,
+            };
+            let board = live_board.as_ref().or(self.menus.track_board());
             let has = Has {
                 riding: on_track,
                 laps: laps.count(),
@@ -2144,7 +2209,7 @@ impl INode3D for RustineGame {
                 .map(|(target, eye)| (eye, target)),
                 _ => None,
             };
-            screen.show(frame, live, dim);
+            screen.show(frame, live, night, dim);
         }
         // What is known of the route once, for the HUD's map and profile.
         if let Some(route) = route.as_deref() {
@@ -2998,6 +3063,7 @@ impl RustineGame {
         // A session ridden: what it came to, on its summary, once the
         // ride is kept.
         self.skips_asked = 0;
+        self.session_over_at = None;
         let mut session_done = None;
         if let Some(workout) = self.workout.take()
             && workout.ridden()
@@ -4814,10 +4880,12 @@ fn avatar_png(path: &std::path::Path) -> Result<Vec<u8>, String> {
     Ok(png.to_vec())
 }
 
-/// Opens a page of the server's website in the browser.
-/// The events `--press` says (`Args::press`), each with the frames to
-/// wait after it.
-fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
+/// Events as if from the keys and the mouse (none: a wait), each with the
+/// frames to wait after it.
+type Presses = Vec<(Option<Gd<InputEvent>>, u32)>;
+
+/// The events `--press` says (`Args::press`).
+fn pressed(text: &str) -> Result<Presses, String> {
     // Over the picture, right of the photo mode's panel.
     let at = Vector2::new(1200.0, 450.0);
     let key = |code: Key, down: bool| {
@@ -4847,14 +4915,19 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
                 .split_once(':')
                 .and_then(|(a, d)| Some((a.parse::<f32>().ok()?, d.parse::<f32>().ok()?)))
                 .ok_or_else(|| format!("drag:across:down: {token}"))?;
-            events.push((button(MouseButton::RIGHT, true, false), 1));
+            events.push((Some(button(MouseButton::RIGHT, true, false)), 1));
             let mut motion = InputEventMouseMotion::new_gd();
             motion.set_relative(Vector2::new(across, down));
             motion.set_position(at + Vector2::new(across, down));
             motion.set_global_position(at + Vector2::new(across, down));
             motion.set_button_mask(MouseButtonMask::RIGHT);
-            events.push((motion.upcast(), 1));
-            events.push((button(MouseButton::RIGHT, false, false), 6));
+            events.push((Some(motion.upcast()), 1));
+            events.push((Some(button(MouseButton::RIGHT, false, false)), 6));
+            continue;
+        }
+        if let Some(frames) = token.strip_prefix("wait*") {
+            let frames: u32 = frames.parse().map_err(|_| format!("wait*N: {token}"))?;
+            events.push((None, frames));
             continue;
         }
         let (wheel, ctrl) = if let Some(rest) = token.strip_prefix("ctrlwheel") {
@@ -4870,8 +4943,8 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
                 MouseButton::WHEEL_DOWN
             };
             for _ in 0..notches.abs() {
-                events.push((button(index, true, ctrl), 1));
-                events.push((button(index, false, ctrl), 1));
+                events.push((Some(button(index, true, ctrl)), 1));
+                events.push((Some(button(index, false, ctrl)), 1));
             }
             continue;
         }
@@ -4903,8 +4976,8 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
             "r" => Key::R,
             _ => return Err(format!("no such key: {name}")),
         };
-        events.push((key(code, true), held));
-        events.push((key(code, false), 6));
+        events.push((Some(key(code, true)), held));
+        events.push((Some(key(code, false)), 6));
     }
     Ok(events)
 }

@@ -1,6 +1,8 @@
-//! The velodrome's big screen, as a stadium's: opposite the stand, behind
-//! the wall of the back straight, a wall of lights in colour, [`WIDE`] by
-//! [`HIGH`] of them, written in the lap counter's letters
+//! The velodrome's big screens, as a stadium's: opposite the stand, behind
+//! the wall of the back straight, and behind the middle of each bend,
+//! higher, over its banked wall (`screens`), walls of lights in colour,
+//! [`WIDE`] by [`HIGH`] of them, all showing the same, written in the lap
+//! counter's letters
 //! (`lap_board::glyph`). In a ride it shows in turn the lap going on and
 //! the last three, the ride's best lap, the track's best times over 90
 //! days and since the beginning with their riders' names and flags (the
@@ -12,17 +14,18 @@
 //! flags where it says, and films the rider from where [`Page::Live`]
 //! says, under the frame's words.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
-use rustine_net::routes::{Board, Time};
+use rustine_net::routes::{BOARD_SIZE, Board, Time};
+use rustine_net::social::Rider;
 
 use crate::camera::View;
 use crate::geometry::{FlatMesh, rgb};
 use crate::i18n::{self, t};
 use crate::lap_board::{glyph, plain};
 use crate::tr;
-use crate::velodrome::{BANK_STRAIGHT_DEG, LAP_M, RADIUS_M, WIDTH_M};
+use crate::velodrome::{BANK_BEND_DEG, BANK_STRAIGHT_DEG, LAP_M, RADIUS_M, WIDTH_M, straight_m};
 
 /// The lights, across and up.
 pub const WIDE: usize = 144;
@@ -31,10 +34,12 @@ pub const HIGH: usize = 72;
 pub const FLAG_WIDE: usize = 8;
 pub const FLAG_HIGH: usize = 6;
 /// The lights' size, metres, and how high their bottom is over the
-/// ground: over the wall, seen from the stand.
+/// ground: over the wall, seen from the stand; behind a bend, over its
+/// wall, which its banking carries up (5.8 m round its middle).
 pub const WIDE_M: f32 = 12.0;
 pub const HIGH_M: f32 = 6.0;
 pub const BOTTOM_M: f32 = 3.4;
+const BEND_BOTTOM_M: f32 = 6.6;
 /// How far behind the back straight's wall the screen stands, metres:
 /// short of where people walk round the track (`life::PROMENADE_M`).
 const BEHIND_WALL_M: f32 = 3.0;
@@ -44,72 +49,118 @@ const DEPTH_M: f32 = 0.6;
 /// The banner over it, in Rustine's colours: how high.
 const BANNER_M: f32 = 0.9;
 
-/// The screen's foot (the ground under its middle) and the angle it is
-/// turned by, its face (which looks to +z unturned) towards the stand.
-pub fn placed() -> (Vec3, f32) {
+/// Where a screen stands: the ground under its middle, the angle it is
+/// turned by (its face, which looks to +z unturned, towards the track),
+/// and how high its lights' bottom is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub foot: Vec3,
+    pub turn: f32,
+    pub bottom_m: f32,
+}
+
+/// The screens, all showing the same: behind the back straight's wall,
+/// facing the stand; behind the middle of each bend's, facing the
+/// infield, higher (the owner's wish of 2026-12-02). Each short of where
+/// people walk round the track (`life::PROMENADE_M`).
+pub fn screens() -> [Placed; 3] {
     let wall_z = RADIUS_M + WIDTH_M * BANK_STRAIGHT_DEG.to_radians().cos() + 0.15;
-    (
-        Vec3::new(
+    let back = Placed {
+        foot: Vec3::new(
             0.0,
             crate::environment::GROUND_LEVEL,
             wall_z + BEHIND_WALL_M + DEPTH_M / 2.0,
         ),
-        PI,
-    )
-}
-
-/// The middle of the lights round the foot, their face to +z: a game
-/// shell lays them there, [`WIDE_M`] by [`HIGH_M`].
-pub fn lights_at() -> Vec3 {
-    Vec3::new(0.0, BOTTOM_M + HIGH_M / 2.0, DEPTH_M / 2.0 + 0.01)
-}
-
-/// Where the banner's name is written round the foot, and how high a
-/// letter is.
-pub fn banner_at() -> (Vec3, f32) {
-    let top = BOTTOM_M + HIGH_M + RIM_M;
-    (
-        Vec3::new(0.0, top + BANNER_M / 2.0, DEPTH_M / 2.0 + 0.02),
-        BANNER_M * 0.62,
-    )
-}
-
-/// The screen's frame round its foot, its face to +z: its legs in their
-/// concrete feet, the box round the lights, dark, and the banner over it.
-pub fn mesh() -> FlatMesh {
-    let mut m = FlatMesh::new();
-    let block = |m: &mut FlatMesh, center: Vec3, half: Vec3, color: u32| {
-        m.cuboid(center, half, Quat::IDENTITY, rgb(color));
+        turn: PI,
+        bottom_m: BOTTOM_M,
     };
-    let middle = BOTTOM_M + HIGH_M / 2.0;
-    for x in [-WIDE_M * 0.32, WIDE_M * 0.32] {
-        block(
-            &mut m,
-            Vec3::new(x, middle / 2.0, -0.1),
-            Vec3::new(0.22, middle / 2.0, 0.22),
-            0x3a3d44,
-        );
-        block(
-            &mut m,
-            Vec3::new(x, 0.15, -0.1),
-            Vec3::new(0.5, 0.3, 0.5),
-            0xa8a39a,
-        );
+    let bend_wall = RADIUS_M + WIDTH_M * BANK_BEND_DEG.to_radians().cos() + 0.15;
+    let x = straight_m() / 2.0 + bend_wall + BEHIND_WALL_M + DEPTH_M / 2.0;
+    let bend = |x: f32, turn: f32| Placed {
+        foot: Vec3::new(x, crate::environment::GROUND_LEVEL, 0.0),
+        turn,
+        bottom_m: BEND_BOTTOM_M,
+    };
+    [back, bend(x, -FRAC_PI_2), bend(-x, FRAC_PI_2)]
+}
+
+impl Placed {
+    /// The middle of the lights round the foot, their face to +z: a game
+    /// shell lays them there, [`WIDE_M`] by [`HIGH_M`].
+    pub fn lights_at(&self) -> Vec3 {
+        Vec3::new(0.0, self.bottom_m + HIGH_M / 2.0, DEPTH_M / 2.0 + 0.01)
     }
-    block(
-        &mut m,
-        Vec3::new(0.0, middle, 0.0),
-        Vec3::new(WIDE_M / 2.0 + RIM_M, HIGH_M / 2.0 + RIM_M, DEPTH_M / 2.0),
-        0x202226,
-    );
-    let top = BOTTOM_M + HIGH_M + RIM_M;
-    block(
-        &mut m,
-        Vec3::new(0.0, top + BANNER_M / 2.0, 0.0),
-        Vec3::new(WIDE_M / 2.0 + RIM_M, BANNER_M / 2.0, DEPTH_M / 2.0 - 0.05),
-        0xe76f51,
-    );
-    m
+
+    /// The banner's box over the lights, round the foot: its middle and
+    /// half its size.
+    fn banner_box_at(&self) -> (Vec3, Vec3) {
+        let top = self.bottom_m + HIGH_M + RIM_M;
+        (
+            Vec3::new(0.0, top + BANNER_M / 2.0, 0.0),
+            Vec3::new(WIDE_M / 2.0 + RIM_M, BANNER_M / 2.0, DEPTH_M / 2.0 - 0.05),
+        )
+    }
+
+    /// Where the banner's name is written round the foot, and how high a
+    /// letter is.
+    pub fn banner_at(&self) -> (Vec3, f32) {
+        let (middle, half) = self.banner_box_at();
+        (Vec3::new(0.0, middle.y, half.z + 0.02), BANNER_M * 0.62)
+    }
+
+    /// The screen's frame round its foot, its face to +z: its legs in
+    /// their concrete feet and the box round the lights, dark (the banner
+    /// over it is [`Placed::banner_box`]).
+    pub fn mesh(&self) -> FlatMesh {
+        let mut m = FlatMesh::new();
+        let block = |m: &mut FlatMesh, center: Vec3, half: Vec3, color: u32| {
+            m.cuboid(center, half, Quat::IDENTITY, rgb(color));
+        };
+        let middle = self.bottom_m + HIGH_M / 2.0;
+        for x in [-WIDE_M * 0.32, WIDE_M * 0.32] {
+            block(
+                &mut m,
+                Vec3::new(x, middle / 2.0, -0.1),
+                Vec3::new(0.22, middle / 2.0, 0.22),
+                0x3a3d44,
+            );
+            block(
+                &mut m,
+                Vec3::new(x, 0.15, -0.1),
+                Vec3::new(0.5, 0.3, 0.5),
+                0xa8a39a,
+            );
+        }
+        block(
+            &mut m,
+            Vec3::new(0.0, middle, 0.0),
+            Vec3::new(WIDE_M / 2.0 + RIM_M, HIGH_M / 2.0 + RIM_M, DEPTH_M / 2.0),
+            0x202226,
+        );
+        m
+    }
+
+    /// The banner's box in Rustine's colours, round the foot: a game shell
+    /// lights it from inside once it is dark, as the lap counter's.
+    pub fn banner_box(&self) -> FlatMesh {
+        let (middle, half) = self.banner_box_at();
+        let mut m = FlatMesh::new();
+        m.cuboid(
+            middle,
+            half,
+            Quat::IDENTITY,
+            rgb(crate::lap_board::BANNER_ORANGE),
+        );
+        m
+    }
+
+    /// The whole screen where it stands, in the world: what a camera
+    /// keeps out of.
+    pub fn placed_mesh(&self) -> FlatMesh {
+        let mut m = self.mesh();
+        m.append(self.banner_box());
+        m.placed(self.foot, self.turn)
+    }
 }
 
 /// A ride's laps of the track, on its own clock, from the moment it passed
@@ -122,6 +173,11 @@ pub struct Laps {
     /// Where the last frame was (metres past the first line, laps adding
     /// up; less before it) and when.
     last: Option<(f64, f64)>,
+    /// Each lap done that the board would not take (the trainer did not
+    /// follow the grade enough all along it, or the power was not a
+    /// trainer's: [`Laps::mark`]), and whether the lap going on is one.
+    off_board: Vec<bool>,
+    off_board_now: bool,
 }
 
 impl Laps {
@@ -136,10 +192,31 @@ impl Laps {
             let last = (past_line_m / lap).floor() as i64;
             for k in first.max(0)..=last {
                 let share = (k as f64 * lap - m0) / (past_line_m - m0);
+                if !self.lines.is_empty() {
+                    self.off_board.push(self.off_board_now);
+                }
+                self.off_board_now = false;
                 self.lines.push(t0 + share * (clock_s - t0));
             }
         }
         self.last = Some((past_line_m, clock_s));
+    }
+
+    /// A frame of the ride, after [`Laps::step`]: whether the board would
+    /// take it (the trainer followed the grade as much as a lap of a board
+    /// must, `rustine_net::activity::MIN_GRADE_PCT`, and the power was a
+    /// trainer's). A lap with a frame it would not take goes on no board.
+    pub fn mark(&mut self, on_board: bool) {
+        self.off_board_now |= !on_board;
+    }
+
+    /// The fastest lap done that the board would take, seconds.
+    pub fn best_on_board(&self) -> Option<f64> {
+        self.done()
+            .zip(&self.off_board)
+            .filter(|(_, off)| !**off)
+            .map(|(seconds, _)| seconds)
+            .min_by(f64::total_cmp)
     }
 
     /// How many laps are done.
@@ -164,6 +241,86 @@ impl Laps {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(k, seconds)| (k + 1, seconds))
     }
+}
+
+/// How long the lap counter's chrono holds a lap's time once its line is
+/// passed, seconds: long enough for the rider to read it.
+pub const CHRONO_HOLD_S: f64 = 3.0;
+
+/// What the lap counter's second panel says: the lap going on, to the
+/// hundredth; for [`CHRONO_HOLD_S`] after a line, the lap just done
+/// (the owner's wish of 2026-12-02); before the first line, dashes.
+pub fn chrono_text(laps: &Laps) -> String {
+    match (laps.running(), laps.done().next_back()) {
+        (Some(running), Some(done)) if running < CHRONO_HOLD_S => lap_text(done),
+        (Some(running), _) => lap_text(running),
+        _ => "--".to_string(),
+    }
+}
+
+/// A board's time in hundredths of a second, as near as it says.
+fn hundredths(time: &Time) -> u64 {
+    time.time_cs.map_or_else(
+        || {
+            time.time_ds
+                .map_or(u64::from(time.time_s) * 100, |ds| u64::from(ds) * 10)
+        },
+        u64::from,
+    )
+}
+
+/// The track's board as it stands with the ride's best lap the board
+/// would take (`lap_s`, [`Laps::best_on_board`]) put in, where it beats
+/// the rider's own (`me`), in both lists: the screen says it at once,
+/// rather than once the server has the ride (the owner's wish of
+/// 2026-12-02). The server's own word replaces it then.
+pub fn with_ride(board: &Board, me: &Rider, lap_s: Option<f64>, at: i64) -> Board {
+    let Some(lap_s) = lap_s.filter(|s| *s > 0.0) else {
+        return board.clone();
+    };
+    let lap = Time {
+        rank: 0,
+        rider: me.clone(),
+        time_s: lap_s.round() as u32,
+        at,
+        time_ds: Some((lap_s * 10.0).round() as u32),
+        time_cs: Some((lap_s * 100.0).round() as u32),
+    };
+    let mut board = board.clone();
+    put_in(&mut board.recent, &mut board.mine_recent, &lap);
+    put_in(&mut board.ever, &mut board.mine_ever, &lap);
+    board
+}
+
+/// [`with_ride`] for one list and the rider's own.
+fn put_in(times: &mut Vec<Time>, mine: &mut Option<Time>, lap: &Time) {
+    let own = times
+        .iter()
+        .position(|t| t.rider.username == lap.rider.username);
+    let was = own.map(|k| &times[k]).or(mine.as_ref());
+    if was.is_some_and(|was| hundredths(was) <= hundredths(lap)) {
+        return;
+    }
+    let was_rank = was.map(|was| was.rank);
+    if let Some(k) = own {
+        times.remove(k);
+    }
+    let at = times.partition_point(|t| hundredths(t) <= hundredths(lap));
+    let mut lap = lap.clone();
+    if at < BOARD_SIZE {
+        times.insert(at, lap.clone());
+        times.truncate(BOARD_SIZE);
+        for (k, time) in times.iter_mut().enumerate() {
+            time.rank = k as u32 + 1;
+        }
+        lap.rank = at as u32 + 1;
+    } else {
+        // Beyond those shown: no lower than it was, nor among them.
+        lap.rank = was_rank.map_or(times.len() as u32 + 1, |rank| {
+            rank.max(BOARD_SIZE as u32 + 1)
+        });
+    }
+    *mine = Some(lap);
 }
 
 /// What the screen shows.
@@ -587,6 +744,102 @@ mod tests {
     }
 
     #[test]
+    fn the_chrono_runs_and_holds_each_lap_three_seconds() {
+        // 12.5 m/s from 20 m before the line: the first line at 1.6 s,
+        // laps of 20 s.
+        assert_eq!(chrono_text(&ridden(12.5, 0.1, 1.0)), "--");
+        assert_eq!(chrono_text(&ridden(12.5, 0.1, 11.6)), "10,00");
+        // Over the line: the lap just done, three seconds, then on.
+        assert_eq!(chrono_text(&ridden(12.5, 0.1, 22.6)), "20,00");
+        assert_eq!(chrono_text(&ridden(12.5, 0.1, 24.5)), "20,00");
+        assert_eq!(chrono_text(&ridden(12.5, 0.1, 25.6)), "4,00");
+    }
+
+    #[test]
+    fn the_ride_s_best_lap_goes_on_the_board_at_once_where_it_beats_the_rider_s() {
+        let me = Rider {
+            username: "léa".to_string(),
+            display_name: "Léa".to_string(),
+            country: Some("DE".to_string()),
+        };
+        let board = Board {
+            recent: vec![
+                time(1, "Séb", Some("FR"), Some(178)),
+                time(2, "Ana", Some("ES"), Some(181)),
+                time(3, "Jules", None, Some(190)),
+            ],
+            mine_recent: None,
+            ever: vec![
+                time(1, "Séb", Some("FR"), Some(170)),
+                time(2, "Léa", Some("DE"), Some(175)),
+            ],
+            mine_ever: Some(time(2, "Léa", Some("DE"), Some(175))),
+            ..Board::default()
+        };
+        // No lap the board would take: as it was.
+        assert_eq!(with_ride(&board, &me, None, 0), board);
+        // 18,05: second over 90 days; since the beginning, slower than
+        // her own, which stays.
+        let now = with_ride(&board, &me, Some(18.05), 99);
+        let names = |times: &[Time]| -> Vec<(u32, String)> {
+            times
+                .iter()
+                .map(|t| (t.rank, t.rider.display_name.clone()))
+                .collect()
+        };
+        assert_eq!(
+            names(&now.recent),
+            [(1, "Séb"), (2, "Léa"), (3, "Ana"), (4, "Jules")].map(|(r, n)| (r, n.to_string()))
+        );
+        assert_eq!(now.recent[1].time_cs, Some(1805));
+        assert_eq!(now.mine_recent.as_ref().map(|t| t.rank), Some(2));
+        assert_eq!(now.ever, board.ever);
+        // 16,90: first everywhere, once.
+        let now = with_ride(&board, &me, Some(16.9), 99);
+        assert_eq!(now.ever[0].rider.username, "léa");
+        assert_eq!(now.ever.len(), 2, "{:?}", names(&now.ever));
+        assert_eq!(names(&now.ever)[1], (2, "Séb".to_string()));
+        assert_eq!(now.mine_ever.as_ref().map(|t| t.rank), Some(1));
+        // Behind a full list: hers, ranked after it.
+        let full = Board {
+            recent: (1..=5)
+                .map(|k| time(k, &format!("R{k}"), None, Some(170 + k)))
+                .collect(),
+            ..Board::default()
+        };
+        let now = with_ride(&full, &me, Some(19.0), 99);
+        assert_eq!(now.recent, full.recent);
+        assert_eq!(now.mine_recent.as_ref().map(|t| t.rank), Some(6));
+    }
+
+    #[test]
+    fn a_lap_the_board_would_not_take_is_not_the_best_on_it() {
+        let mut laps = Laps::default();
+        // Laps of 20 s, but the second one ridden with the power held
+        // for a few frames, and faster.
+        let mut t = 0.0;
+        let mut m = -20.0;
+        while t < 70.0 {
+            let speed = if (21.6..41.6).contains(&t) {
+                13.0
+            } else {
+                12.5
+            };
+            laps.step(m, t);
+            laps.mark(!(30.0..30.5).contains(&t));
+            m += speed * 0.1;
+            t += 0.1;
+        }
+        assert_eq!(laps.count(), 3);
+        let best = laps.best().unwrap().1;
+        let on_board = laps.best_on_board().unwrap();
+        assert!(
+            best < 19.5 && (on_board - 20.0).abs() < 0.05,
+            "{best} {on_board}"
+        );
+    }
+
+    #[test]
     fn the_pages_go_round_and_the_laps_show_after_each() {
         let riding = Has {
             riding: true,
@@ -820,17 +1073,43 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_stands_behind_the_back_straight_facing_the_stand() {
-        let (foot, turn) = placed();
+    fn the_screens_stand_behind_the_back_straight_and_the_bends_facing_in() {
+        let [back, east, west] = screens();
         let wall_z = RADIUS_M + WIDTH_M * BANK_STRAIGHT_DEG.to_radians().cos();
-        assert!(foot.z > wall_z + 1.0);
-        assert!(foot.z + DEPTH_M < wall_z + crate::life::PROMENADE_M - 2.0);
+        assert!(back.foot.z > wall_z + 1.0);
+        assert!(back.foot.z + DEPTH_M < wall_z + crate::life::PROMENADE_M - 2.0);
         // Its face, +z turned, looks to -z: the stand.
-        let face = Quat::from_rotation_y(turn) * Vec3::Z;
-        assert!(face.z < -0.99);
+        let face = |p: &Placed| Quat::from_rotation_y(p.turn) * Vec3::Z;
+        assert!(face(&back).z < -0.99);
         // Its lights' bottom over the wall's top, as the stand sees it.
         let wall_top = WIDTH_M * BANK_STRAIGHT_DEG.to_radians().sin() + 1.0;
-        assert!(BOTTOM_M > wall_top + 0.5);
-        assert!(mesh().triangle_count() > 30);
+        assert!(back.bottom_m > wall_top + 0.5);
+        // Behind each bend's middle, out of the track and short of the
+        // promenade, facing the infield, over its higher wall.
+        let bend_top = WIDTH_M * BANK_BEND_DEG.to_radians().sin() + 1.0;
+        for (screen, side) in [(east, 1.0), (west, -1.0)] {
+            let from_bend = screen.foot.x * side - straight_m() / 2.0;
+            let wall = RADIUS_M + WIDTH_M * BANK_BEND_DEG.to_radians().cos();
+            assert!(from_bend > wall + 1.0, "{from_bend}");
+            assert!(
+                from_bend + DEPTH_M < wall + crate::life::PROMENADE_M - 2.0,
+                "{from_bend}"
+            );
+            assert!(screen.foot.z.abs() < 1e-3);
+            assert!(face(&screen).x * side < -0.99);
+            assert!(screen.bottom_m > bend_top + 0.5);
+            assert!(screen.foot.y == crate::environment::height(screen.foot.x, 0.0));
+        }
+        for screen in screens() {
+            assert!(screen.mesh().triangle_count() > 30);
+            // The banner's words on its box, in front of it.
+            let (words, letter) = screen.banner_at();
+            assert!(words.y > screen.bottom_m + HIGH_M && letter < BANNER_M);
+            // Where it stands, as a camera keeps out of it: all of it
+            // within its size of its foot.
+            let placed = screen.placed_mesh();
+            assert!(placed.corners().all(|p| (p - screen.foot).length() < 17.0));
+            assert!(placed.corners().any(|p| (p - screen.foot).length() > 6.0));
+        }
     }
 }

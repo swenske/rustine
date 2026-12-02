@@ -1,12 +1,14 @@
 //! A route's board (`rustine_net::routes::Board`): its best times, each
 //! rider's best over 90 days or since the beginning, and the stars its
 //! riders gave it, asked of the server for the route whose details show,
-//! once a session (again once a ride reached the server). And the stars a
-//! rider is asked to give a route they rode whole, at the end of the
-//! ride.
+//! once a session (again once a ride reached the server; the track's
+//! every two minutes while the velodrome's screens show it, others
+//! riding meanwhile). And the stars a rider is asked to give a route they
+//! rode whole, at the end of the ride.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use rustine_net::ride::{route_room, track_room};
 use rustine_net::routes::{Board, Rating, RatingChange};
@@ -32,7 +34,14 @@ pub struct Boards {
     of: HashMap<String, Known>,
     /// The times since the beginning, rather than the last 90 days.
     pub ever: bool,
+    /// When the track's board came last, and whether it is asked again.
+    track_came: Option<Instant>,
+    track_asked: bool,
 }
+
+/// How long the track's board shows before it is asked again, while the
+/// velodrome's screens show it.
+const TRACK_AGAIN: Duration = Duration::from_secs(120);
 
 impl Boards {
     /// The boards the server gave.
@@ -185,10 +194,20 @@ impl Menus {
             return;
         };
         let room = TRACK_ROOM.clone();
-        if self.boards.of.contains_key(&room) {
+        // Shown meanwhile, as it was.
+        let again = matches!(self.boards.of.get(&room), Some(Known::Got(_)))
+            && !self.boards.track_asked
+            && self
+                .boards
+                .track_came
+                .is_some_and(|came| came.elapsed() >= TRACK_AGAIN);
+        if self.boards.of.contains_key(&room) && !again {
             return;
         }
-        self.boards.of.insert(room.clone(), Known::Asking);
+        if !again {
+            self.boards.of.insert(room.clone(), Known::Asking);
+        }
+        self.boards.track_asked = true;
         let (server, token) = (self.server.clone(), token.to_string());
         self.run_quietly(move || {
             let answer = Client::new(&server).board(&token, &room);
@@ -208,10 +227,18 @@ impl Menus {
 
     /// What the server said of a board.
     pub(super) fn board_came(&mut self, room: String, answer: Result<Board, crate::api::ApiError>) {
+        if room == *TRACK_ROOM {
+            self.boards.track_asked = false;
+            self.boards.track_came = Some(Instant::now());
+        }
         let known = match answer {
             Ok(board) => Known::Got(Box::new(board)),
             Err(e) => {
                 tracing::warn!("board: {}", e.message());
+                // Asked again and not given: the one shown stays.
+                if matches!(self.boards.of.get(&room), Some(Known::Got(_))) {
+                    return;
+                }
                 Known::Failed
             }
         };
@@ -369,6 +396,20 @@ mod tests {
         assert_eq!(m.quiet.len(), 1, "once");
         assert_eq!(m.track_board(), None);
         m.board_came(track_room(), Ok(Board::default()));
+        assert_eq!(m.track_board(), Some(&Board::default()));
+        // Two minutes on, asked again, the one shown staying meanwhile,
+        // and if it does not come.
+        m.want_track_board(Some("token"));
+        assert_eq!(m.quiet.len(), 1, "not yet");
+        m.boards.track_came = Instant::now().checked_sub(TRACK_AGAIN);
+        m.want_track_board(Some("token"));
+        m.want_track_board(Some("token"));
+        assert_eq!(m.quiet.len(), 2, "once again");
+        assert_eq!(m.track_board(), Some(&Board::default()));
+        m.board_came(
+            track_room(),
+            Err(crate::api::ApiError::Network("down".to_string())),
+        );
         assert_eq!(m.track_board(), Some(&Board::default()));
     }
 }

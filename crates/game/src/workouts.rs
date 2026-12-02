@@ -120,6 +120,23 @@ pub fn name(key: &str) -> &str {
     texts(key).map_or(key, |(_, name, ..)| t(name))
 }
 
+/// The emoji a ride that followed it is called with (its title, as on
+/// Strava): its family's, the target for the player's own (no key).
+/// None asks a mail reader for a colour picture (U+FE0F), which the
+/// game's fonts draw as a box.
+pub fn emoji(key: &str) -> &'static str {
+    use rustine_workout::catalogue::{Family, find};
+    match find(key).map(|entry| entry.family) {
+        Some(Family::Endurance) => "🚴",
+        Some(Family::Threshold) => "🔥",
+        Some(Family::Vo2) => "💨",
+        Some(Family::Sprint) => "⚡",
+        Some(Family::Technique) => "🔄",
+        Some(Family::Test) => "📈",
+        None => "🎯",
+    }
+}
+
 /// What it is, in a sentence.
 pub fn about(key: &str) -> &'static str {
     texts(key).map_or("", |(_, _, about, _)| t(about))
@@ -291,6 +308,19 @@ mod tests {
     use rustine_workout::catalogue::CATALOGUE;
 
     use super::*;
+
+    #[test]
+    fn a_session_s_ride_is_called_with_its_family_s_emoji() {
+        for entry in &CATALOGUE {
+            let emoji = emoji(entry.key);
+            assert_ne!(emoji, "🎯", "{}", entry.key);
+            assert!(!emoji.contains('\u{fe0f}'), "{}", entry.key);
+        }
+        assert_eq!(emoji("seiler_4x8"), "💨");
+        assert_eq!(emoji("ramp_test"), "📈");
+        // The player's own.
+        assert_eq!(emoji(""), "🎯");
+    }
 
     #[test]
     fn a_file_of_the_player_s_is_taken_and_listed() {

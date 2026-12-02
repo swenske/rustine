@@ -413,7 +413,7 @@ impl Context<'_> {
         }
         if m.screen == Screen::Achievements {
             let a = &m.achievements;
-            s += &format!("|{:?}|{}", a.mine, a.failed);
+            s += &format!("|{:?}|{}|{:?}", a.mine, a.failed, a.new_ones());
         }
         if m.card.is_some() {
             s += &format!("|{:?}", m.achievements.of);

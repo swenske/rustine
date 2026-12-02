@@ -1,9 +1,10 @@
-👥 Virtual riders ride with you: they ride again real rides of members, under made-up names and countries. You can untick them on a route's details.
-🗺️ The list of routes says how many cyclists, and virtual riders, ride each right now.
-🚴 When you catch up with a cyclist, you move aside to pass, with the controllers or on your own, then return to your line.
-🗺️ At the velodrome, the bends bank up gradually, as on a real track.
-🏆 At the velodrome, times read to the hundredth of a second, and a name too long scrolls on the big screen.
-🎮 New Speed camera: low and close behind you, its picture widens and its edges stream past the faster you go.
-👋 On the first start, the game asks for your weight, year of birth, sex, FTP and max heart rate, and says what they are for.
-🔧 Fixed: the velodrome shows its best times in Routes.
-🔧 Fixed: the camera no longer goes into houses or walls, nor under the velodrome's track: it rises over them or comes closer to you.
+🏡 At the velodrome, two new big screens in the middle of the bends.
+🏆 Under the lap counter, the lap's chrono; at each line, it shows your time for 3 seconds.
+🏆 Your best lap goes on the screens' board as soon as you ride it.
+🎯 A session over stops by itself and shows its summary.
+🎯 The name of a session's ride starts with an emoji of its kind, on Strava too.
+🏅 New achievements are marked with a dot and named at the top of their page.
+👥 Virtual riders ride a whole ride again, then leave, and others come.
+🌙 At night, the Rustine banners of the screens, the counter and the gantries light up.
+🛠️ Administrators get a letter of their own, which they can untick in Administration.
+🔧 Fixed: on Windows, the summary shows at the end of a ride.
