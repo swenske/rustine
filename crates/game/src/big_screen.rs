@@ -348,7 +348,8 @@ pub struct Has {
     /// Times over 90 days, and others since the beginning.
     pub recent: bool,
     pub ever: bool,
-    /// A camera to film the rider with.
+    /// A rider on the track, and a camera to film them with: a ride, or
+    /// the track looked over (the owner's wish of 2026-12-02).
     pub live: bool,
 }
 
@@ -399,7 +400,7 @@ pub fn paged(seconds: f64, has: Has, running: Option<f64>) -> (Page, f64) {
     if has.ever {
         pages.push((Page::Times { ever: true }, PAGE_S));
     }
-    if has.riding && has.live {
+    if has.live {
         pages.extend(LIVE_VIEWS.map(|view| (Page::Live(view), LIVE_S)));
     }
     let total: f64 = pages.iter().map(|(_, s)| s).sum();
@@ -871,6 +872,7 @@ mod tests {
         assert!((0..80).all(|s| page(f64::from(s), first, None) != Page::Best));
         let menus = Has {
             riding: false,
+            live: false,
             ..riding
         };
         let shown: Vec<Page> = (0..80).map(|s| page(f64::from(s), menus, None)).collect();
@@ -880,6 +882,18 @@ mod tests {
                 .iter()
                 .any(|p| matches!(p, Page::Live(_) | Page::Laps))
         );
+        // The track looked over: the welcome and the rider filmed, no
+        // laps.
+        let looked_over = Has {
+            riding: false,
+            laps: 0,
+            ..riding
+        };
+        let shown: Vec<Page> = (0..80)
+            .map(|s| page(f64::from(s) * 0.5, looked_over, None))
+            .collect();
+        assert!(shown.contains(&Page::Welcome) && shown.contains(&Page::Live(View::Side)));
+        assert!(!shown.iter().any(|p| matches!(p, Page::Laps | Page::Best)));
         // Nothing but the welcome without a board.
         let alone = Has::default();
         assert!((0..80).all(|s| page(f64::from(s), alone, None) == Page::Welcome));

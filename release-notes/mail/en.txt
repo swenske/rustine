@@ -1,4 +1,4 @@
-🏡 At the velodrome, two new big screens in the middle of the bends.
+🏡 At the velodrome, two new big screens in the middle of the bends; the live feed also shows while you inspect the track.
 🏆 Under the lap counter, the lap's chrono; at each line, it shows your time for 3 seconds.
 🏆 Your best lap goes on the screens' board as soon as you ride it.
 🎯 A session over stops by itself and shows its summary; so does the FTP test.

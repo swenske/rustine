@@ -1,4 +1,4 @@
-🏡 Im Velodrom zwei neue Großbildschirme in der Mitte der Kurven.
+🏡 Im Velodrom zwei neue Großbildschirme in der Mitte der Kurven; die Live-Bilder laufen auch, wenn du die Bahn prüfst.
 🏆 Unter dem Rundenzähler läuft die Zeit der Runde; an jeder Linie zeigt er deine Zeit 3 Sekunden lang.
 🏆 Deine beste Runde kommt sofort auf die Tafel der Bildschirme.
 🎯 Eine beendete Einheit hört von selbst auf und zeigt ihre Bilanz; der FTP-Test auch.

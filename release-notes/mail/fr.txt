@@ -1,4 +1,4 @@
-🏡 Au vélodrome, deux nouveaux écrans géants au milieu des virages.
+🏡 Au vélodrome, deux nouveaux écrans géants au milieu des virages ; le direct passe aussi quand tu inspectes la piste.
 🏆 Sous le compteur de tours, le chrono du tour en cours ; à chaque ligne, il montre ton temps 3 secondes.
 🏆 Ton meilleur tour entre au tableau des écrans dès que tu le fais.
 🎯 Une séance terminée s'arrête d'elle-même et montre son bilan ; le test FTP aussi.

@@ -481,7 +481,9 @@ in green and under the first three where it is not among them, and
 what a camera of its own sees of the rider (drone, side, front,
 `camera::place`'s, four seconds each; not in the light mode); for five
 seconds after a lap, the laps whatever else. In the menus and looking
-the track over, the track's name and the hour, and the times. The
+the track over, the track's name and the hour, and the times; looking
+it over, the rider filmed too (`Has::live`, the owner's wish of
+2026-12-02). The
 ride's laps are its session's (`RideSession::laps`, `Laps`: each line
 found between the two frames round it on the ride's clock, counted
 again when the clock starts again, `begin_again`), to the hundredth in

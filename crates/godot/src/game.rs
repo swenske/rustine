@@ -2195,7 +2195,8 @@ impl INode3D for RustineGame {
             let has = Has {
                 riding: on_track,
                 laps: laps.count(),
-                live: !(self.args.low || self.config.low_graphics),
+                // The rider filmed riding, or looking the track over.
+                live: riding && !(self.args.low || self.config.low_graphics),
                 ..Has::default()
             }
             .times(board);
