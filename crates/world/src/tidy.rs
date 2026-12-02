@@ -4,9 +4,12 @@
 //! the pond it runs into, nor either of the houses at their edge: files
 //! made before the importer knew better hold trees on paths, in streams
 //! and in the water, and in houses (and on railways: a file that says
-//! where they are is one the importer kept them off already). They are taken out when a
-//! route is read, by the rule the importer now applies itself
-//! (`scripts/import-route.py`, "trees keep off the ways"), which is a few
+//! where they are is one the importer kept them off already), and at the
+//! mouths of tunnels, where the game opens the ground for their portals
+//! (a trunk stood in the air in front of one, or rose through its stone
+//! and its vault). They are taken out when a route is read, by the rule
+//! the importer now applies itself (`scripts/import-route.py`, "trees
+//! keep off the ways", "no tree at a tunnel's mouth"), which is a few
 //! centimetres stricter: nothing is taken from a file it made.
 
 use crate::near::{Houses, Line, Rails, Ways};
@@ -35,8 +38,9 @@ fn reach(way: &Way) -> f32 {
 }
 
 /// Takes out of a route the trees that stand on a way, in a stream or in
-/// the water, in a house (or against its wall), or by its road on a
-/// bridge, and moves back the bushes that hang over its road.
+/// the water, in a house (or against its wall), by its road on a bridge,
+/// or at a tunnel's mouth (`Route::at_a_portal`), and moves back the
+/// bushes that hang over its road.
 pub(crate) fn trees(route: &mut Route) {
     let mut kept = Vec::with_capacity(route.trees.len());
     let mut species = Vec::with_capacity(route.species.len());
@@ -49,6 +53,9 @@ pub(crate) fn trees(route: &mut Route) {
         let on_a_railway = |x: f32, z: f32| rails.near(x, z, 1.45);
         for (n, tree) in route.trees.iter().enumerate() {
             let mut tree = *tree;
+            if route.at_a_portal(tree.0, tree.1, foot(&tree)) {
+                continue;
+            }
             if let Some((d, k, away)) = line.off(tree.0, tree.1) {
                 // Where the road is on a bridge: its deck, and room beyond.
                 let deck = route.surfaces[k].half_width() + FOOTWAY_M + PARAPET_M + CLEAR_M;

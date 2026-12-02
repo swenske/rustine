@@ -347,8 +347,10 @@ up), for the menus and the HUD's map. A route made from someone's
 track is personal data: never in the repository, nor in a test (but
 the simplified line and profile on its poster, see Conventions).
 Reading a route also puts right what a file says that is not to be
-drawn as said (trees on a way, in water or in a house, `tidy.rs`, the
-importer keeping them off the same; side roads that
+drawn as said (trees on a way, in water or in a house, or at a tunnel's
+mouth, where the game opens the ground for its portal and stands its
+block of stone, `Route::at_a_portal`: `tidy.rs`, the importer keeping
+them off the same; side roads that
 stop short of the road, `junction.rs`: carried on to it straight, or
 the shortest way when straight on runs beside it; one that ends on its
 shoulder or its pavement whatever it joins, which is where two streets

@@ -2123,6 +2123,42 @@ impl Route {
         self.half_width_at(index) + TUNNEL_WALKWAY_M
     }
 
+    /// Whether a point is where a tunnel's portal stands, or within
+    /// `beyond` metres of it: at either of its mouths, as far along the
+    /// road each way and across it as crates/game opens the ground there
+    /// and stands the portal's block of stone and its apron
+    /// (`tunnel::Mouth::block`, a square of the ground and a half each way
+    /// of the face, the bore as wide as the importer keeps the hill over
+    /// it, `TUNNEL_BESIDE_M`). The ground there is not where what stands on
+    /// it would stand: a tree is never there (`tidy.rs`).
+    pub fn at_a_portal(&self, x: f32, z: f32, beyond: f32) -> bool {
+        let (count, g) = (self.line.len(), &self.grid);
+        self.tunnels.iter().any(|tunnel| {
+            let points: Vec<usize> = tunnel.points(count).collect();
+            let [first, second, .., before, last] = points[..] else {
+                return false;
+            };
+            [(first, second), (last, before)]
+                .into_iter()
+                .any(|(end, next)| {
+                    let (p, q) = (self.line[end], self.line[next]);
+                    let (ix, iz) = (q[0] - p[0], q[1] - p[1]);
+                    let length = (ix * ix + iz * iz).sqrt();
+                    if length < 1e-6 {
+                        return false;
+                    }
+                    let (ix, iz) = (ix / length, iz / length);
+                    let (dx, dz) = (x - p[0], z - p[1]);
+                    let (along, across) = (dx * ix + dz * iz, dz * ix - dx * iz);
+                    let square = g
+                        .cell_at(p[0], p[1])
+                        .map_or(g.cell, |(i, j)| g.cell / g.steps(i, j).max(1) as f32);
+                    along.abs() <= 1.5 * square + 0.8 + beyond
+                        && across.abs() <= TUNNEL_BESIDE_M + 0.75 * square + 1.25 + beyond
+                })
+        })
+    }
+
     /// Half the width of a bridge's deck at a point of the line, up to the
     /// inner face of its parapet: the road, its kerb and its footway.
     pub fn deck_half_width_at(&self, index: usize) -> f32 {
@@ -3017,16 +3053,65 @@ mod tests {
     #[test]
     fn a_file_the_importer_made_loses_no_tree() {
         // The importer applies the same rule, a few centimetres stricter:
-        // the route it makes of the village of its tests is read as it is.
-        let json = include_str!("../../../scripts/tests/village.route.json");
-        let said: serde_json::Value = serde_json::from_str(json).unwrap();
-        let said: Vec<Tree> = serde_json::from_value(said["trees"].clone()).unwrap();
-        let route = Route::parse(json).unwrap();
-        assert!(said.len() > 500);
-        assert_eq!(route.trees.len(), said.len());
-        for (read, said) in route.trees.iter().zip(&said) {
-            assert_eq!((read.0, read.1), (said.0, said.1));
+        // the routes it makes of the village of its tests (and of the one
+        // whose lane goes through a ridge) are read as they are.
+        for json in [
+            include_str!("../../../scripts/tests/village.route.json"),
+            include_str!("../../../scripts/tests/village-tunnel.route.json"),
+        ] {
+            let said: serde_json::Value = serde_json::from_str(json).unwrap();
+            let said: Vec<Tree> = serde_json::from_value(said["trees"].clone()).unwrap();
+            let route = Route::parse(json).unwrap();
+            assert!(said.len() > 500);
+            assert_eq!(route.trees.len(), said.len());
+            for (read, said) in route.trees.iter().zip(&said) {
+                assert_eq!((read.0, read.1), (said.0, said.1));
+            }
         }
+    }
+
+    #[test]
+    fn no_tree_stands_at_a_tunnels_mouth() {
+        // The village whose single lane goes through a ridge, with five
+        // trees of a file made before the importer knew better: in front
+        // of a mouth by the road (a trunk stood there in the air, in front
+        // of a portal of the Dolce Via), over the vault just behind a face
+        // (its trunk rose through the stone into the bore), beside a portal
+        // past its block, over the middle of the ridge, and down the road
+        // well before a mouth. The first two go.
+        let json = include_str!("../../../scripts/tests/village-tunnel.route.json");
+        let mut said: serde_json::Value = serde_json::from_str(json).unwrap();
+        let route = Route::parse(json).unwrap();
+        let [tunnel] = route.tunnels[..] else {
+            panic!("{:?}", route.tunnels)
+        };
+        let (p, q) = (route.line[tunnel.to], route.line[tunnel.to - 1]);
+        let length = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
+        let into = [(q[0] - p[0]) / length, (q[1] - p[1]) / length];
+        let at = |along: f32, across: f32| {
+            [
+                p[0] + into[0] * along - into[1] * across,
+                p[1] + into[1] * along + into[0] * across,
+            ]
+        };
+        let middle = route.line[(tunnel.from + tunnel.to) / 2];
+        let trees = [
+            at(-0.2, 1.5),
+            at(1.7, 3.0),
+            at(0.0, 30.0),
+            [middle[0], middle[1]],
+            at(-40.0, 12.0),
+        ];
+        said["trees"] = trees
+            .iter()
+            .map(|[x, z]| serde_json::json!([x, z, 20.0, 1]))
+            .collect();
+        said.as_object_mut().unwrap().remove("tree_species");
+        let read = Route::parse(&said.to_string()).unwrap();
+        let stand: Vec<[f32; 2]> = read.trees.iter().map(|tree| [tree.0, tree.1]).collect();
+        assert_eq!(stand, trees[2..]);
+        assert!(route.at_a_portal(trees[0][0], trees[0][1], 0.0));
+        assert!(!route.at_a_portal(trees[3][0], trees[3][1], 0.6));
     }
 
     #[test]

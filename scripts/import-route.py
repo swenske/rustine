@@ -4091,6 +4091,30 @@ fine_squares = sum(s * s for s in fine_steps.values())
 print(f"the ground near the road: {len(fine_steps)} cells cut, {sum(1 for s in fine_steps.values() if s == 4)} in squares of "
       f"{FINE_EVERY} m; {fine_squares} squares, {len(fine_offsets)} nodes")
 
+# No tree at a tunnel's mouth: the game opens the ground there and stands its portal's block of stone and its apron,
+# a square of the ground and a half each way of its face, the bore TUNNEL_BESIDE wide (crates/world,
+# `Route::at_a_portal`, the same rule, which this one is a few centimetres stricter than). A trunk stood in the air in
+# front of a portal, or rose through its stone and its vault.
+def at_a_portal(x, z, beyond):
+    for at, _, _ in tunnels:
+        if len(at) < 2: continue
+        for end, after in ((at[0], at[1]), (at[-1], at[-2])):
+            (px, pz), (qx, qz) = pts[end], pts[after]
+            length = math.hypot(qx - px, qz - pz)
+            if length < 1e-6: continue
+            ix, iz = (qx - px) / length, (qz - pz) / length
+            along, across = (x - px) * ix + (z - pz) * iz, (z - pz) * ix - (x - px) * iz
+            i, j = int((px - X0) // CELL), int((pz - Z0) // CELL)
+            square = CELL / max(fine_steps.get(j * NX + i, 0), 1) if 0 <= i < NX and 0 <= j < NZ else CELL
+            if abs(along) <= 1.5 * square + 0.8 + beyond and abs(across) <= TUNNEL_BESIDE + 0.75 * square + 1.25 + beyond:
+                return True
+    return False
+at_portals = {n for n, (x, z, h, kind) in enumerate(trees) if at_a_portal(x, z, foot(h, kind) + 0.05)}
+if at_portals:
+    trees = [tree for n, tree in enumerate(trees) if n not in at_portals]
+    tree_species = [species for n, species in enumerate(tree_species) if n not in at_portals]
+    print(f"trees: {len(at_portals)} at a tunnel's mouth left out")
+
 # The roundabouts near the route (found with the roads, `rings`), those the file says.
 round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r, w in rings
                  if route_distance(x, z, 12)[0] <= 300.0]

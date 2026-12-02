@@ -541,6 +541,33 @@ mod tests {
     }
 
     #[test]
+    fn no_tree_stands_where_a_portal_does() {
+        // What crates/world keeps trees off at a mouth (`at_a_portal`)
+        // covers the portal's block and its apron, all of it (to its very
+        // edges, a millimetre in).
+        let route = through_a_ridge();
+        for mouth in mouths(&route) {
+            let (deep, side) = mouth.block();
+            let (deep, side) = (deep - 0.001, side - 0.001);
+            for a in -10..=10 {
+                for b in -10..=10 {
+                    let p = mouth.point(side * b as f32 / 10.0, 0.0, deep * a as f32 / 10.0);
+                    assert!(route.at_a_portal(p.x, p.z, 0.0), "{p} at a mouth");
+                }
+            }
+            let far = mouth.point(0.0, 0.0, -(deep + 3.0));
+            assert!(!route.at_a_portal(far.x, far.z, 0.0));
+        }
+        // None of the trees drawn stands there.
+        assert!(
+            route
+                .trees
+                .iter()
+                .all(|tree| !route.at_a_portal(tree.0, tree.1, 0.0))
+        );
+    }
+
+    #[test]
     fn the_way_through_a_portal_is_open_both_ways() {
         // From the middle of the bore, nothing of either portal stands
         // across the road between the walkways, under the vault's crown.

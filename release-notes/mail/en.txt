@@ -1,1 +1,1 @@
-🔧 Fixed: railway overhead wires carry on over bridges.
+🔧 Fixed: railway overhead wires carry on over bridges; no tree stands in front of a tunnel's entrance any more.
