@@ -1,7 +1,7 @@
 🏡 At the velodrome, two new big screens in the middle of the bends.
 🏆 Under the lap counter, the lap's chrono; at each line, it shows your time for 3 seconds.
 🏆 Your best lap goes on the screens' board as soon as you ride it.
-🎯 A session over stops by itself and shows its summary.
+🎯 A session over stops by itself and shows its summary; so does the FTP test.
 🎯 The name of a session's ride starts with an emoji of its kind, on Strava too.
 🏅 New achievements are marked with a dot and named at the top of their page.
 👥 Virtual riders ride a whole ride again, then leave, and others come.

@@ -1,7 +1,7 @@
 🏡 Au vélodrome, deux nouveaux écrans géants au milieu des virages.
 🏆 Sous le compteur de tours, le chrono du tour en cours ; à chaque ligne, il montre ton temps 3 secondes.
 🏆 Ton meilleur tour entre au tableau des écrans dès que tu le fais.
-🎯 Une séance terminée s'arrête d'elle-même et montre son bilan.
+🎯 Une séance terminée s'arrête d'elle-même et montre son bilan ; le test FTP aussi.
 🎯 Le nom d'une sortie en séance commence par un emoji de son type, jusque sur Strava.
 🏅 Les hauts faits nouveaux sont marqués d'une pastille et nommés en haut de leur page.
 👥 Les joueurs virtuels refont une sortie entière, puis s'en vont, et d'autres arrivent.

@@ -124,8 +124,8 @@ const READINGS_EVERY_S: f32 = 10.0;
 /// How long the mouse's pointer stays shown once the mouse stops, seconds:
 /// a player on the bike rides with the Ride's buttons, not the mouse.
 const POINTER_HIDES_AFTER_S: f32 = 3.0;
-/// How long a session over is still ridden before its ride ends, seconds:
-/// its last beep, and the strip saying it is over.
+/// How long a session or the FTP test over is still ridden before its ride
+/// ends, seconds: its last beep, and the strip saying it is over.
 const SESSION_ENDS_AFTER_S: f64 = 5.0;
 
 #[derive(GodotClass)]
@@ -1564,18 +1564,30 @@ impl INode3D for RustineGame {
                 }
             }
             // A session over ends its ride, a few seconds later, on its
-            // summary (the owner's wish of 2026-12-02); a demo that went
-            // straight to it, with nowhere to go back to, rides on.
-            match &self.workout {
-                Some(workout) if workout.is_over() && self.menus.ride_from != Screen::Ride => {
-                    let over_at = *self.session_over_at.get_or_insert(self.seconds);
-                    if self.seconds - over_at >= SESSION_ENDS_AFTER_S {
-                        self.session_over_at = None;
-                        info!("the session is over: its ride ends");
-                        self.menus.end_ride();
-                    }
+            // summary (the owner's wish of 2026-12-02), and so does the
+            // FTP test once cooled down; a demo that went straight to
+            // it, with nowhere to go back to, rides on.
+            let elapsed_s = self.session.motion.elapsed_s;
+            let over = self
+                .workout
+                .as_ref()
+                .is_some_and(|workout| workout.is_over())
+                || self
+                    .test
+                    .as_ref()
+                    .is_some_and(|test| test.is_over(elapsed_s));
+            if over && self.menus.ride_from != Screen::Ride {
+                let over_at = *self.session_over_at.get_or_insert(self.seconds);
+                if self.seconds - over_at >= SESSION_ENDS_AFTER_S {
+                    self.session_over_at = None;
+                    info!(
+                        test = self.test.is_some(),
+                        "the session is over: its ride ends"
+                    );
+                    self.menus.end_ride();
                 }
-                _ => self.session_over_at = None,
+            } else {
+                self.session_over_at = None;
             }
             let held = self
                 .photo_weather

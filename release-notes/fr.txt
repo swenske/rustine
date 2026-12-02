@@ -1,3 +1,3 @@
 Au vélodrome : deux écrans géants dans les virages, le chrono du tour sous le compteur, et ton record au tableau tout de suite.
-Une séance s'arrête à sa fin ; tes nouveaux hauts faits sont marqués ; les joueurs virtuels font une sortie entière, puis s'en vont.
+Une séance ou le test FTP s'arrête à sa fin ; tes nouveaux hauts faits sont marqués ; les joueurs virtuels font une sortie entière, puis s'en vont.
 La nuit, les bandeaux Rustine s'allument. Corrigé : sous Windows, le bilan de fin de sortie s'affiche.

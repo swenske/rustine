@@ -139,6 +139,12 @@ impl FtpTest {
         }
     }
 
+    /// Whether it is over, cool-down and all, at `elapsed_s` on the
+    /// ride's clock: its ride then ends, as a session's does.
+    pub fn is_over(&self, elapsed_s: f64) -> bool {
+        self.phase_at(self.from_s + elapsed_s).0 == Phase::Done
+    }
+
     /// What the test says, once its twenty minutes are over.
     pub fn outcome(&self) -> Option<Outcome> {
         self.outcome
@@ -210,6 +216,10 @@ mod tests {
         assert_eq!(short.length_s(), 2400.0);
         assert_eq!(short.phase_at(600.0).0, Phase::Effort);
         assert_eq!(clock(725.2), "12:06");
+        // Over once its cool-down is, from where it started.
+        assert!(!short.is_over(2399.0));
+        assert!(short.is_over(2400.0));
+        assert!(FtpTest::new(true).starting_at(3800.0).is_over(100.0));
     }
 
     #[test]

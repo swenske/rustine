@@ -141,7 +141,9 @@ warm-up with three spun fast, five all out, ten easy, twenty as hard as
 can be held, ten to cool down; or the twenty after ten easy): its
 phases go by the ride's clock, the HUD says what each asks (`Hud::test`)
 and the twenty minutes' power, and their 95 % is offered as the FTP once
-the ride is kept (`menus/fitness.rs`, before anything the ride offers).
+the ride is kept (`menus/fitness.rs`, before anything the ride offers);
+once cooled down (`FtpTest::is_over`), its ride ends five seconds later,
+as a session's does.
 It is ridden from the fitness page on the Col du Lurenberg, which
 `listenbourg.rs` writes once into the data directory (`generated/`) and
 lists with the routes of Listenbourg; nothing more is written to the
