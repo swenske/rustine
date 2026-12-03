@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
+use godot::classes::display_server::{WindowFlags, WindowMode};
 use godot::classes::file_dialog::{Access, FileMode};
 use godot::classes::input::MouseMode;
 use godot::classes::os::SystemDir;
@@ -110,6 +111,8 @@ const HAZE_M: (f32, f32) = (140.0, 900.0);
 const FOV_DEG: f32 = 45.0;
 /// How often the light and the sky are made the hour's, seconds.
 const PAINT_EVERY_S: f32 = 0.5;
+/// Away in the notification area, the game's frames: four a second.
+const AWAY_SLEEP_US: i32 = 250_000;
 /// How often the computer's screens are looked at again, seconds.
 const DISPLAY_EVERY_S: f64 = 0.5;
 /// How long a frame gives at least to putting a route into Godot: the
@@ -305,6 +308,9 @@ pub struct RustineGame {
     accueil_window: bool,
     /// The game's icon in the notification area (`tray.rs`).
     tray: Option<crate::tray::Tray>,
+    /// The game is away in the notification area (`put_away`): with the
+    /// processor's sleep between its frames before.
+    away: Option<i32>,
     /// The weather the photo mode holds.
     photo_weather: Option<Kind>,
     /// The right button held: the mouse turns the camera.
@@ -458,6 +464,7 @@ impl INode3D for RustineGame {
             hello: None,
             accueil_window: false,
             tray: None,
+            away: None,
             photo_weather: None,
             turning: false,
             ride_path: None,
@@ -521,6 +528,7 @@ impl INode3D for RustineGame {
         self.look_at_display();
         self.put_on_screen();
         self.accueil_window = !self.args.demo;
+        self.smooth_accueil();
         let picture = self.make_picture();
         #[cfg(debug_assertions)]
         if self.args.motion_vectors
@@ -990,9 +998,22 @@ impl INode3D for RustineGame {
         self.seconds += delta;
         #[cfg(debug_assertions)]
         self.rebuild_world_on();
+        #[cfg(debug_assertions)]
+        if let Some(after) = self.args.away {
+            if self.away.is_none() && self.seconds >= after && self.seconds < 2.0 * after {
+                self.put_away();
+            } else if self.away.is_some() && self.seconds >= 2.0 * after {
+                self.args.away = None;
+                self.bring_to_front();
+            }
+        }
         match self.tray.as_mut().and_then(crate::tray::Tray::take) {
             Some(crate::tray::Ask::Show) => self.bring_to_front(),
             Some(crate::tray::Ask::Quit) => self.quit(),
+            // Closed on the Accueil, the game stays in the notification
+            // area; anywhere else it ends, as it always did.
+            Some(crate::tray::Ask::Cross) if self.on_accueil() => self.put_away(),
+            Some(crate::tray::Ask::Cross) => self.quit(),
             None => {}
         }
         // The Accueil's pictures: those that came, those of a server the
@@ -2631,10 +2652,55 @@ impl RustineGame {
         self.scenery.is_none() && !self.args.demo
     }
 
+    /// The game away in the notification area, as the window's cross
+    /// asks on the Accueil: its devices let go first (the trainer handed
+    /// back, as when the game ends); then its window out of sight and of
+    /// the taskbar (Godot will not hide its main window: minimized, and
+    /// taking no focus, it leaves the taskbar), nothing drawn, and the
+    /// game's frames a few a second. Its icon stays.
+    fn put_away(&mut self) {
+        if self.away.is_some() {
+            return;
+        }
+        self.devices.stop();
+        let mut ds = godot::classes::DisplayServer::singleton();
+        ds.window_set_mode(WindowMode::MINIMIZED);
+        ds.window_set_flag(WindowFlags::NO_FOCUS, true);
+        RenderingServer::singleton().set_render_loop_enabled(false);
+        let mut os = Os::singleton();
+        let before = os.get_low_processor_usage_mode_sleep_usec();
+        os.set_low_processor_usage_mode(true);
+        os.set_low_processor_usage_mode_sleep_usec(AWAY_SLEEP_US);
+        self.away = Some(before);
+        info!("notification area: the game is away, its devices let go");
+    }
+
     /// The game to the front, as the icon of the notification area asks:
-    /// back from the taskbar as it was, if it was minimized there.
+    /// back from the notification area, its devices looked for again and
+    /// its window as it is to be there; or back from the taskbar as it
+    /// was, if it was minimized there.
     fn bring_to_front(&mut self) {
         use godot::classes::window::Mode;
+        if let Some(before) = self.away.take() {
+            let mut os = Os::singleton();
+            os.set_low_processor_usage_mode(false);
+            os.set_low_processor_usage_mode_sleep_usec(before);
+            RenderingServer::singleton().set_render_loop_enabled(true);
+            godot::classes::DisplayServer::singleton()
+                .window_set_flag(WindowFlags::NO_FOCUS, false);
+            self.devices.start(
+                !self.args.no_bluetooth,
+                self.args.adapter,
+                self.config.trainer.trials,
+            );
+            // What the window is to be: the world may have been made
+            // meanwhile.
+            let asked = self.asked_size();
+            if let Some(mut window) = self.base().get_window() {
+                crate::video::window(&mut window, &self.config.video, asked, self.accueil_window);
+            }
+            info!("notification area: the game is back");
+        }
         let whole =
             self.config.video.fullscreen && !self.accueil_window && self.asked_size().is_none();
         let Some(mut window) = self.base().get_window() else {
@@ -2651,6 +2717,20 @@ impl RustineGame {
         window.grab_focus();
     }
 
+    /// The edges of the Accueil's shapes smoothed (its bands cut aslant,
+    /// its hills, its sun: Godot smooths no polygon's edge by itself),
+    /// on the Accueil only, which draws no world.
+    fn smooth_accueil(&mut self) {
+        let msaa = if self.accueil_window {
+            Msaa::MSAA_4X
+        } else {
+            Msaa::DISABLED
+        };
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.set_msaa_2d(msaa);
+        }
+    }
+
     /// The window follows the world: the Accueil's while there is none,
     /// as the settings say once there is. (Where they say a window, the
     /// Accueil's is that one already, and stays where the player put it.)
@@ -2660,7 +2740,10 @@ impl RustineGame {
             return;
         }
         self.accueil_window = accueil;
-        if !self.config.video.fullscreen {
+        self.smooth_accueil();
+        // Away, the window stays out of sight: it is made as it is to be
+        // when the game comes back.
+        if !self.config.video.fullscreen || self.away.is_some() {
             return;
         }
         let asked = self.asked_size();

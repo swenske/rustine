@@ -8,8 +8,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use directories::ProjectDirs;
 use tracing::warn;
@@ -33,14 +34,31 @@ pub const QUIET: &[(&str, tracing::Level)] = &[
 /// The log file of this run, shared by the logger and the panic hook.
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 
-/// The game is letting its devices go, as it ends.
-static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Until when the game is letting its devices go, as it ends or goes to
+/// the notification area: in milliseconds of [`run_ms`]; never before
+/// it first does.
+static CLOSING_UNTIL: AtomicU64 = AtomicU64::new(0);
+/// How long the Bluetooth stack's teardown may go on after its devices
+/// are let go: the game waits for it, and it takes a second or two.
+const CLOSING_MS: u64 = 10_000;
 
-/// Says the game is closing: what the Bluetooth stack's own teardown
-/// panics about from now on is logged, and no problem of the game's
-/// ([`let_go`]).
+/// Milliseconds since the first time this was asked.
+fn run_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Says the game is letting its devices go (it ends, or goes to the
+/// notification area, and takes them up again when it comes back): what
+/// the Bluetooth stack's own teardown panics about in the next seconds
+/// is logged, and no problem of the game's ([`let_go`]).
 pub fn closing() {
-    CLOSING.store(true, Ordering::SeqCst);
+    CLOSING_UNTIL.store(run_ms() + CLOSING_MS, Ordering::SeqCst);
+}
+
+/// Whether the devices are being let go now.
+fn is_closing() -> bool {
+    run_ms() < CLOSING_UNTIL.load(Ordering::SeqCst)
 }
 
 /// Whether a panic at `place` is one to let go: raised while the game
@@ -118,7 +136,7 @@ fn install_panic_hook() {
             .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
             .unwrap_or_default();
         let thread = std::thread::current();
-        if let_go(CLOSING.load(Ordering::SeqCst), &place) {
+        if let_go(is_closing(), &place) {
             let _ = writeln!(LogWriter, "let go while closing: {info}");
             let _ = LogWriter.flush();
             return;

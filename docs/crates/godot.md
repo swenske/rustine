@@ -87,7 +87,10 @@ counterparts on cream, and a theme of its own; hills at its foot that
 sway a little; and three bands cut aslant, `Polygon2D`s that clip what
 they hold, where the pictures run past like a film, the middle one the
 other way, their place from the clock, so that a page built again goes
-on where it was: the home page's pictures of the server the game goes
+on where it was, to the fraction of a pixel (a `Node2D`: a `Control`
+goes by whole pixels); the edges of these shapes smoothed by the
+window's multisampling in 2D, on the Accueil only (`smooth_accueil`:
+Godot 4 smooths no polygon's edge by itself): the home page's pictures of the server the game goes
 to, `rustine_game::home_shots`, and the game's own while it has fewer
 than six, `assets/splash/`, captured by `scripts/make-splash.sh`;
 decoded once, those that arrive two a frame and shown once all are,
@@ -191,7 +194,17 @@ as it was), a right click opens a menu of the system's (open, quit),
 placed for its foot to be at the pointer, as Godot opens it downwards;
 the indicator has no menu of its own, which Godot would open at any
 click, under the flyout of the hidden icons. What the icon asks is
-noted, and done in the game's frame (`Tray::take`).
+noted, and done in the game's frame (`Tray::take`). With the icon,
+the window's cross is heard rather than obeyed (`close_requested`,
+Godot's quitting by itself turned off): on the Accueil the game goes
+to the notification area (`put_away`: its devices let go first,
+`Devices::stop`, which forgets who was connected; then the window
+minimized and taking no focus, which takes it out of the taskbar, as
+Godot will not hide its main window; nothing drawn; four frames a
+second), and comes back at the icon (the devices looked for again, the
+window as it is to be); anywhere else it ends, as it did. Debug builds
+take `--away N`: away N seconds after the start, back N seconds later,
+where no icon is there to click.
 
 What the game draws of its world is one thing, `scenery::Scenery`: the
 velodrome and who lives around it, its scoreboard and big screen, the

@@ -1,3 +1,3 @@
 👋 Un nouvel accueil, dans une fenêtre : à chaque démarrage, on dit qui roule avant d'entrer dans le jeu, devant les images du site de ton serveur qui défilent.
-🎮 Sous Windows, Rustine a son icône dans la zone de notification : un clic le ramène devant, un clic droit pour le quitter.
+🎮 Sous Windows, Rustine a son icône dans la zone de notification : fermer l'accueil l'y range, un clic le rouvre.
 🔧 Corrigé : les fils électriques des voies ferrées continuent au-dessus des ponts ; plus aucun arbre ne se dresse devant l'entrée d'un tunnel.

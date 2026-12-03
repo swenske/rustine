@@ -1,3 +1,3 @@
 Ein neues Startfenster: Bei jedem Start sagst du, wer fährt, bevor es ins Spiel geht, während die Bilder der Website deines Servers vorbeilaufen.
-Unter Windows hat Rustine sein Symbol im Infobereich: Ein Klick holt es nach vorn, ein Rechtsklick beendet es.
+Unter Windows hat Rustine sein Symbol im Infobereich: Wer das Startfenster schließt, legt es dort ab, ein Klick holt es zurück.
 Behoben: Die Oberleitungen der Bahn gehen über Brücken weiter, und vor einem Tunneleingang steht kein Baum mehr.

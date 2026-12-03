@@ -8,6 +8,9 @@
 //! and the game's own while it has fewer than six of them
 //! (`assets/splash/`, made by `scripts/make-splash.sh`). The form is the
 //! screen's panel as it is, its colours laid on paper (`ui::OnPaper`).
+//! The edges of its shapes are smoothed by the window's multisampling in
+//! 2D, which the game has on the Accueil only (`game.rs`'
+//! `smooth_accueil`): Godot 4 smooths no polygon's edge by itself.
 //!
 //! What is decoded is kept here, a texture a picture, and let go with
 //! the world ([`forget`]): the bytes stay, and are decoded again when
@@ -21,8 +24,8 @@ use godot::classes::canvas_item::{ClipChildrenMode, TextureFilter};
 use godot::classes::control::{LayoutPreset, MouseFilter};
 use godot::classes::texture_rect::{ExpandMode, StretchMode};
 use godot::classes::{
-    ColorRect, Control, HBoxContainer, Image, ImageTexture, Polygon2D, Texture2D, TextureRect,
-    Theme, Time, VBoxContainer,
+    ColorRect, Control, HBoxContainer, Image, ImageTexture, Node2D, Polygon2D, Texture2D,
+    TextureRect, Theme, Time, VBoxContainer,
 };
 use godot::obj::{Gd, NewAlloc, NewGd, Singleton};
 use rustine_game::home_shots::Picture;
@@ -212,10 +215,12 @@ fn paper_theme() -> Gd<Theme> {
     })
 }
 
-/// A band: the shape it is cut in, and the film that runs in it.
+/// A band: the shape it is cut in, and the film that runs in it: a
+/// node of 2D, which goes where it is told to the fraction of a pixel (a
+/// `Control` goes to the nearest pixel, a film that crawls by steps).
 struct Band {
     mask: Gd<Polygon2D>,
-    film: Gd<Control>,
+    film: Gd<Node2D>,
     /// The length of the film before it shows the same again, and how
     /// fast it runs, in the window's units.
     period: f32,
@@ -305,10 +310,8 @@ impl Splash {
             .map(|&speed| {
                 let mut mask = Polygon2D::new_alloc();
                 mask.set_color(rgb(CREAM));
-                mask.set_antialiased(true);
                 mask.set_clip_children_mode(ClipChildrenMode::ONLY);
-                let mut film = Control::new_alloc();
-                film.set_mouse_filter(MouseFilter::IGNORE);
+                let film = Node2D::new_alloc();
                 mask.add_child(&film);
                 root.add_child(&mask);
                 Band {

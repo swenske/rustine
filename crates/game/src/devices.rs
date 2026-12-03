@@ -334,14 +334,23 @@ impl Devices {
         self.feed = Some(Mutex::new(Feed::start_with(adapter, options)));
     }
 
-    /// The game ends: the trainer is handed back and every device let go
-    /// now, while the game waits for it, rather than whenever what is left
-    /// of the game goes.
+    /// The game ends, or goes to the notification area: the trainer is
+    /// handed back and every device let go now, while the game waits for
+    /// it, rather than whenever what is left of the game goes. What was
+    /// seen of them in this run stays; who is connected, and what they
+    /// said, goes: a [`Devices::start`] after it starts afresh.
     pub fn stop(&mut self) {
         // What BlueZ's client panics about as its runtime stops is not
         // the game's problem to report (`logfile::closing`).
         crate::logfile::closing();
         drop(self.feed.take());
+        let seen = std::mem::take(&mut self.seen);
+        let compat = std::mem::take(&mut self.compat);
+        *self = Devices {
+            seen,
+            compat,
+            ..Devices::default()
+        };
     }
 
     /// Takes in what the devices said since the last call; `now` is the
@@ -552,6 +561,27 @@ mod tests {
     use rustine_hub::feed::Device;
 
     use super::*;
+
+    #[test]
+    fn let_go_they_are_connected_no_more_and_were_seen_still() {
+        let mut devices = Devices::default();
+        let trainer = Device {
+            address: Default::default(),
+            kind: DeviceKind::FtmsTrainer,
+            name: "KICKR CORE 7519".to_string(),
+        };
+        devices.take(Event::Connected { device: trainer }, 0.0);
+        devices.controllers = vec!["Ride (gauche)".to_string()];
+        devices.shifts = 2;
+        assert_eq!(devices.found(), 2);
+        devices.stop();
+        assert_eq!(devices.found(), 0);
+        assert_eq!(devices.trainer, None);
+        assert_eq!(devices.control, None);
+        assert_eq!(devices.take_shifts(), 0);
+        // What the run saw of them, for the settings and the details.
+        assert_eq!(devices.seen.len(), 1);
+    }
 
     #[test]
     fn three_kinds_of_device_are_counted() {

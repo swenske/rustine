@@ -1,3 +1,3 @@
 👋 A new welcome window: at every start, you say who's riding before entering the game, with your server's website pictures rolling by.
-🎮 On Windows, Rustine has its icon in the notification area: a click brings it to the front, a right click quits it.
+🎮 On Windows, Rustine has its icon in the notification area: closing the welcome window puts it there, a click brings it back.
 🔧 Fixed: railway overhead wires carry on over bridges; no tree stands in front of a tunnel's entrance any more.

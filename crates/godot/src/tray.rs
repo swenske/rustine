@@ -1,11 +1,16 @@
 //! The game's icon in the notification area, from the Accueil on: a left
 //! click brings the game to the front, a right click opens a menu of the
 //! system's (open Rustine, quit it). Where Godot has a status indicator:
-//! on Windows; Godot 4.7 draws none on Linux.
+//! on Windows; Godot 4.7 draws none on Linux. With the icon, the window's
+//! cross no longer quits by itself: the game hears it ([`Ask::Cross`]),
+//! and on the Accueil goes to the notification area (`game.rs`'
+//! `put_away`).
 //!
-//! What the icon asks is only noted (`Rc<Cell<…>>`), and the game does it
-//! in its own frame (`take`): a callback that reached into the game's
-//! node while Godot had it busy would panic.
+//! What the icon and the cross ask is only noted (`Rc<Cell<…>>`), and the
+//! game does it in its own frame (`take`): a callback that reached into
+//! the game's node while Godot had it busy would panic (the window's
+//! notifications do come then: hence its signal, not the node's
+//! `on_notification`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,9 +25,12 @@ use tracing::{info, warn};
 /// What the icon asks of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// To the front, out of the taskbar if it was minimized.
+    /// To the front, out of the taskbar if it was minimized, or back
+    /// from the notification area.
     Show,
     Quit,
+    /// The window's cross (Alt+F4 on the whole screen).
+    Cross,
 }
 
 /// The menu's lines, in its order: each with its text's key.
@@ -96,6 +104,18 @@ impl Tray {
                 }
             });
         parent.add_child(&indicator);
+        // The cross, heard rather than obeyed.
+        match parent.get_window() {
+            Some(window) => {
+                parent.get_tree().set_auto_accept_quit(false);
+                let to = asked.clone();
+                window
+                    .signals()
+                    .close_requested()
+                    .connect(move || to.set(Some(Ask::Cross)));
+            }
+            None => warn!("notification area: no window to hear the cross of"),
+        }
         info!("notification area: the game's icon is there");
         Some(Self {
             _indicator: indicator,

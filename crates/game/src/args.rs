@@ -247,6 +247,14 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub rebuild_world: Option<u32>,
+    /// The game put away in the notification area this many seconds
+    /// after it started, as the window's cross on the Accueil does, and
+    /// brought back as many seconds later, as its icon does: the devices
+    /// let go and looked for again, the window gone and back, where no
+    /// icon is there to click. Development builds only.
+    #[cfg(debug_assertions)]
+    #[arg(long, hide = true)]
+    pub away: Option<f64>,
 }
 
 /// `WATTS,BPM`, either empty: an FTP and a highest heart rate.
