@@ -77,7 +77,7 @@ the administrators are to hear of them: `menus/feedback.rs` offers
 each on an account's pages (on a server that says `feedback`), what
 would go shown on demand, the log without the player's folder; it is
 also the comment written from the bar ("Envoyer un commentaire", left
-of "Se déconnecter"). Nothing is sent without the player's word.
+of "Changer d'utilisateur"). Nothing is sent without the player's word.
 
 `compat.rs` is what the game finds a device can do, the first time a
 model of it, in a firmware, is connected (`Config::devices_told`): a
@@ -338,12 +338,30 @@ join` does it without a hand: it takes two games logged in as two
 riders, one following the other, as looking at riding together does.
 
 `menus/riders.rs` is who rides, at a start (`Screen::Riders`, on the
-Accueil): a session this computer keeps, which the server says is
-still good (`Reply::Returning`, asked once, `Menus::ask_who`, not in a
-demo nor a preview), is not gone on with at once: the page offers to go
-on as its rider (`Menus::go_on`), to try without an account, or to log
-them out; nothing of the account opens before (its rides, its vault,
-the world), for a computer several people ride on.
+Accueil, not in a demo, a preview, nor a game that takes the place of
+one whose player was in, `instance::same_rider`) and at "Changer
+d'utilisateur" (`Menus::step_aside`, in the account's bar): a card for
+each rider this computer remembers, the one who rode last first.
+Nothing of anyone opens before they are chosen (their rides, their
+vault, the world), for a computer several people ride on. A rider
+chosen (`Menus::choose_rider`) goes on as soon as their server says
+the session kept for them is still good, else signs in; "Ajouter un
+cycliste" signs someone new in, with a newcomer's settings; "Oublier",
+once confirmed, takes away what this computer kept of a rider, and
+from the secrets their session, their server's trust in this computer
+and their vault's key. Stepping aside never logs out: the session and
+the vault's key stay (`Menus::shut_vault`, where logging out's
+`close_vault` forgets the key), and back to that rider nothing is
+asked again. `riders.rs` is what is remembered (`riders.json`, beside
+`config.json`, which no older game reads): each rider's server, name,
+the name they show, and their own settings (`RiderSettings`: the
+first start's way round, their look, weight, zones, sessions, plans,
+achievements and pacers seen, HUD, news seen); the trainer, the
+picture, the sound, the language and the devices are the computer's.
+`config.json` keeps at its top the settings of who rode last, which is
+what an older game reads; a game that meets no `riders.json` makes it
+from them. Who signs in after a log out gets their own settings, or a
+newcomer's, never those of who logged out.
 
 `menus/welcome.rs` is a first start's way round what matters
 (`Screen::Welcome`, crates/godot's `screens/welcome.rs`), once an
@@ -811,7 +829,8 @@ virtually only with one): unticked, FTMS and the bike's gears,
 `Wish::ftms_only`, the trainer taken again at once the other way).
 A new setting is
 a field whose default is what a first start has; a file written by an
-older or a newer game never loses the rest of what it says (tests in
+older or a newer game never loses the rest of what it says (what this
+game does not know of the file's top is kept, `Config::rest`; tests in
 `config.rs`; what 0.26 said of rays and DLSS is read and let go). The
 game opens in full screen (F11 or Alt+Enter for a window), and gave it
 once to the files of games up to 0.31, which opened a window

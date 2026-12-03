@@ -231,6 +231,8 @@ impl Context<'_> {
         );
         // Whether a form's button can be pressed, and the problem it says.
         s += &format!("|{}", m.forms_say());
+        // Who this computer remembers, and whose forgetting is asked.
+        s += &format!("|{}", m.riders_say());
         s += &format!(
             "|{}|{}|{}|{:?}|{}|{:?}|{}|{}",
             m.ending,

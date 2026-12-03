@@ -47,8 +47,11 @@ forgot = "Passwort vergessen?"
 
 [riders]
 title = "Wer fährt?"
-go_on = "Weiter: {name}"
-not_them = "Nicht du? Abmelden"
+subtitle = "Wähle, wer an diesem Computer fährt."
+add = "Radfahrer hinzufügen"
+forget = "Vergessen"
+forget_ask = "{name} auf diesem Computer vergessen? Sitzung und Einstellungen hier werden entfernt: Für die Rückkehr braucht es das Passwort."
+forget_yes = "{name} vergessen"
 
 [tray]
 open = "Rustine öffnen"
@@ -93,6 +96,7 @@ ride = "Fahren"
 locker = "Umkleide"
 requests = { one = "{n} Kontoanfrage wartet", other = "{n} Kontoanfragen warten" }
 log_out = "Abmelden"
+switch_rider = "Benutzer wechseln"
 comment = "Kommentar senden"
 quit = "Beenden"
 rides = "Letzte Fahrten"

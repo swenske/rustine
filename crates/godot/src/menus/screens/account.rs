@@ -2,22 +2,23 @@
 //! server, the first account of a new one, logging in, asking for an
 //! account, and where an account that cannot log in yet stands.
 
-use godot::builtin::Vector2;
-use godot::classes::control::SizeFlags;
-use godot::classes::{HBoxContainer, VBoxContainer};
+use godot::builtin::{Side, Vector2};
+use godot::classes::control::{LayoutPreset, MouseFilter, SizeFlags};
+use godot::classes::{Button, HBoxContainer, VBoxContainer};
 use godot::meta::ToGodot;
-use godot::obj::Gd;
+use godot::obj::{Gd, NewAlloc};
 use rustine_game::api::normalize_server;
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::{EXAMPLE_SERVER, Screen, mfa};
+use rustine_game::riders::Rider;
 use rustine_game::tr;
 use rustine_net::api::AccountState;
 use rustine_net::identity::Standing;
 
 use super::super::ui::{
     ACCENT, Actions, FIRST, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, spring,
-    text,
+    strong, text, word,
 };
 use super::super::{Action, Field};
 use super::{Context, error, heading, input, muted, notice, password, spinner, unencrypted};
@@ -316,47 +317,132 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
         actions,
         Action::Show(Screen::Connect),
     ));
+    // Someone else rides, after all: back to the riders remembered.
+    if !m.riders.is_empty() {
+        r.add_child(&link(
+            t("riders.title"),
+            18,
+            actions,
+            Action::Show(Screen::Riders),
+        ));
+    }
     quit(&mut r, actions);
     b.add_child(&r);
     panel
 }
 
-/// Who rides, at a start: the rider of the session kept, to go on as
-/// (the page's main button, which has the first move's focus), someone
-/// else without an account, or out of that session for another one.
+/// Who rides, at a start and at "Changer d'utilisateur": a card for each
+/// rider this computer remembers, the one who rode last first (with the
+/// first move's focus), each to forget once asked; then someone new, or
+/// nobody's account.
 pub fn riders(context: &Context, actions: &Actions) -> Panel {
     let m = context.menus;
-    let mut panel = Panel::new(
-        t("riders.title"),
-        &tr!("login.subtitle", name = m.server_name()),
-    );
+    let busy = m.busy();
+    let mut panel = Panel::new(t("riders.title"), t("riders.subtitle"));
     let b = &mut panel.body;
     notice(b, context, actions);
-    if let Some(name) = m.returning_name() {
-        let mut go_on = primary(
-            &tr!("riders.go_on", name = name),
-            !m.busy(),
+    for (index, rider) in m.riders.riders.iter().enumerate() {
+        if m.forgetting == Some(index) {
+            forgetting(b, rider, actions);
+            continue;
+        }
+        let mut r = row();
+        let mut card = rider_card(context, rider, index, !busy, actions);
+        if index == 0 {
+            card.set_meta(FIRST, &true.to_variant());
+        }
+        r.add_child(&card);
+        let mut forget = link(
+            t("riders.forget"),
+            16,
             actions,
-            Action::GoOn,
+            Action::AskForget(Some(index)),
         );
-        go_on.set_meta(FIRST, &true.to_variant());
-        go_on.set_custom_minimum_size(Vector2::new(0.0, 56.0));
-        b.add_child(&go_on);
+        forget.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+        r.add_child(&forget);
+        b.add_child(&r);
+    }
+    if busy {
+        spinner(b, t("connect.connecting"));
     }
     error(b, &m.error);
     let mut r = row();
-    r.add_child(&link(t("riders.not_them"), 18, actions, Action::LogOut));
-    b.add_child(&r);
-    let mut r = row();
+    let mut add = button(t("riders.add"), !busy, actions, Action::AddRider);
+    if m.riders.is_empty() {
+        add.set_meta(FIRST, &true.to_variant());
+    }
+    r.add_child(&add);
     r.add_child(&button(
         t("connect.try_without_account"),
-        true,
+        !busy,
         actions,
         Action::TryWithoutAccount,
     ));
     quit(&mut r, actions);
     b.add_child(&r);
     panel
+}
+
+/// A rider to ride as: their picture's circle, their name, where they
+/// ride.
+fn rider_card(
+    context: &Context,
+    rider: &Rider,
+    index: usize,
+    enabled: bool,
+    actions: &Actions,
+) -> Gd<Button> {
+    let mut card = button("", enabled, actions, Action::ChooseRider(index));
+    card.set_accessibility_name(&format!("{}, {}", rider.name(), rider.place()));
+    card.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let mut inside = HBoxContainer::new_alloc();
+    inside.add_theme_constant_override("separation", 12);
+    inside.set_mouse_filter(MouseFilter::IGNORE);
+    inside.add_child(&super::avatar::avatar(
+        context,
+        &rider.username,
+        rider.name(),
+        44.0,
+    ));
+    let mut words = VBoxContainer::new_alloc();
+    words.add_theme_constant_override("separation", 0);
+    words.set_mouse_filter(MouseFilter::IGNORE);
+    words.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    words.add_child(&strong(rider.name(), 20, TEXT));
+    words.add_child(&word(&rider.place(), 15, SOFT));
+    inside.add_child(&words);
+    card.add_child(&inside);
+    inside.set_anchors_preset(LayoutPreset::FULL_RECT);
+    for (side, offset) in [
+        (Side::LEFT, 12.0),
+        (Side::TOP, 6.0),
+        (Side::RIGHT, -12.0),
+        (Side::BOTTOM, -6.0),
+    ] {
+        inside.set_offset(side, offset);
+    }
+    card.set_custom_minimum_size(Vector2::new(0.0, 60.0));
+    card
+}
+
+/// A rider whose forgetting is asked: what it takes away, yes or no.
+fn forgetting(b: &mut Gd<VBoxContainer>, rider: &Rider, actions: &Actions) {
+    b.add_child(&text(
+        &tr!("riders.forget_ask", name = rider.name()),
+        17,
+        TEXT,
+    ));
+    let mut r = row();
+    r.add_child(&button(
+        &tr!("riders.forget_yes", name = rider.name()),
+        true,
+        actions,
+        Action::ForgetRider,
+    ));
+    let mut keep = button(t("common.cancel"), true, actions, Action::AskForget(None));
+    keep.set_meta(FIRST, &true.to_variant());
+    r.add_child(&keep);
+    b.add_child(&r);
 }
 
 /// A server that did not prove who it should be: not the one the

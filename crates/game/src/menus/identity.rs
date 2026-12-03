@@ -248,7 +248,7 @@ mod tests {
         let (mut m, mut config) = (Menus::default(), Config::default());
         const URL: &str = "https://starting.example.org";
         config.server = Some(URL.into());
-        m.start(&mut config, None);
+        m.start(&mut config, None, true);
         assert!(m.starting && m.busy());
         // It does not answer: tried again, the choice of a server still
         // waiting for the player.

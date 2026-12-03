@@ -237,6 +237,7 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
         r.add_child(&word(notice, 17, TEXT));
     }
     r.add_child(&spring());
+    r.add_child(&button(t("menu.log_out"), !busy, actions, Action::LogOut));
     r.add_child(&link(t("common.back"), 18, actions, Action::BackToMenu));
     shell.body.add_child(&r);
     error(&mut shell.body, &m.error);

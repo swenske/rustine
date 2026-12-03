@@ -491,6 +491,10 @@ pub struct Config {
     /// 16 hexadecimal digits drawn once, nothing of the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer: Option<String>,
+    /// What a newer game wrote here, and this one does not know: kept as
+    /// it was when this one writes the file.
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -626,6 +630,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_newer_game_wrote_is_kept() {
+        let text = r#"{"language":"fr","riding_buddy":{"name":"Rex"},"video":{"fps":true}}"#;
+        let (config, _) = Config::read(text);
+        assert_eq!(config.language.as_deref(), Some("fr"));
+        assert!(config.video.fps);
+        let written = serde_json::to_string(&config).unwrap();
+        assert!(
+            written.contains(r#""riding_buddy":{"name":"Rex"}"#),
+            "{written}"
+        );
+        // And what this one knows is not said twice.
+        assert_eq!(written.matches(r#""language""#).count(), 1);
+    }
 
     #[test]
     fn a_file_from_before_the_video_settings_gets_a_first_starts() {

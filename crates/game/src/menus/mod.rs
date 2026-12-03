@@ -164,9 +164,6 @@ pub enum Reply {
     /// About the vault (`sealed.rs`).
     Sealed(sealed::Answer),
     Me(Result<UserInfo, ApiError>),
-    /// The account of the session kept, asked at a start: who rides is
-    /// asked before anything of it opens (`riders.rs`).
-    Returning(Result<UserInfo, ApiError>),
     LoggedOut,
     /// An account was asked for.
     Registered(Result<AccountStatus, ApiError>),
@@ -320,12 +317,11 @@ pub struct Menus {
     /// it is the one used until the player asks for another, the choice
     /// of a server waiting for their word ([`Menus::choose_server`]).
     pub starting: bool,
-    /// Who rides is asked once the session kept is known to be good:
-    /// at a start, and not in a demo nor a preview (the game shell says).
-    pub ask_who: bool,
-    /// The account of the session kept, while who rides is asked: none
-    /// of it is open until the player goes on as them.
-    pub returning: Option<UserInfo>,
+    /// The riders this computer remembers (`crate::riders`), asked
+    /// among at a start (`riders.rs`).
+    pub riders: crate::riders::Riders,
+    /// The rider whose forgetting is asked, to be said yes to.
+    pub forgetting: Option<usize>,
     /// The screen "try without an account" was asked on, to go back to
     /// from the choice of a road; none in demo mode, and none for who
     /// comes to that choice from the menu.
@@ -410,10 +406,12 @@ impl Menus {
         self.quiet.push(Mutex::new(rx));
     }
 
-    /// Where the game opens: on what the remembered server allows (see
-    /// [`Menus::answer`]), or on the choice of a server. `asked`: the
-    /// command line's `--server`.
-    pub fn start(&mut self, config: &mut Config, asked: Option<&str>) {
+    /// Where the game opens: on who rides, where this computer remembers
+    /// riders and `ask` (not in a preview, nor in a game that takes the
+    /// place of one whose player was in), else on what the remembered
+    /// server allows (see [`Menus::answer`]), or on the choice of a
+    /// server. `asked`: the command line's `--server`, which goes there.
+    pub fn start(&mut self, config: &mut Config, asked: Option<&str>, ask: bool) {
         if let Some(server) = asked
             && config.server.as_deref() != Some(server)
         {
@@ -426,7 +424,12 @@ impl Menus {
             .or_else(|| DEFAULT_SERVER.map(str::to_string))
             .unwrap_or_default();
         self.username = config.username.clone().unwrap_or_default();
-        self.ask_who = true;
+        self.riders = crate::riders::Riders::load(config);
+        if ask && asked.is_none() && !self.riders.is_empty() {
+            // Nothing of anyone opens before they are chosen.
+            self.screen = Screen::Riders;
+            return;
+        }
         if !self.server.trim().is_empty() {
             self.starting = true;
             self.check_server();
@@ -1010,8 +1013,6 @@ impl Menus {
     /// On with the server that answered: its first account, the session
     /// remembered, or the login.
     pub(super) fn proceed(&mut self, config: &Config) {
-        // Asked once: at the first server the game goes on to.
-        let asks = std::mem::take(&mut self.ask_who);
         let initialized = self
             .server_info
             .as_ref()
@@ -1020,14 +1021,7 @@ impl Menus {
             self.screen = Screen::Setup;
         } else if let Some(token) = config.token.clone() {
             let server = self.server.clone();
-            self.run(move || {
-                let me = Client::new(&server).me(&token);
-                if asks {
-                    Reply::Returning(me)
-                } else {
-                    Reply::Me(me)
-                }
-            });
+            self.run(move || Reply::Me(Client::new(&server).me(&token)));
         } else {
             self.screen = Screen::Login;
         }
@@ -1037,6 +1031,7 @@ impl Menus {
     fn opened(&mut self, session: Session, config: &mut Config, recorder: &Recorder) {
         config.token = Some(session.token.clone());
         config.username = Some(session.user.username.clone());
+        self.rider_in(config, &session.user);
         let _ = config.save();
         let server = normalize_server(&self.server);
         secrets::remember_session(&server, &session.user.username, Some(&session.token));
@@ -1057,6 +1052,7 @@ impl Menus {
     /// The account of the session kept, as the server answered: its
     /// pages, and what comes with them.
     fn known(&mut self, user: UserInfo, config: &mut Config, recorder: &Recorder) {
+        self.rider_in(config, &user);
         wear(config, &user);
         self.forget_session();
         self.country = user.country.clone();
@@ -1251,11 +1247,6 @@ impl Menus {
                 None => self.error = Some(e.message()),
             },
             Reply::Me(Ok(user)) => self.known(user, config, recorder),
-            Reply::Returning(Ok(user)) => {
-                info!(username = %user.username, "riders: the session kept is good, who rides asked");
-                self.returning = Some(user);
-                self.screen = Screen::Riders;
-            }
             Reply::Registered(Ok(status)) => {
                 self.account_state = Some(status.state);
                 self.screen = Screen::Account;
@@ -1396,7 +1387,7 @@ impl Menus {
                 // A look that gave nothing: the next one may.
                 Err(_) => {}
             },
-            Reply::Me(Err(e)) | Reply::Returning(Err(e)) => {
+            Reply::Me(Err(e)) => {
                 self.forget_session();
                 if e.is_unauthorized() {
                     config.token = None;
@@ -1414,15 +1405,16 @@ impl Menus {
             }
             Reply::LoggedOut => {
                 self.close_vault(config, recorder);
+                // Their own settings stay theirs: who signs in next gets
+                // theirs, or a newcomer's (`crate::riders`).
+                self.riders.keep(config);
+                let _ = self.riders.save();
                 config.token = None;
                 if let Some(username) = &config.username {
                     secrets::remember_session(&normalize_server(&self.server), username, None);
                 }
-                // The zones were that account's.
-                config.zones = crate::zones::Zones::default();
                 let _ = config.save();
                 self.user = None;
-                self.returning = None;
                 self.forget_session();
                 recorder.forget_session();
                 self.screen = Screen::Login;

@@ -384,13 +384,20 @@ impl Menus {
 
     /// The player logs out: this computer forgets the vault's key.
     pub(super) fn close_vault(&mut self, config: &Config, recorder: &Recorder) {
-        if let Ok(mut sealing) = recorder.sealing.lock() {
-            *sealing = None;
-        }
-        self.sealed = Sealed::default();
+        self.shut_vault(recorder);
         if let Some(username) = config.username.clone() {
             let server = normalize_server(&self.server);
             std::thread::spawn(move || vault::forget(&server, &username));
         }
+    }
+
+    /// The vault shut for now, its key kept on this computer: who stepped
+    /// aside for another rider opens it again without a word
+    /// (`riders.rs`).
+    pub(super) fn shut_vault(&mut self, recorder: &Recorder) {
+        if let Ok(mut sealing) = recorder.sealing.lock() {
+            *sealing = None;
+        }
+        self.sealed = Sealed::default();
     }
 }

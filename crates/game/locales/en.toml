@@ -47,8 +47,11 @@ forgot = "Forgot your password?"
 
 [riders]
 title = "Who's riding?"
-go_on = "Continue: {name}"
-not_them = "Not you? Log out"
+subtitle = "Choose who rides on this computer."
+add = "Add a rider"
+forget = "Forget"
+forget_ask = "Forget {name} on this computer? Their session and settings here go: to come back, they will need their password."
+forget_yes = "Forget {name}"
 
 [tray]
 open = "Open Rustine"
@@ -93,6 +96,7 @@ ride = "Ride"
 locker = "Locker room"
 requests = { one = "{n} account request waiting", other = "{n} account requests waiting" }
 log_out = "Log out"
+switch_rider = "Switch user"
 comment = "Send a comment"
 quit = "Quit"
 rides = "Latest rides"

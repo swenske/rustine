@@ -70,6 +70,7 @@ pub mod recorder;
 pub mod reports;
 pub mod ride;
 pub mod rider;
+pub mod riders;
 pub mod roundabout;
 pub mod route;
 pub mod screenshot;

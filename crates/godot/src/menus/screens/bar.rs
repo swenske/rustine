@@ -201,7 +201,12 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     if m.takes_feedback() {
         bar.add_child(&flat(t("menu.comment"), actions, Action::Comment));
     }
-    bar.add_child(&flat(t("menu.log_out"), actions, Action::LogOut));
+    // Someone else rides; logging out is on the rider's own page, where
+    // the server keeps profiles (the bar has no room for both).
+    bar.add_child(&flat(t("menu.switch_rider"), actions, Action::StepAside));
+    if !m.takes_profiles() {
+        bar.add_child(&flat(t("menu.log_out"), actions, Action::LogOut));
+    }
     bar.add_child(&flat(t("menu.quit"), actions, Action::Quit));
     end_stops(bar);
 }

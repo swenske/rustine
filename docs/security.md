@@ -108,7 +108,8 @@ What a player keeps on their server sealed with a key the server never has
   player (26 symbols of Crockford's base32), to be noted, copied or saved
   in a file of their choice. The game keeps the data key with its other
   secrets (the system's store), so that a remembered session opens the
-  vault without the password, and forgets it when the player logs out.
+  vault without the password, and forgets it when the player logs out
+  or is forgotten on « Qui roule ? »; "Changer d'utilisateur" keeps it.
 - Items are sealed with the data key, each under a context naming its
   account and kind (`rustine/v1/item|<user>|<kind>`), and kept by
   revision (a change names the revision it replaces: two computers do not
@@ -190,7 +191,13 @@ unless the box is unticked. Its token goes to the system's own store
 where there is none, to `secrets.json` in the game's configuration
 folder, readable by its user only (`crates/game/src/secrets.rs`); a
 demo, a capture or a preview keeps it in memory. It is never in
-`config.json` nor in the log. An app is added on the website's account
+`config.json` nor in the log. Each rider who signed in on a computer
+keeps their session there, under their server and name: whoever sits
+at it opens them from « Qui roule ? », as anyone at the computer of a
+single rider opened theirs before, and nothing of a rider opens before
+they are chosen. "Changer d'utilisateur" keeps the session of who steps
+aside; "Oublier", on their card, takes it away with their trusted
+device's token and their vault's key, as logging out does. An app is added on the website's account
 page, which the game opens when the server asks for one
 (`Screen::Enrol`).
 

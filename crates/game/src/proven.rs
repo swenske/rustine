@@ -169,7 +169,7 @@ mod tests {
             }
             panic!("the vault did not open");
         };
-        m.start(&mut config, Some(&server));
+        m.start(&mut config, Some(&server), true);
         wait(&mut m, &mut config);
         assert!(m.proves(), "the server takes proofs");
         // `E2E_VAULT=made`: the vault was made before (by this test), its
@@ -267,7 +267,8 @@ mod tests {
         let (mut config, _) = Config::read(&saved);
         assert_eq!(config.token, None);
         let mut m = Menus::default();
-        m.start(&mut config, None);
+        // As the game that takes another's place: who rides is known.
+        m.start(&mut config, None, false);
         wait(&mut m, &mut config);
         wait(&mut m, &mut config);
         assert_eq!(config.token.as_deref(), Some(token.as_str()));

@@ -48,8 +48,11 @@ forgot = "Mot de passe oublié ?"
 
 [riders]
 title = "Qui roule ?"
-go_on = "Continuer : {name}"
-not_them = "Ce n'est pas toi ? Se déconnecter"
+subtitle = "Choisis qui roule sur cet ordinateur."
+add = "Ajouter un cycliste"
+forget = "Oublier"
+forget_ask = "Oublier {name} sur cet ordinateur ? Sa session et ses réglages d'ici s'en vont : pour revenir, il faudra son mot de passe."
+forget_yes = "Oublier {name}"
 
 [tray]
 open = "Ouvrir Rustine"
@@ -94,6 +97,7 @@ ride = "Rouler"
 locker = "Vestiaire"
 requests = { one = "{n} demande de compte en attente", other = "{n} demandes de compte en attente" }
 log_out = "Se déconnecter"
+switch_rider = "Changer d'utilisateur"
 comment = "Envoyer un commentaire"
 quit = "Quitter"
 rides = "Dernières sorties"

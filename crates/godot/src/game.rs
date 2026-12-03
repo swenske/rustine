@@ -705,17 +705,15 @@ impl INode3D for RustineGame {
             }
         } else if !self.preview() {
             let server = self.args.server.clone();
-            self.menus.start(&mut self.config, server.as_deref());
             // A preview goes where it says, not by who rides; a game that
             // takes another's place (the update, the game again on another
             // card) goes on as who rode there.
             #[cfg(debug_assertions)]
-            if self.args.preview.is_some() {
-                self.menus.ask_who = false;
-            }
-            if instance::same_rider() {
-                self.menus.ask_who = false;
-            }
+            let previewed = self.args.preview.is_some();
+            #[cfg(not(debug_assertions))]
+            let previewed = false;
+            let ask = !previewed && !instance::same_rider();
+            self.menus.start(&mut self.config, server.as_deref(), ask);
         }
         self.home_shots_of(&self.menus.server.clone());
         let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
@@ -3538,6 +3536,7 @@ impl RustineGame {
             Action::TryWithoutAccount => m.try_without_account(&self.found),
             Action::Show(screen) => {
                 match screen {
+                    Screen::Riders => m.back_to_riders(),
                     Screen::Routes => m.tried_from = None,
                     Screen::Register => m.error = None,
                     Screen::Locker => m.notice = None,
@@ -3818,7 +3817,11 @@ impl RustineGame {
             }
             Action::Quit => self.quit(),
             Action::LogOut => m.logout(self.config.token.clone()),
-            Action::GoOn => m.go_on(&mut self.config, &self.recorder),
+            Action::ChooseRider(index) => m.choose_rider(index, &mut self.config),
+            Action::AddRider => m.add_rider(&mut self.config),
+            Action::AskForget(index) => m.ask_forget(index),
+            Action::ForgetRider => m.forget_rider(&mut self.config),
+            Action::StepAside => m.step_aside(&mut self.config, &self.recorder),
             Action::Comment => m.open_comment(),
             Action::FeedbackLog(on) => m.feedback.with_log = on,
             Action::FeedbackDetails(on) => m.feedback.details = on,

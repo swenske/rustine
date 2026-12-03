@@ -171,8 +171,16 @@ pub enum Action {
     OpenRoutesFolder,
     Quit,
     LogOut,
-    /// On, as the rider of the session kept (`Screen::Riders`).
-    GoOn,
+    /// Rides as the rider remembered at that place (`Screen::Riders`).
+    ChooseRider(usize),
+    /// Someone new to this computer signs in.
+    AddRider,
+    /// Asks whether to forget the rider at that place; none: not to.
+    AskForget(Option<usize>),
+    /// Forgets the rider asked about.
+    ForgetRider,
+    /// "Changer d'utilisateur": back to who rides, the session kept.
+    StepAside,
     /// To ride beside someone followed who rides now, by their user
     /// name.
     Join(String),

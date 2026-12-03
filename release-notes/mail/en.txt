@@ -1,3 +1,2 @@
-👋 A new welcome window: at every start, you say who's riding before entering the game, with your server's website pictures rolling by.
-🎮 On Windows, Rustine has its icon in the notification area: closing the welcome window puts it there, a click or starting it again brings it back.
-🔧 Fixed: railway overhead wires carry on over bridges; no tree stands in front of a tunnel's entrance any more.
+👋 Several riders on one computer: "Who's riding?" shows each of them with their own settings, weight, zones and display.
+🔐 "Switch user" goes back to the choice without logging anyone out; "Forget" removes a rider from the computer.
