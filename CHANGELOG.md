@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.92.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.91.0...v0.92.0) (2026-12-03)
+
+### Features
+
+* anyone may have the list of the home page's pictures ([a9a0bc9](https://gitlab.sw-servers.net/swenske/rustine/commit/a9a0bc97ccc9dbd793c31770b4ce4a9dadc468d5))
+* closed, the Accueil stays in the notification area ([e9dfcbf](https://gitlab.sw-servers.net/swenske/rustine/commit/e9dfcbfd053966df4a84e8e64ca8f65e8837692e))
+* one game at a time, started again it comes back ([ec347f5](https://gitlab.sw-servers.net/swenske/rustine/commit/ec347f51fd2367df27ccd33be2c50bb74129961c))
+* the Accueil, before the game ([9fc7edc](https://gitlab.sw-servers.net/swenske/rustine/commit/9fc7edc0119c68ecfa9a00f55e298b62d3e579c0))
+* the game's icon in the notification area, from the Accueil on ([46d60ee](https://gitlab.sw-servers.net/swenske/rustine/commit/46d60ee1f97223d94d61a90bf299cb31e690e0ac))
+* who rides is asked at every start ([a7b6e7f](https://gitlab.sw-servers.net/swenske/rustine/commit/a7b6e7f33dd792e96720c9dce988c1d12bb23217))
+
+### Bug Fixes
+
+* an electrified railway's wires go on over its bridges ([0ff7f36](https://gitlab.sw-servers.net/swenske/rustine/commit/0ff7f36c07aada2665ce01d748f1aa2585df6d0b))
+* no tree stands at a tunnel's mouth ([52e4257](https://gitlab.sw-servers.net/swenske/rustine/commit/52e4257315a76f8d3b0000be21556ea3d5e7616f))
+* the Accueil is a window, the game takes the whole screen once in ([d01c8aa](https://gitlab.sw-servers.net/swenske/rustine/commit/d01c8aa70db4cca4d3e510782e979cfbd69bab90))
+* the game opens on the whole screen at once ([0ed0e82](https://gitlab.sw-servers.net/swenske/rustine/commit/0ed0e82325bf20acec32c2345259bc9dc5d57d20))
+
 ## [0.91.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.90.0...v0.91.0) (2026-12-02)
 
 ### Features
