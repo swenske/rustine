@@ -321,6 +321,11 @@ impl Action {
     }
 }
 
+/// The menus' layer: over the HUD (1), which is made again with the
+/// world, after them; under the photo mode's panel (3) and the frames a
+/// second (4).
+const LAYER: i32 = 2;
+
 pub struct MenusView {
     pub layer: Gd<CanvasLayer>,
     root: Gd<Control>,
@@ -347,6 +352,7 @@ pub struct MenusView {
 impl MenusView {
     pub fn new() -> Self {
         let mut layer = CanvasLayer::new_alloc();
+        layer.set_layer(LAYER);
         let mut root = full();
         root.set_theme(&ui::theme());
         let backdrop = backdrop();

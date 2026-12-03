@@ -155,6 +155,29 @@ first; what the game draws with on Windows is said once, in
 `godot/project.godot`, which `start.rs` reads too, and Godot's
 `--rendering-driver` says otherwise for a run) and waits for it.
 
+What the game draws of its world is one thing, `scenery::Scenery`: the
+velodrome and who lives around it, its scoreboard and big screen, the
+materials and the models, the light, the night's lights, the rain and
+the snow, the bolts, the rider, the others, the camera, the sound, the
+HUD and the speed camera's blur, all under one node (`Scenery`) of
+`RustineGame`'s. `build_scenery` makes it and starts the world's
+clock again; `free_world` lets it go (a loading stops, a ride on its
+way ends first and is kept, the photo mode closes; then the node with
+all under it, and the textures threads keep: the same `forget()`s as
+`exit_tree`, `kept_by_threads_is_let_go_at_exit` holds both), while
+the menus, the devices and what is asked of the server go on. Its
+`free` names every part, so that a part added is thought of there:
+whatever does not hang from its node would stay. A ride's own things
+(its route's world, `course.rs`; its pacers; the names painted on its
+road; a season made again for a photo, `Reseason::free`) are the
+ride's, and go with it before. Everything that draws goes through
+`self.scenery` and does nothing without it. The menus' canvas layer is
+2, over the HUD's (1), which is made again with the world, after them.
+Debug builds take `--rebuild-world N`: the world let go and made again
+N times, three seconds apart, the log saying the nodes, objects and
+video memory held each time; nothing is to add up (on the track:
+487 nodes and 229 MB with it, 157 and 177 MB without, every time).
+
 `godot/` is the Godot
 project in text files (`project.godot`, scenes, `export_presets.cfg`,
 the icons): the game runs with `godot --path godot -- <the game's

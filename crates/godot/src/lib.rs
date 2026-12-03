@@ -44,6 +44,7 @@ mod photo;
 mod rider;
 mod rotors;
 mod rush;
+mod scenery;
 mod sky;
 mod smoke;
 mod sound;

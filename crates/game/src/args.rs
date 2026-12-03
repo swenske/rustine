@@ -240,6 +240,13 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub motion_vectors: bool,
+    /// The world let go and made again this many times, three seconds
+    /// apart, the log saying each time how many nodes, objects and how
+    /// much video memory the game holds: what one leaves behind adds up.
+    /// Development builds only.
+    #[cfg(debug_assertions)]
+    #[arg(long, hide = true)]
+    pub rebuild_world: Option<u32>,
 }
 
 /// `WATTS,BPM`, either empty: an FTP and a highest heart rate.

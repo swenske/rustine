@@ -19,17 +19,15 @@ use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
-use godot::classes::base_material_3d::Flags;
 use godot::classes::file_dialog::{Access, FileMode};
-use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::input::MouseMode;
 use godot::classes::os::SystemDir;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
     Camera3D, Engine, FileDialog, INode3D, Input as Keyboard, InputEvent, InputEventAction,
-    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D,
-    Os, RenderingServer, StandardMaterial3D, SubViewport,
+    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, Node3D, Os,
+    RenderingServer, SubViewport,
 };
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -43,7 +41,7 @@ use rustine_game::ftp_test::FtpTest;
 use rustine_game::gpu::{self, Cards};
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
-use rustine_game::lap_board::{LapBoard, laps_done};
+use rustine_game::lap_board::laps_done;
 use rustine_game::menus::feedback::RouteReport;
 use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
@@ -81,25 +79,23 @@ use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
-use crate::big_screen::ScreenView;
 use crate::company::Companions;
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
 use crate::falling::Falling;
 use crate::fps::FpsView;
 use crate::hud::HudView;
-use crate::lap_board::BoardView;
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
 use crate::menus::screens::Context;
 use crate::menus::{Action, Field, MenusView};
-use crate::mesh::{Materials, array_mesh, glow_at};
+use crate::mesh::{Materials, glow_at};
 use crate::night::{NightLights, placed};
 use crate::photo::{PhotoView, Scene};
 use crate::rider::{Body, Rig};
 use crate::rush::RushView;
+use crate::scenery::Scenery;
 use crate::together::Together;
-use crate::world::Drawn;
 
 /// Further than this from where it should be, the camera jumps there
 /// instead of gliding (metres).
@@ -178,28 +174,16 @@ pub struct RustineGame {
     /// The screen of the last frame: what changed is done once.
     screen_before: Option<Screen>,
     session: RideSession,
+    /// What the game draws of its world, once there is one, and when it
+    /// was last let go or made again by `--rebuild-world`.
+    scenery: Option<Scenery>,
+    rebuilt_at: f64,
     /// The ride on a route, while there is one.
     course: Option<Course>,
-    /// The velodrome, its land and who walks around it: there always,
-    /// hidden during a ride on a route.
-    velodrome: Option<(Drawn, Life)>,
-    /// The velodrome's scoreboard, which says the lap, and its big
-    /// screen.
-    scoreboard: Option<BoardView>,
-    big_screen: Option<ScreenView>,
     /// Shooting stars on a clear night (`rustine_game::meteors`).
     meteors: Meteors,
-    /// What the world is lit with.
-    materials: Option<Materials>,
-    /// What the riders are drawn with, and whether they show through what
-    /// hides them now.
-    riders: Option<(Gd<StandardMaterial3D>, bool)>,
-    models: Option<Models>,
     weather: Weather,
     clock: Clock,
-    light: Option<Light>,
-    night_lights: Option<NightLights>,
-    hud: Option<HudView>,
     /// What the ride adds up as it goes, what is known of its route, the
     /// icons' menu, the sign this rider sent and when (the HUD's).
     tally: rustine_game::tally::Tally,
@@ -207,19 +191,13 @@ pub struct RustineGame {
     icon_menu: rustine_game::icon_menu::IconMenu,
     my_emote: Option<(rustine_game::icon_menu::Emote, f64)>,
     presence: Presence,
-    together: Option<Together>,
     /// The pacers and ghosts of a ride of a route, and what draws them.
     company: Option<Company>,
     /// What the ride kept has seen (`souvenirs.rs`).
     souvenirs: Watch,
     /// The names painted on the road before the climbs' tops.
     painted: Option<Gd<Node3D>>,
-    companions: Option<Companions>,
     signs: Signs,
-    /// The rain and, in winter, the snow.
-    falling: Option<Falling>,
-    /// The bolts of lightning, one of each shape, shown while one strikes.
-    bolts: Vec<Gd<MeshInstance3D>>,
     /// What the next ride is in: its weather as it starts and how its
     /// world looks, decided before it loads (snow lies or not).
     ride_weather: Option<Weather>,
@@ -230,17 +208,12 @@ pub struct RustineGame {
     /// How far into a tunnel the camera is, as eyes take it: 0 outside, 1
     /// well inside (`tunnel::under`, eased).
     tunnel_dark: f32,
-    /// The sound, and the seconds since lightning last flashed (a strike
-    /// flashes up to three times: it thunders once).
-    sound: Option<crate::sound::Sound>,
+    /// The seconds since lightning last flashed (a strike flashes up to
+    /// three times: it thunders once).
     since_flash_s: f32,
-    /// What the cars' lamps glow with.
-    car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
     /// Seconds since the light and the sky were last made the hour's.
     since_painted: f32,
     devices: Devices,
-    body: Option<Body>,
-    camera: Option<Gd<Camera3D>>,
     /// Where the camera is, once it is somewhere.
     eye: Option<Vec3>,
     /// What keeps the ride's camera out of what is built and the ground.
@@ -275,8 +248,7 @@ pub struct RustineGame {
     gpu: String,
     /// The frames a second, in a corner, when the settings say so.
     fps: Option<FpsView>,
-    /// The speed camera's blur, and how much speed it makes felt, eased.
-    rush: Option<RushView>,
+    /// How much speed the speed camera makes felt, eased.
     felt: f32,
     /// When the frame before began: how long a frame is, from one to the
     /// next, by the clock (what Godot says of it is smoothed, and held
@@ -367,6 +339,15 @@ struct Reseason {
     share: f32,
 }
 
+impl Reseason {
+    /// Let go before it is in: what of it is already made goes too.
+    fn free(self) {
+        if let Some(placing) = self.placing {
+            placing.free();
+        }
+    }
+}
+
 #[godot_api]
 impl INode3D for RustineGame {
     fn init(base: Base<Node3D>) -> Self {
@@ -398,44 +379,29 @@ impl INode3D for RustineGame {
             updater: Updater::new(),
             crashed: false,
             screen_before: None,
+            scenery: None,
+            rebuilt_at: 0.0,
             session: RideSession::default(),
             course: None,
-            velodrome: None,
-            scoreboard: None,
-            big_screen: None,
             meteors: Meteors::new(0),
-            materials: None,
-            riders: None,
-            models: None,
             weather: Weather::default(),
             clock: Clock::default(),
-            light: None,
-            night_lights: None,
-            hud: None,
             tally: Default::default(),
             notes: None,
             icon_menu: Default::default(),
             my_emote: None,
             presence: Presence::default(),
-            together: None,
             company: None,
             souvenirs: Watch::default(),
             painted: None,
-            companions: None,
             signs: Signs::default(),
-            falling: None,
-            bolts: Vec::new(),
             ride_weather: None,
             ride_look: Look::default(),
             ride_month: None,
             tunnel_dark: 0.0,
-            sound: None,
             since_flash_s: f32::MAX,
-            car_lamps: None,
             since_painted: 0.0,
             devices: Devices::default(),
-            body: None,
-            camera: None,
             eye: None,
             keeper: Keeper::default(),
             followed: None,
@@ -451,7 +417,6 @@ impl INode3D for RustineGame {
             pointer_hidden: false,
             gpu: String::new(),
             fps: None,
-            rush: None,
             felt: 0.0,
             frame_began: None,
             display: Display::default(),
@@ -568,89 +533,11 @@ impl INode3D for RustineGame {
             shots.about(about);
         }
 
-        let mut materials = Materials::new();
-        materials.windy = picture.wind && !self.args.calm;
-        let models = Models::new(&materials.lit);
-        let drawn = self.velodrome_drawn(&materials, self.velodrome_look());
-        let life = Life::velodrome(&models);
-        self.base_mut().add_child(&drawn.root);
-        self.base_mut().add_child(&life.root);
-        let mut sound = crate::sound::Sound::new();
-        self.base_mut().add_child(&sound.node());
-        sound.start();
-        self.sound = Some(sound);
-        self.velodrome = Some((drawn, life));
-        self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
-        // The rain and, in winter, the snow: drops and flakes of their
-        // own in the full picture, layers of them otherwise.
-        let mut falling = Falling::new();
-        falling.of_their_own(self.drops_of_their_own(&picture));
-        self.base_mut().add_child(&falling.root);
-        self.falling = Some(falling);
-        // A storm's bolts of lightning, glowing, far off.
-        // Seen through the rain's haze.
-        let (mut glow, _) = crate::mesh::glowing([0.85, 0.9, 1.0, 1.0], [16.0, 17.0, 20.0]);
-        glow.set_flag(Flags::DISABLE_FOG, true);
-        self.bolts = (0..weather::BOLTS)
-            .map(|shape| {
-                let mut node = MeshInstance3D::new_alloc();
-                node.set_mesh(&array_mesh(&weather::bolt(shape)));
-                node.set_material_override(&glow);
-                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-                node.set_visible(false);
-                self.base_mut().add_child(&node);
-                node
-            })
-            .collect();
-        let look = self.config.appearance.unwrap_or_default();
-        let riders = crate::mesh::riders();
-        let body = Body::new(&Colors::from(&look), &riders);
-        self.base_mut().add_child(&body.root);
-        self.body = Some(body);
-
-        self.clock = Clock::starting(
-            self.args.hour,
-            self.config.ambiance.start_hour,
-            self.season(),
-        );
-        let mut light = Light::new();
-        if self.args.no_shadows {
-            light.shadowless();
-        }
-        light.picture(&picture);
-        let _ = picture;
-        self.base_mut().add_child(&light.sun);
-        self.base_mut().add_child(&light.node);
-        light.set(&self.daylight(), self.haze(), 0.0);
-        self.light = Some(light);
-        let night_lights = NightLights::new();
-        self.base_mut().add_child(&night_lights.root);
-        self.night_lights = Some(night_lights);
-        let mut camera = Camera3D::new_alloc();
-        camera.set_fov(FOV_DEG);
-        camera.set_near(0.1);
-        camera.set_far(6000.0);
-        self.base_mut().add_child(&camera);
-        camera.make_current();
-        self.camera = Some(camera);
-        let together = Together::new(&riders);
-        self.base_mut().add_child(&together.root);
-        self.together = Some(together);
-        let companions = Companions::new(&riders);
-        self.riders = Some((riders, true));
-        self.base_mut().add_child(&companions.root);
-        self.companions = Some(companions);
-        self.materials = Some(materials);
-        self.models = Some(models);
-
         self.devices.start(
             !self.args.no_bluetooth,
             self.args.adapter,
             self.config.trainer.trials,
         );
-        let hud = HudView::new();
-        self.base_mut().add_child(&hud.layer);
-        self.hud = Some(hud);
         let view = MenusView::new();
         self.base_mut().add_child(&view.layer);
         self.view = Some(view);
@@ -668,9 +555,7 @@ impl INode3D for RustineGame {
         }
         self.base_mut().add_child(&fps.layer);
         self.fps = Some(fps);
-        let rush = RushView::new();
-        self.base_mut().add_child(&rush.layer);
-        self.rush = Some(rush);
+        self.build_scenery(&picture);
 
         // The routes of this computer, then the server's kept here, and the
         // col the game makes.
@@ -1057,6 +942,8 @@ impl INode3D for RustineGame {
             * 1000.0;
         let dt = (delta as f32).min(0.1);
         self.seconds += delta;
+        #[cfg(debug_assertions)]
+        self.rebuild_world_on();
         // The card the settings name has drawn: its trial is over.
         if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
             self.drawn = true;
@@ -1100,7 +987,7 @@ impl INode3D for RustineGame {
         );
 
         // The riders seen through what hides them, but in a photo.
-        if let Some((riders, through)) = &mut self.riders {
+        if let Some((riders, through)) = self.scenery.as_mut().map(|s| &mut s.riders) {
             let wanted = self.photo.is_none();
             if *through != wanted {
                 crate::mesh::see_through(riders, wanted);
@@ -1408,7 +1295,7 @@ impl INode3D for RustineGame {
             // The photo mode holds the rider as it was: riding on, its
             // pedals and its wheels still, or a foot on the ground.
             if self.photo.is_none() {
-                if let Some(hud) = &mut self.hud {
+                if let Some(hud) = self.scenery.as_mut().map(|s| &mut s.hud) {
                     self.inspect_asks
                         .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
                     self.inspect_asks.extend(hud.take_inspect_click());
@@ -1481,7 +1368,11 @@ impl INode3D for RustineGame {
         }
         // "Terminer" clicked: whether the ride is to end, asked as Escape
         // or the Ride's B ask it.
-        if self.hud.as_mut().is_some_and(|hud| hud.take_end_click())
+        if self
+            .scenery
+            .as_mut()
+            .map(|s| &mut s.hud)
+            .is_some_and(|hud| hud.take_end_click())
             && riding
             && !self.menus.ending
             && self.photo.is_none()
@@ -1490,7 +1381,11 @@ impl INode3D for RustineGame {
         }
         // The mouse on the icons' menu: its reminder opens it, an item is
         // taken as the pad's A would.
-        if let Some(click) = self.hud.as_mut().and_then(|hud| hud.take_menu_click())
+        if let Some(click) = self
+            .scenery
+            .as_mut()
+            .map(|s| &mut s.hud)
+            .and_then(|hud| hud.take_menu_click())
             && riding
             && !self.menus.ending
             && self.photo.is_none()
@@ -1609,7 +1504,7 @@ impl INode3D for RustineGame {
             let strength = conditions.wind + 0.4 * self.weather.storm(self.args.storm);
             glam::Vec2::new(towards.x, towards.z) * strength
         };
-        if let Some(materials) = &mut self.materials {
+        if let Some(materials) = self.scenery.as_mut().map(|s| &mut s.materials) {
             materials.soak(self.weather.soaked);
             // What sways holds its lean while the world stands still.
             materials.blow(blows, (delta as f32 - world_dt).max(0.0));
@@ -1641,7 +1536,7 @@ impl INode3D for RustineGame {
             .is_some_and(|(route, eye)| rustine_game::tunnel::under(route, eye));
         let target = if in_tunnel { 1.0 } else { 0.0 };
         self.tunnel_dark += (target - self.tunnel_dark) * (1.0 - (-2.5 * dt).exp());
-        if let Some(light) = &mut self.light {
+        if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
             light.shade(self.tunnel_dark);
         }
         // The light and the sky, the hour's, twice a second.
@@ -1651,7 +1546,7 @@ impl INode3D for RustineGame {
             let (daylight, haze) = (self.daylight(), self.haze());
             // The sky as seen from where the camera is, a col or the sea.
             let above_m = self.eye.map_or(pose.position.y, |eye| eye.y);
-            if let Some(light) = &mut self.light {
+            if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
                 light.set(&daylight, haze, above_m);
             }
             let beyond = self.weather.conditions.hiding_beyond(ROAD_HAZE_M);
@@ -1677,7 +1572,7 @@ impl INode3D for RustineGame {
             },
         };
         let braking = self.session.brake > 0.05;
-        if let Some(body) = &mut self.body {
+        if let Some(body) = self.scenery.as_mut().map(|s| &mut s.body) {
             body.place(position, rotation, rig);
             body.lamps(night >= EVENING, braking, dim);
         }
@@ -1714,13 +1609,15 @@ impl INode3D for RustineGame {
                 course.traffic.drive(&riders, world_dt);
             }
         }
-        if let Some([(head, head_strongest), (rear, rear_strongest)]) = &mut self.car_lamps {
+        if let Some([(head, head_strongest), (rear, rear_strongest)]) =
+            self.scenery.as_mut().map(|s| &mut s.car_lamps)
+        {
             glow_at(head, *head_strongest, dim);
             // The rear lamps glow softly by day, their red seen in the
             // sun, and fully at night.
             glow_at(rear, *rear_strongest, dim * (0.3 + 0.7 * night));
         }
-        if let Some(lights) = &mut self.night_lights {
+        if let Some(lights) = self.scenery.as_mut().map(|s| &mut s.night_lights) {
             let cars = self
                 .course
                 .as_ref()
@@ -1899,7 +1796,7 @@ impl INode3D for RustineGame {
             .is_some_and(|route| on_road && rustine_game::tunnel::under(route, eye));
         // What falls, harder and less by turns.
         let (rains, snows) = self.weather.falls();
-        if let Some(falling) = &mut self.falling {
+        if let Some(falling) = self.scenery.as_mut().map(|s| &mut s.falling) {
             falling.frame(&crate::falling::Now {
                 eye,
                 ahead: target - eye,
@@ -1926,7 +1823,7 @@ impl INode3D for RustineGame {
         } else {
             shine
         };
-        if let Some(light) = &mut self.light {
+        if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
             light.flash(shine);
         }
         // What is heard: the bike in a ride, the world always, nothing
@@ -1940,7 +1837,7 @@ impl INode3D for RustineGame {
         } else {
             self.since_flash_s + dt
         };
-        if let Some(sound) = &mut self.sound {
+        if let Some(sound) = self.scenery.as_mut().map(|s| &mut s.sound) {
             let heard = rustine_game::sound::Heard {
                 running: world_dt > 0.0 && self.menus.screen != Screen::Loading,
                 on_bike: riding,
@@ -1955,7 +1852,12 @@ impl INode3D for RustineGame {
             };
             sound.frame(heard, self.config.sound.levels(), dt);
         }
-        for (shape, node) in self.bolts.iter_mut().enumerate() {
+        for (shape, node) in self
+            .scenery
+            .iter_mut()
+            .flat_map(|s| s.bolts.iter_mut())
+            .enumerate()
+        {
             let shown = shine > 0.0 && bolt.is_some_and(|bolt| bolt.shape as usize == shape);
             if shown && let Some(bolt) = bolt {
                 let away = Vec3::new(bolt.bearing.cos(), 0.0, bolt.bearing.sin()) * bolt.far_m;
@@ -1965,7 +1867,7 @@ impl INode3D for RustineGame {
                 node.set_visible(shown);
             }
         }
-        if let Some(light) = &mut self.light {
+        if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
             match &self.photo {
                 Some(photo) => light.photo(photo.depth(), photo.exposure_factor()),
                 None => {
@@ -1980,7 +1882,7 @@ impl INode3D for RustineGame {
         }
         // The others' lamps at night, as the rider's.
         let lit = (night >= EVENING).then_some(dim);
-        if let Some(together) = &mut self.together {
+        if let Some(together) = self.scenery.as_mut().map(|s| &mut s.together) {
             // On the route only once it is ridden: not in a warm-up's laps.
             let road = route.as_deref().filter(|_| riding);
             together.step(
@@ -1993,7 +1895,7 @@ impl INode3D for RustineGame {
                 lit,
             );
         }
-        if let Some(companions) = &mut self.companions {
+        if let Some(companions) = self.scenery.as_mut().map(|s| &mut s.companions) {
             let road = route.as_deref().filter(|_| riding);
             companions.step(self.company.as_ref(), &self.session, road, dt, eye, lit);
         }
@@ -2011,7 +1913,7 @@ impl INode3D for RustineGame {
         } else {
             0.0
         };
-        if let Some(blur) = &mut self.rush {
+        if let Some(blur) = self.scenery.as_mut().map(|s| &mut s.rush) {
             blur.show(if rushing { self.felt } else { 0.0 });
         }
         let fov = match &self.photo {
@@ -2049,7 +1951,11 @@ impl INode3D for RustineGame {
         }
         let life = match &mut self.course {
             Some(course) => Some(&mut course.life),
-            None => self.velodrome.as_mut().map(|(_, life)| life),
+            None => self
+                .scenery
+                .as_mut()
+                .map(|s| &mut s.velodrome)
+                .map(|(_, life)| life),
         };
         if self.args.still_life {
             // `--still-life`: nothing lives, and nothing is asked of it.
@@ -2067,14 +1973,14 @@ impl INode3D for RustineGame {
                 conditions.rain,
             );
         }
-        if let Some(camera) = &mut self.camera {
+        if let Some(camera) = self.scenery.as_mut().map(|s| &mut s.camera) {
             camera.set_position(vector(eye));
             camera.set_quaternion(quaternion(looking_to(target - eye, Vec3::Y)));
             if (camera.get_fov() - fov).abs() > 1e-3 {
                 camera.set_fov(fov);
             }
         }
-        if let Some(body) = &mut self.body {
+        if let Some(body) = self.scenery.as_mut().map(|s| &mut s.body) {
             let shown = self.photo.as_ref().is_none_or(|photo| photo.rider);
             if body.root.is_visible() != shown {
                 body.root.set_visible(shown);
@@ -2140,7 +2046,10 @@ impl INode3D for RustineGame {
         // them, while riding. Their banners light up as it gets dark.
         let dim = painted_dim(&self.daylight());
         let looked = self.inspection.as_ref().map(Inspection::laps);
-        match (&mut self.course, &mut self.scoreboard) {
+        match (
+            &mut self.course,
+            self.scenery.as_mut().map(|s| &mut s.scoreboard),
+        ) {
             (Some(course), _) => {
                 if let Some(board) = &mut course.board {
                     let laps =
@@ -2167,7 +2076,12 @@ impl INode3D for RustineGame {
         }
         // The velodrome's big screen, while it is there to be seen: the
         // ride's laps, the track's times, and the rider filmed.
-        if let Some(screen) = self.big_screen.as_mut().filter(|_| self.course.is_none()) {
+        if let Some(screen) = self
+            .scenery
+            .as_mut()
+            .map(|s| &mut s.big_screen)
+            .filter(|_| self.course.is_none())
+        {
             use rustine_game::big_screen::{self as big, Has, Page, Shown};
             self.menus.want_track_board(self.config.token.as_deref());
             let on_track = riding && self.inspection.is_none();
@@ -2231,7 +2145,7 @@ impl INode3D for RustineGame {
                 self.notes = Some((key, rustine_game::hud_road::Notes::of(route)));
             }
         }
-        if let Some(view) = &mut self.hud {
+        if let Some(view) = self.scenery.as_mut().map(|s| &mut s.hud) {
             let shown = riding && !self.args.clean && self.photo.is_none();
             view.layer.set_visible(shown);
             if shown {
@@ -2293,7 +2207,11 @@ impl INode3D for RustineGame {
                 video.details && !self.args.clean,
             );
             // In a ride, under what the HUD has in the corner.
-            let corner = self.hud.as_ref().map_or(0.0, |hud| hud.corner);
+            let corner = self
+                .scenery
+                .as_ref()
+                .map(|s| &s.hud)
+                .map_or(0.0, |hud| hud.corner);
             fps.show(
                 shown,
                 self.presence.talk(),
@@ -2489,7 +2407,7 @@ impl RustineGame {
             Pressed::Took(Item::View(view)) => {
                 let _ = Change::Hud(HudChange::Camera(view)).apply(&mut self.config);
                 let _ = self.config.save();
-                if let Some(hud) = &mut self.hud {
+                if let Some(hud) = self.scenery.as_mut().map(|s| &mut s.hud) {
                     hud.took(view);
                 }
                 true
@@ -2497,7 +2415,7 @@ impl RustineGame {
             Pressed::Took(Item::Emote(emote)) => {
                 self.presence.emote(emote);
                 self.my_emote = Some((emote, self.seconds));
-                if let Some(hud) = &mut self.hud {
+                if let Some(hud) = self.scenery.as_mut().map(|s| &mut s.hud) {
                     hud.sent(emote);
                 }
                 true
@@ -2615,48 +2533,140 @@ impl RustineGame {
         )
     }
 
-    /// The velodrome, in a season, with its scoreboard and its big screen.
-    fn velodrome_drawn(&mut self, materials: &Materials, look: Look) -> Drawn {
-        Self::with_scoreboard(&mut self.scoreboard, &mut self.big_screen, materials, look)
+    /// What the game draws of its world, made and put under the game's
+    /// node, its clock started again: in `ready` today.
+    fn build_scenery(&mut self, picture: &Picture) {
+        let mut root = Node3D::new_alloc();
+        root.set_name("Scenery");
+        self.base_mut().add_child(&root);
+        let mut materials = Materials::new();
+        materials.windy = picture.wind && !self.args.calm;
+        let models = Models::new(&materials.lit);
+        let (drawn, scoreboard, big_screen) = Scenery::velodrome(&materials, self.velodrome_look());
+        let life = Life::velodrome(&models);
+        root.add_child(&drawn.root);
+        root.add_child(&life.root);
+        let mut sound = crate::sound::Sound::new();
+        root.add_child(&sound.node());
+        sound.start();
+        let car_lamps = [models.lamp.clone(), models.rear_lamp.clone()];
+        // The rain and, in winter, the snow: drops and flakes of their
+        // own in the full picture, layers of them otherwise.
+        let mut falling = Falling::new();
+        falling.of_their_own(self.drops_of_their_own(picture));
+        root.add_child(&falling.root);
+        // A storm's bolts of lightning, glowing, far off.
+        let bolts = Scenery::bolts(weather::BOLTS, |node| root.add_child(node));
+        let look = self.config.appearance.unwrap_or_default();
+        let riders = crate::mesh::riders();
+        let body = Body::new(&Colors::from(&look), &riders);
+        root.add_child(&body.root);
+
+        self.clock = Clock::starting(
+            self.args.hour,
+            self.config.ambiance.start_hour,
+            self.season(),
+        );
+        let mut light = Light::new();
+        if self.args.no_shadows {
+            light.shadowless();
+        }
+        light.picture(picture);
+        root.add_child(&light.sun);
+        root.add_child(&light.node);
+        light.set(&self.daylight(), self.haze(), 0.0);
+        let night_lights = NightLights::new();
+        root.add_child(&night_lights.root);
+        let mut camera = Camera3D::new_alloc();
+        camera.set_fov(FOV_DEG);
+        camera.set_near(0.1);
+        camera.set_far(6000.0);
+        root.add_child(&camera);
+        camera.make_current();
+        let together = Together::new(&riders);
+        root.add_child(&together.root);
+        let companions = Companions::new(&riders);
+        root.add_child(&companions.root);
+        let hud = HudView::new();
+        root.add_child(&hud.layer);
+        let rush = RushView::new();
+        root.add_child(&rush.layer);
+        self.scenery = Some(Scenery {
+            root,
+            materials,
+            models,
+            riders: (riders, true),
+            velodrome: (drawn, life),
+            scoreboard,
+            big_screen,
+            falling,
+            bolts,
+            body,
+            light,
+            night_lights,
+            camera,
+            together,
+            companions,
+            sound,
+            car_lamps,
+            hud,
+            rush,
+        });
     }
 
-    fn with_scoreboard(
-        scoreboard: &mut Option<BoardView>,
-        big_screen: &mut Option<ScreenView>,
-        materials: &Materials,
-        look: Look,
-    ) -> Drawn {
-        let mut drawn = Drawn::velodrome(materials, look);
-        let board = BoardView::new(&LapBoard::velodrome(), &materials.lit);
-        drawn.root.add_child(&board.root);
-        *scoreboard = Some(board);
-        let screen = ScreenView::new(&materials.lit);
-        drawn.root.add_child(&screen.root);
-        *big_screen = Some(screen);
-        drawn
+    /// The world let go, the game going on without it (its menus, its
+    /// devices, what it asks the server): a loading stops, and a ride on
+    /// its way ends first, kept as when the game ends. What the threads
+    /// keep of Godot to draw it (the flags, the riders' pictures, the
+    /// poster of a loading) goes with it, made again when asked.
+    fn free_world(&mut self) {
+        self.stop_loading();
+        if self.course.is_some() || self.menus.screen == Screen::Ride {
+            self.leave_ride();
+        }
+        self.leave_photo();
+        if let Some(scenery) = self.scenery.take() {
+            scenery.free();
+        }
+        crate::flags::forget();
+        crate::menus::screens::avatar::forget();
+        crate::menus::screens::loading::forget();
+    }
+
+    /// `--rebuild-world N`: the world let go, then made again, three
+    /// seconds apart, N times; the log says what the game holds each time.
+    #[cfg(debug_assertions)]
+    fn rebuild_world_on(&mut self) {
+        let Some(left) = self.args.rebuild_world else {
+            return;
+        };
+        if self.seconds < self.rebuilt_at + 3.0 {
+            return;
+        }
+        self.rebuilt_at = self.seconds;
+        if self.scenery.is_some() {
+            info!(
+                "rebuild-world: before letting go, {}",
+                crate::scenery::held()
+            );
+            self.free_world();
+        } else {
+            info!("rebuild-world: let go, {}", crate::scenery::held());
+            let picture = Picture::of(
+                self.args.low || self.config.low_graphics,
+                &self.config.video,
+            );
+            self.build_scenery(&picture);
+            self.args.rebuild_world = left.checked_sub(1).filter(|left| *left > 0);
+            info!("rebuild-world: made again, {} more", left - 1);
+        }
     }
 
     /// The velodrome made again: another season.
     fn velodrome_again(&mut self) {
         let look = self.velodrome_look();
-        self.velodrome_in(look);
-    }
-
-    /// The velodrome made again in `look`.
-    fn velodrome_in(&mut self, look: Look) {
-        let Some(materials) = self.materials.clone() else {
-            return;
-        };
-        if let Some((drawn, _)) = &mut self.velodrome {
-            let shown = drawn.root.is_visible();
-            let mut again =
-                Self::with_scoreboard(&mut self.scoreboard, &mut self.big_screen, &materials, look);
-            again.root.set_visible(shown);
-            let old = std::mem::replace(drawn, again);
-            let mut root = old.root;
-            root.queue_free();
-            let new_root = drawn.root.clone();
-            self.base_mut().add_child(&new_root);
+        if let Some(scenery) = &mut self.scenery {
+            scenery.velodrome_in(look);
         }
     }
 
@@ -2797,7 +2807,10 @@ impl RustineGame {
                 }
             }
         }
-        let (Some(placing), Some(material)) = (&mut self.placing, &self.materials) else {
+        let (Some(placing), Some(material)) = (
+            &mut self.placing,
+            self.scenery.as_ref().map(|s| &s.materials),
+        ) else {
             return;
         };
         if !placing.step(material, until) {
@@ -2811,9 +2824,11 @@ impl RustineGame {
             self.route_ready = true;
             return;
         }
-        let (Some(placing), Some(material), Some(models)) =
-            (self.placing.take(), &self.materials, &self.models)
-        else {
+        let (Some(placing), Some(material), Some(models)) = (
+            self.placing.take(),
+            self.scenery.as_ref().map(|s| &s.materials),
+            self.scenery.as_ref().map(|s| &s.models),
+        ) else {
             return;
         };
         let course = placing.finish(material, models);
@@ -2829,7 +2844,7 @@ impl RustineGame {
     fn enter_ride(&mut self) {
         self.telemetry.ride_started();
         let route = self.course.as_ref().map(|course| course.route.clone());
-        if let Some((drawn, life)) = &mut self.velodrome {
+        if let Some((drawn, life)) = self.scenery.as_mut().map(|s| &mut s.velodrome) {
             let shown = route.is_none();
             drawn.root.set_visible(shown);
             life.root.set_visible(shown);
@@ -3007,9 +3022,11 @@ impl RustineGame {
     /// velodrome hidden, the rider onto the road as they were riding, and
     /// the ride kept from there.
     fn onto_route(&mut self) {
-        let (Some(placing), Some(material), Some(models)) =
-            (self.placing.take(), &self.materials, &self.models)
-        else {
+        let (Some(placing), Some(material), Some(models)) = (
+            self.placing.take(),
+            self.scenery.as_ref().map(|s| &s.materials),
+            self.scenery.as_ref().map(|s| &s.models),
+        ) else {
             return;
         };
         // The warm-up's laps, when kept: a ride of their own, over.
@@ -3025,7 +3042,7 @@ impl RustineGame {
         let route = course.route.clone();
         self.course = Some(course);
         self.route_ready = false;
-        if let Some((drawn, life)) = &mut self.velodrome {
+        if let Some((drawn, life)) = self.scenery.as_mut().map(|s| &mut s.velodrome) {
             drawn.root.set_visible(false);
             life.root.set_visible(false);
         }
@@ -3093,7 +3110,9 @@ impl RustineGame {
             .session
             .laps_ridden(self.course.as_ref().map(|course| &*course.route));
         self.leave_photo();
-        self.reseason = None;
+        if let Some(re) = self.reseason.take() {
+            re.free();
+        }
         self.photo_weather = None;
         self.warm_up = None;
         self.join = None;
@@ -3130,7 +3149,7 @@ impl RustineGame {
         if let Some(course) = self.course.take() {
             course.free();
         }
-        if let Some((drawn, life)) = &mut self.velodrome {
+        if let Some((drawn, life)) = self.scenery.as_mut().map(|s| &mut s.velodrome) {
             drawn.root.set_visible(true);
             life.root.set_visible(true);
         }
@@ -3535,7 +3554,7 @@ impl RustineGame {
                 let mut look = self.config.appearance.unwrap_or_default();
                 part.of(&mut look).0 = hex;
                 self.config.appearance = Some(look);
-                if let Some(body) = &mut self.body {
+                if let Some(body) = self.scenery.as_mut().map(|s| &mut s.body) {
                     body.recolor(&Colors::from(&look));
                 }
             }
@@ -3544,7 +3563,7 @@ impl RustineGame {
                 let mut look = self.config.appearance.unwrap_or_default();
                 look.pattern = pattern;
                 self.config.appearance = Some(look);
-                if let Some(body) = &mut self.body {
+                if let Some(body) = self.scenery.as_mut().map(|s| &mut s.body) {
                     body.recolor(&Colors::from(&look));
                 }
             }
@@ -3552,7 +3571,7 @@ impl RustineGame {
                 let mut look = self.config.appearance.unwrap_or_default();
                 look.brakes = brakes;
                 self.config.appearance = Some(look);
-                if let Some(body) = &mut self.body {
+                if let Some(body) = self.scenery.as_mut().map(|s| &mut s.body) {
                     body.recolor(&Colors::from(&look));
                 }
             }
@@ -3722,24 +3741,22 @@ impl RustineGame {
                 // Followed at once.
                 if change.video() {
                     let picture = self.make_picture();
-                    if let Some(light) = &mut self.light {
+                    if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
                         light.picture(&picture);
                     }
                     let own = self.drops_of_their_own(&picture);
-                    if let Some(falling) = &mut self.falling {
+                    if let Some(falling) = self.scenery.as_mut().map(|s| &mut s.falling) {
                         falling.of_their_own(own);
                     }
                     // What sways in the wind, or no longer.
                     let windy = picture.wind && !self.args.calm;
-                    if let Some(materials) = &mut self.materials
-                        && materials.windy != windy
+                    if let Some(scenery) = &mut self.scenery
+                        && scenery.materials.windy != windy
                     {
-                        materials.windy = windy;
-                        if let Some((drawn, _)) = &mut self.velodrome {
-                            drawn.blown(materials);
-                        }
+                        scenery.materials.windy = windy;
+                        scenery.velodrome.0.blown(&scenery.materials);
                         if let Some(course) = &mut self.course {
-                            course.drawn.blown(materials);
+                            course.drawn.blown(&scenery.materials);
                         }
                     }
                 }
@@ -3888,16 +3905,13 @@ impl RustineGame {
     /// The HUD made again, in its place under the menus: its colours are
     /// made for how the window mixes them.
     fn hud_again(&mut self) {
-        let Some(old) = self.hud.take() else {
+        let Some(scenery) = &mut self.scenery else {
             return;
         };
-        let at = old.layer.get_index();
-        let mut layer = old.layer;
-        layer.queue_free();
         let hud = HudView::new();
-        self.base_mut().add_child(&hud.layer);
-        self.base_mut().move_child(&hud.layer, at);
-        self.hud = Some(hud);
+        scenery.root.add_child(&hud.layer);
+        let mut layer = std::mem::replace(&mut scenery.hud, hud).layer;
+        layer.queue_free();
     }
 
     /// What the screen the window is on says of its high dynamic range,
@@ -4254,7 +4268,7 @@ impl RustineGame {
             let mut viewport = shot.viewport;
             viewport.queue_free();
         }
-        if let Some(light) = &mut self.light {
+        if let Some(light) = self.scenery.as_mut().map(|s| &mut s.light) {
             light.unphoto();
         }
         (self.photo_report, self.photo_report_handed) = (None, false);
@@ -4342,7 +4356,8 @@ impl RustineGame {
         if self.shooting.is_some() {
             return;
         }
-        let (Some(photo), Some(camera)) = (&self.photo, &self.camera) else {
+        let (Some(photo), Some(camera)) = (&self.photo, self.scenery.as_ref().map(|s| &s.camera))
+        else {
             return;
         };
         let website = photo.for_website();
@@ -4384,7 +4399,7 @@ impl RustineGame {
         lens.set_far(camera.get_far());
         // The lens's blur is so many pixels: as many more as the picture
         // has, for the same picture.
-        if let Some(light) = &self.light {
+        if let Some(light) = self.scenery.as_ref().map(|s| &s.light) {
             let screen = window.y.max(1) as f32
                 * self
                     .base()
@@ -4519,12 +4534,16 @@ impl RustineGame {
         self.since_painted = PAINT_EVERY_S;
         if self.course.is_none() {
             // The velodrome: made again at once, small as it is.
-            self.velodrome_in(look);
+            if let Some(scenery) = &mut self.scenery {
+                scenery.velodrome_in(look);
+            }
             self.ride_look = look;
             return;
         }
         if look == self.ride_look {
-            self.reseason = None;
+            if let Some(re) = self.reseason.take() {
+                re.free();
+            }
             return;
         }
         let Some(path) = self.ride_path.clone() else {
@@ -4559,10 +4578,15 @@ impl RustineGame {
         if let Some(why) = failed {
             warn!("photo mode, another season: {why}");
             self.photo_note = Some(tr!("photo.failed", why = why));
-            self.reseason = None;
+            if let Some(re) = self.reseason.take() {
+                re.free();
+            }
             return;
         }
-        let (Some(material), Some(re)) = (&self.materials, &mut self.reseason) else {
+        let (Some(material), Some(re)) = (
+            self.scenery.as_ref().map(|s| &s.materials),
+            &mut self.reseason,
+        ) else {
             return;
         };
         let Some(placing) = &mut re.placing else {
@@ -4582,7 +4606,10 @@ impl RustineGame {
         else {
             return;
         };
-        let (Some(material), Some(models)) = (&self.materials, &self.models) else {
+        let (Some(material), Some(models)) = (
+            self.scenery.as_ref().map(|s| &s.materials),
+            self.scenery.as_ref().map(|s| &s.models),
+        ) else {
             return;
         };
         let course = placing.finish(material, models);
@@ -5119,12 +5146,16 @@ mod tests {
     /// Every file of the shell whose threads keep something of Godot has
     /// it let go when the game leaves the tree: else Windows unloads the
     /// library after Godot has stopped, and the game panics as it closes.
+    /// And when the world is let go: else what it drew stays.
     #[test]
     fn kept_by_threads_is_let_go_at_exit() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let game = std::fs::read_to_string(src.join("game.rs")).unwrap();
-        let start = game.find("fn exit_tree").unwrap();
-        let exit_tree = &game[start..start + game[start..].find("\n    }\n").unwrap()];
+        let body = |name: &str| {
+            let start = game.find(&format!("fn {name}(")).unwrap();
+            game[start..start + game[start..].find("\n    }\n").unwrap()].to_string()
+        };
+        let (exit_tree, free_world) = (body("exit_tree"), body("free_world"));
         let mut files = vec![src.clone()];
         let mut checked = 0;
         while let Some(path) = files.pop() {
@@ -5148,6 +5179,7 @@ mod tests {
                 .replace(['/', '\\'], "::");
             let call = format!("crate::{module}::forget();");
             assert!(exit_tree.contains(&call), "exit_tree must call {call}");
+            assert!(free_world.contains(&call), "free_world must call {call}");
             checked += 1;
         }
         assert!(checked >= 3, "{checked} files keep textures");
