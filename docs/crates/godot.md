@@ -76,7 +76,21 @@ locker:
 `menus/tabs.rs` in `crates/game`, `screens/bar.rs`; a page wider than
 the window takes its room from the margins, and never pushes the bar's
 last buttons off the screen, `ui::Shell`), what comes before
-an account or stops it all in a panel in the middle, over the world
+an account on the Accueil (`menus/splash.rs`, `Context::on_splash`:
+the choice of a server, signing in, making an account, what a server
+asks then, and the settings without an account; a column of cream with
+the logo, the game's line and the screen's panel as it is, made on
+paper, `ui::OnPaper`, which gives the ink pages' colours their
+counterparts on cream, and a theme of its own; hills at its foot that
+sway a little; and three bands cut aslant, `Polygon2D`s that clip what
+they hold, where the pictures run past like a film, the middle one the
+other way, their place from the clock, so that a page built again goes
+on where it was: the home page's pictures of the server the game goes
+to, `rustine_game::home_shots`, and the game's own while it has fewer
+than six, `assets/splash/`, captured by `scripts/make-splash.sh`;
+decoded once, those that arrive two a frame and shown once all are,
+let go with the world, `splash::forget`), what stops it all in a
+panel in the middle, over the world
 blurred (`ui::backdrop`; not in the locker, where the rider turns),
 the devices in a corner changed in place (`menus/devices.rs`), and so
 is what changes as it goes, a bar and its words (`screens::Live`: an
@@ -161,11 +175,15 @@ materials and the models, the light, the night's lights, the rain and
 the snow, the bolts, the rider, the others, the camera, the sound, the
 HUD and the speed camera's blur, all under one node (`Scenery`) of
 `RustineGame`'s. `build_scenery` makes it and starts the world's
-clock again; `free_world` lets it go (a loading stops, a ride on its
+clock again, once a page wants it (`arrive`: the Accueil has none, and
+says hello a few frames before, `greeted`, as the frame that makes it
+stands still); `free_world` lets it go (a loading stops, a ride on its
 way ends first and is kept, the photo mode closes; then the node with
 all under it, and the textures threads keep: the same `forget()`s as
-`exit_tree`, `kept_by_threads_is_let_go_at_exit` holds both), while
-the menus, the devices and what is asked of the server go on. Its
+`exit_tree`, `kept_by_threads_is_let_go_at_exit` holds both), back on
+the Accueil without anyone in (what a server asks of someone in, their
+vault or a second factor, leaves it), while the menus, the devices and
+what is asked of the server go on. Its
 `free` names every part, so that a part added is thought of there:
 whatever does not hang from its node would stay. A ride's own things
 (its route's world, `course.rs`; its pacers; the names painted on its

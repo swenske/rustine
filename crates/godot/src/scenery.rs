@@ -11,8 +11,7 @@
 //! its road) is the ride's, and goes with it, before this.
 
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
-use godot::classes::performance::Monitor;
-use godot::classes::{Camera3D, MeshInstance3D, Node3D, Performance, StandardMaterial3D};
+use godot::classes::{Camera3D, MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::prelude::*;
 use rustine_game::lap_board::LapBoard;
 use rustine_game::season::Look;
@@ -139,8 +138,11 @@ impl Scenery {
 }
 
 /// What the game holds, for the log: its nodes (those out of the tree
-/// apart), its objects, and the video memory it uses.
+/// apart), its objects, and the video memory it uses (`--rebuild-world`).
+#[cfg(debug_assertions)]
 pub fn held() -> String {
+    use godot::classes::Performance;
+    use godot::classes::performance::Monitor;
     let p = Performance::singleton();
     format!(
         "{} nodes ({} out of the tree), {} objects, {} resources, video memory {:.0} MB",

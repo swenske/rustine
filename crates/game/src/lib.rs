@@ -27,6 +27,7 @@ pub mod ftp_test;
 pub mod geometry;
 pub mod gpu;
 pub mod heritage;
+pub mod home_shots;
 pub mod hud;
 pub mod hud_layout;
 pub mod hud_road;

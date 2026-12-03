@@ -31,6 +31,7 @@ use godot::classes::{
 };
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
+use rustine_game::api::normalize_server;
 use rustine_game::args::Args;
 use rustine_game::camera::{self, Keeper};
 use rustine_game::company::Company;
@@ -39,6 +40,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::ftp_test::FtpTest;
 use rustine_game::gpu::{self, Cards};
+use rustine_game::home_shots::HomeShots;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
 use rustine_game::lap_board::laps_done;
@@ -177,6 +179,7 @@ pub struct RustineGame {
     /// What the game draws of its world, once there is one, and when it
     /// was last let go or made again by `--rebuild-world`.
     scenery: Option<Scenery>,
+    #[cfg(debug_assertions)]
     rebuilt_at: f64,
     /// The ride on a route, while there is one.
     course: Option<Course>,
@@ -272,8 +275,10 @@ pub struct RustineGame {
     /// were put back on Vulkan for it.
     fell_back: bool,
     driver_undone: bool,
-    /// Frames were drawn: a trial of a card is over.
+    /// Frames were drawn, of the world too: a trial of a card is over.
     drawn: bool,
+    /// The frame the world was first made at.
+    world_since: Option<i32>,
     /// The photo mode of a route looked over, while it is on, its panel,
     /// what was asked of it since the last frame, what it last said, and
     /// a picture on its way (`photo.rs`).
@@ -289,6 +294,12 @@ pub struct RustineGame {
     photo_report_handed: bool,
     /// The route's world made again in another season, on its way.
     reseason: Option<Reseason>,
+    /// The home page's pictures of the server the game goes to, which the
+    /// Accueil shows (`menus/splash.rs`).
+    home_shots: HomeShots,
+    /// The frame from which the Accueil says hello, while the world is
+    /// made: a page that wants the world waits for it.
+    hello: Option<u64>,
     /// The weather the photo mode holds.
     photo_weather: Option<Kind>,
     /// The right button held: the mouse turns the camera.
@@ -380,6 +391,7 @@ impl INode3D for RustineGame {
             crashed: false,
             screen_before: None,
             scenery: None,
+            #[cfg(debug_assertions)]
             rebuilt_at: 0.0,
             session: RideSession::default(),
             course: None,
@@ -428,6 +440,7 @@ impl INode3D for RustineGame {
             fell_back: false,
             driver_undone: false,
             drawn: false,
+            world_since: None,
             photo: None,
             photo_view: None,
             photo_asks: Vec::new(),
@@ -436,6 +449,8 @@ impl INode3D for RustineGame {
             photo_report: None,
             photo_report_handed: false,
             reseason: None,
+            home_shots: HomeShots::none(),
+            hello: None,
             photo_weather: None,
             turning: false,
             ride_path: None,
@@ -555,7 +570,8 @@ impl INode3D for RustineGame {
         }
         self.base_mut().add_child(&fps.layer);
         self.fps = Some(fps);
-        self.build_scenery(&picture);
+        // The world comes once a page wants it (`arrive`): none on the
+        // Accueil.
 
         // The routes of this computer, then the server's kept here, and the
         // col the game makes.
@@ -660,6 +676,7 @@ impl INode3D for RustineGame {
             let server = self.args.server.clone();
             self.menus.start(&mut self.config, server.as_deref());
         }
+        self.home_shots_of(&self.menus.server.clone());
         let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
         if !self.updater.busy() {
             self.updater.start(check, self.args.unattended_update);
@@ -672,6 +689,11 @@ impl INode3D for RustineGame {
     /// pictures) go while Godot is still there: let go when the library is
     /// unloaded, after it, they made the game panic as it closed.
     fn exit_tree(&mut self) {
+        // Closed from the Accueil, its world never made: it drew, and the
+        // card it was tried on stays.
+        if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
+            gpu::end_trial();
+        }
         self.stop_loading();
         if self.course.is_some() || self.menus.screen == Screen::Ride {
             self.leave_ride();
@@ -683,6 +705,7 @@ impl INode3D for RustineGame {
         crate::flags::forget();
         crate::menus::screens::avatar::forget();
         crate::menus::screens::loading::forget();
+        crate::menus::splash::forget();
     }
 
     /// F11, or Alt and Enter: the whole screen or a window, before the
@@ -944,8 +967,25 @@ impl INode3D for RustineGame {
         self.seconds += delta;
         #[cfg(debug_assertions)]
         self.rebuild_world_on();
+        // The Accueil's pictures: those that came, those of a server the
+        // game reached.
+        let arrived = self.home_shots.arrived();
+        if !arrived.is_empty() {
+            crate::menus::splash::arrived(arrived);
+        }
+        crate::menus::splash::step();
+        if let Some(server) = self.config.server.clone()
+            && normalize_server(&server) != self.home_shots.server()
+        {
+            self.home_shots_of(&server);
+        }
         // The card the settings name has drawn: its trial is over.
-        if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
+        // Its world drawn too: the Accueil draws none, and a card that
+        // draws it but not the world is no card to keep.
+        let world_drawn = self
+            .world_since
+            .is_some_and(|from| Engine::singleton().get_frames_drawn() >= from + 3);
+        if !self.drawn && world_drawn {
             self.drawn = true;
             if let Some(tried) = gpu::end_trial() {
                 info!(
@@ -1073,7 +1113,7 @@ impl INode3D for RustineGame {
         }
         // What a change of screen does, once.
         let screen = self.menus.screen;
-        if self.screen_before != Some(screen) {
+        if self.screen_before != Some(screen) && self.greeted() {
             // The passwords shown by the eye are hidden again.
             self.menus.hide_passwords();
             self.arrive(screen);
@@ -2197,6 +2237,7 @@ impl INode3D for RustineGame {
                 low_forced: self.args.low,
                 updater: &self.updater,
                 now: rustine_game::clock::now(),
+                hello: self.hello.is_some(),
             };
             view.show(&context, size);
         }
@@ -2467,11 +2508,46 @@ impl RustineGame {
         }
     }
 
+    /// Whether the screen up may be arrived on: from the Accueil to a page
+    /// that wants the world, once the Accueil has said hello, a few frames
+    /// (the world is made in one, which stands still meanwhile).
+    fn greeted(&mut self) -> bool {
+        let wants_world = self.scenery.is_none()
+            && self.screen_before.is_some()
+            && !crate::menus::screens::on_splash(&self.menus, self.args.demo);
+        if !wants_world {
+            self.hello = None;
+            return true;
+        }
+        let drawn = Engine::singleton().get_frames_drawn().max(0) as u64;
+        match self.hello {
+            None => {
+                self.hello = Some(drawn);
+                false
+            }
+            Some(from) if drawn >= from + 4 => {
+                self.hello = None;
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
     /// What arriving on a screen does.
     fn arrive(&mut self, screen: Screen) {
         // Which screens followed one another, in the log: what a player
         // saw, when they say something did not show.
         info!(from = ?self.screen_before, "screen: {screen:?}");
+        // The world, from the first page that wants it: the Accueil has
+        // none.
+        let on_splash = crate::menus::screens::on_splash(&self.menus, self.args.demo);
+        if self.scenery.is_none() && !on_splash {
+            let picture = Picture::of(
+                self.args.low || self.config.low_graphics,
+                &self.config.video,
+            );
+            self.build_scenery(&picture);
+        }
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
         if screen == Screen::Ride {
             // A warm-up first: the route starts on its way, under the
@@ -2511,6 +2587,12 @@ impl RustineGame {
             Screen::Routes => self.shared.try_again(),
             _ => {}
         }
+        // Back on the Accueil without anyone in: the world goes, until a
+        // page wants it again. What a server asks of someone in (their
+        // vault, a second factor) leaves it.
+        if on_splash && self.menus.user.is_none() && self.scenery.is_some() {
+            self.free_world();
+        }
     }
 
     /// The season of this run: the command line's (`--season`), else the
@@ -2534,8 +2616,12 @@ impl RustineGame {
     }
 
     /// What the game draws of its world, made and put under the game's
-    /// node, its clock started again: in `ready` today.
+    /// node, its clock started again: once a page wants it.
     fn build_scenery(&mut self, picture: &Picture) {
+        let began = std::time::Instant::now();
+        if self.world_since.is_none() {
+            self.world_since = Some(Engine::singleton().get_frames_drawn());
+        }
         let mut root = Node3D::new_alloc();
         root.set_name("Scenery");
         self.base_mut().add_child(&root);
@@ -2612,6 +2698,15 @@ impl RustineGame {
             hud,
             rush,
         });
+        info!(ms = began.elapsed().as_millis() as u64, "the world: made");
+    }
+
+    /// The Accueil's pictures from now on: those kept for `server`, and
+    /// what it has new.
+    fn home_shots_of(&mut self, server: &str) {
+        let (shots, kept) = HomeShots::start(server);
+        crate::menus::splash::kept(kept);
+        self.home_shots = shots;
     }
 
     /// The world let go, the game going on without it (its menus, its
@@ -2631,6 +2726,7 @@ impl RustineGame {
         crate::flags::forget();
         crate::menus::screens::avatar::forget();
         crate::menus::screens::loading::forget();
+        crate::menus::splash::forget();
     }
 
     /// `--rebuild-world N`: the world let go, then made again, three

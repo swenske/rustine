@@ -614,6 +614,18 @@ velodrome's, its track's board, to the hundredth as its big screen
 says them (`big_screen::time_text`; to the tenth a lap kept before
 0.90), without ghosts.
 
+`home_shots.rs` brings the pictures the Accueil shows (`crates/godot`'s
+`menus/splash.rs`): the home page's of the server the game goes to
+(`GET /home/shots`), kept per server in the data directory
+(`home/<server>/`, its list and a file a picture, renamed into place),
+so that the next start shows them at once, and asked for again at
+every start and on reaching another server, on a thread: only what is
+new is fetched, what the server names no more is let go. A path of
+that server's own pictures only (`home_shots::accepted`: under
+`/img/`, plain letters, no step up), never an address, and only a WebP
+or a JPEG; a server that keeps none, or older than the list, leaves
+the game's own.
+
 `shared_routes.rs` brings the server's routes when a session starts:
 kept per server in the data directory (`routes/<server>/`), a file
 renamed into place only once it is byte for byte the one listed, and
@@ -729,8 +741,9 @@ second it sends (`Devices::heard`); where the computer has two graphics cards, t
 with, `Video::gpu`, none being Godot's choice, a dedicated card first:
 from the next start or at once with "Restart the game now",
 `rustine_game::gpu`; a game started on a card is a trial, marked
-beside the settings until it has drawn, and one that never drew
-undoes the choice, the page saying so; on Windows, what to draw with,
+beside the settings until it has drawn its world (the Accueil draws
+none: closed from it, the game drew, and the card stays), and one that
+never drew undoes the choice, the page saying so; on Windows, what to draw with,
 `Video::driver`, Vulkan or Direct3D 12 (`gpu::DriverChoice`: who never
 chose follows the game, whose own way is the one line of
 `godot/project.godot`; a pick is kept as said): the game starts again

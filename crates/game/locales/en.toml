@@ -1828,3 +1828,11 @@ times = "Best laps"
 recent = "Last 90 days"
 ever = "All time"
 live = "Live"
+
+[splash]
+# The Accueil's line, under the name: the website's too.
+tagline = "Indoor cycling, only prettier."
+# While the world is made, once a player is in.
+hello = "Hello {name}"
+hello_alone = "Hello"
+preparing = "The velodrome is getting ready…"

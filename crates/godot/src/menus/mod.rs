@@ -6,6 +6,7 @@
 
 pub mod devices;
 pub mod screens;
+pub mod splash;
 pub mod ui;
 
 use std::collections::hash_map::DefaultHasher;
@@ -449,6 +450,7 @@ impl MenusView {
         self.backdrop.set_visible(screen != Screen::Locker);
         let mut hasher = DefaultHasher::new();
         context.signature().hash(&mut hasher);
+        context.hello.hash(&mut hasher);
         (size.x as i32, size.y as i32).hash(&mut hasher);
         let signature = hasher.finish();
         if self.built == Some(signature) {

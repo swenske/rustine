@@ -93,6 +93,9 @@ pub struct Context<'a> {
     pub now: i64,
     /// What is read of the routes: their profiles.
     pub overviews: &'a Overviews,
+    /// The Accueil says hello while the world is made, once a player is
+    /// in (`game.rs`' `arrive`).
+    pub hello: bool,
 }
 
 /// The meta of what changes on a page as it goes, without the page being
@@ -464,6 +467,11 @@ impl Context<'_> {
             }
         }
         s
+    }
+
+    /// Whether the page comes before an account, on the Accueil.
+    pub fn on_splash(&self) -> bool {
+        on_splash(self.menus, self.demo)
     }
 
     /// Whether the page is an account's, in the frame of the bar: the
@@ -839,8 +847,51 @@ fn controller_hints(frame: &mut Frame, context: &Context) {
     f.add_child(&word(t("footer.controllers"), 13, SOFT));
 }
 
+/// Whether the screen up comes before an account, on the Accueil
+/// (`splash.rs`): the choice of a server, signing in, making an account,
+/// what a server asks then, and the settings without one. The game has
+/// no world there (`game.rs`' `arrive`).
+pub fn on_splash(m: &Menus, demo: bool) -> bool {
+    match m.screen {
+        Screen::Connect
+        | Screen::Setup
+        | Screen::Login
+        | Screen::Identity
+        | Screen::SecondFactor
+        | Screen::Enrol
+        | Screen::RecoveryKey
+        | Screen::VaultLocked
+        | Screen::Shield
+        | Screen::Register
+        | Screen::Account => true,
+        Screen::Settings => !m.with_account(demo),
+        _ => false,
+    }
+}
+
 /// The page of the screen that is up.
 pub fn page(context: &Context, actions: &Actions) -> Frame {
+    // Before an account, the Accueil around the screen's panel, which is
+    // made on paper.
+    if context.on_splash() || context.hello {
+        let frame = {
+            let _paper = super::ui::OnPaper::begin();
+            if context.hello {
+                Frame::Panel(super::splash::hello(context))
+            } else {
+                built(context, actions)
+            }
+        };
+        return match frame {
+            Frame::Panel(panel) => Frame::Splash(Box::new(super::splash::Splash::around(panel))),
+            other => other,
+        };
+    }
+    built(context, actions)
+}
+
+/// The page of the screen up, in its frame.
+fn built(context: &Context, actions: &Actions) -> Frame {
     // An update has the screen until it is done or declined, but never
     // during a ride.
     if let Some(panel) = update::update(context, actions) {

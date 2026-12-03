@@ -13,6 +13,11 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 ; scripts/make-icons.sh.
 config/icon="res://icon.png"
 config/windows_native_icon="res://icon.ico"
+; Before the game's first picture: the Accueil's cream and the logo at
+; its size (`crates/godot/src/menus/splash.rs`), not Godot's grey.
+boot_splash/bg_color=Color(0.949, 0.863, 0.702, 1)
+boot_splash/image="res://icon.png"
+boot_splash/stretch_mode=0
 
 [display]
 window/size/viewport_width=1600

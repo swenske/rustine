@@ -6,7 +6,7 @@
 //! [`Action`]s, taken in every frame; what can have the focus carries a
 //! key ([`FOCUS`]) for it to be given back when a page is built again.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -85,8 +85,56 @@ const PAGE_WIDTH: f32 = 1480.0;
 const PANEL_WIDTH: f32 = 500.0;
 
 pub fn rgb(hex: u32) -> Color {
-    let [_, r, g, b] = hex.to_be_bytes();
+    let [_, r, g, b] = papered(hex).to_be_bytes();
     Color::from_rgba8(r, g, b, 255)
+}
+
+thread_local! {
+    /// Whether the page being made is laid on paper, the Accueil's
+    /// (`splash.rs`): its colours are then those of [`papered`].
+    static ON_PAPER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While it lives, what is made is laid on paper: ink words on cream,
+/// fields of paper rimmed with ink, buttons of a darker cream.
+pub struct OnPaper(bool);
+
+impl OnPaper {
+    pub fn begin() -> Self {
+        Self(ON_PAPER.replace(true))
+    }
+}
+
+impl Drop for OnPaper {
+    fn drop(&mut self) {
+        ON_PAPER.set(self.0);
+    }
+}
+
+pub fn on_paper() -> bool {
+    ON_PAPER.get()
+}
+
+/// A colour of the ink pages as a page laid on paper has it: light and
+/// dark swap, what stands out darker to be read on cream.
+fn papered(hex: u32) -> u32 {
+    if !on_paper() {
+        return hex;
+    }
+    match hex {
+        TEXT => INK,
+        SOFT => 0x55566a,
+        INK | DEEP => PAPER,
+        PAPER | LINE => INK,
+        QUIET => 0xe8d2a8,
+        QUIET_HOVER => 0xdfc596,
+        0x55587a => 0xd4b984,
+        ERROR => 0xb3261e,
+        FOUND => 0x1f7a68,
+        0xf2937b => 0x9c3d27,
+        0x8a8798 | 0x7d7a8c => 0x8f8878,
+        other => other,
+    }
 }
 
 /// Whether the window's picture is kept as the light is (handed to a
@@ -109,7 +157,7 @@ pub fn is_light() -> bool {
 /// A colour of the menus, `alpha` see-through as a file keeps colours:
 /// as it was chosen, by eye, whatever the window mixes it as.
 pub fn rgba(hex: u32, alpha: u8) -> Color {
-    let [_, r, g, b] = hex.to_be_bytes();
+    let [_, r, g, b] = papered(hex).to_be_bytes();
     seen(Color::from_rgba8(r, g, b, alpha))
 }
 
@@ -881,9 +929,12 @@ impl Panel {
         root.set_mouse_filter(MouseFilter::IGNORE);
         let mut inside = column(6);
         inside.set_custom_minimum_size(Vector2::new(width, 0.0));
-        let mut name = strong("Rustine", 16, ACCENT);
-        name.add_theme_constant_override("outline_size", 0);
-        inside.add_child(&name);
+        // On paper, the Accueil's column says the name.
+        if !on_paper() {
+            let mut name = strong("Rustine", 16, ACCENT);
+            name.add_theme_constant_override("outline_size", 0);
+            inside.add_child(&name);
+        }
         let mut title = text(title, 30, TEXT);
         title.set_theme_type_variation(STRONG);
         inside.add_child(&title);
@@ -899,11 +950,16 @@ impl Panel {
         footer.add_theme_constant_override("separation", 14);
         inside.add_child(&footer);
         let mut panel = boxed(&inside, 232, 30.0);
-        let mut look = style(rgba(INK, 232), 18, 30.0);
-        look.set_shadow_color(Color::from_rgba8(0, 0, 0, 70));
-        look.set_shadow_size(28);
-        look.set_shadow_offset(Vector2::new(0.0, 8.0));
-        panel.add_theme_stylebox_override("panel", &look);
+        if on_paper() {
+            // Laid on the Accueil's cream, no card.
+            panel.add_theme_stylebox_override("panel", &StyleBoxEmpty::new_gd());
+        } else {
+            let mut look = style(rgba(INK, 232), 18, 30.0);
+            look.set_shadow_color(Color::from_rgba8(0, 0, 0, 70));
+            look.set_shadow_size(28);
+            look.set_shadow_offset(Vector2::new(0.0, 8.0));
+            panel.add_theme_stylebox_override("panel", &look);
+        }
         root.add_child(&panel);
         // Shown once it has its size.
         root.set_modulate(Color::from_rgba(1.0, 1.0, 1.0, 0.0));
@@ -921,7 +977,16 @@ impl Panel {
     /// Fits the panel in a picture `size` big, once filled: a long form on
     /// a small screen scrolls rather than leaving it.
     pub fn place(&mut self, size: Vector2) {
-        let room = (size.y - 260.0).max(160.0);
+        self.fit((size.y - 260.0).max(160.0));
+    }
+
+    /// How wide it is.
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// Fits the panel in `room` of height: what it holds beyond scrolls.
+    pub fn fit(&mut self, room: f32) {
         let wanted = self.body.get_combined_minimum_size().y;
         self.scroll
             .set_custom_minimum_size(Vector2::new(self.width, wanted.min(room)));
@@ -939,6 +1004,8 @@ pub enum Frame {
     Panel(Panel),
     /// A route on its way: its poster (`screens/loading.rs`).
     Poster(Box<super::screens::loading::Poster>),
+    /// Before an account: the Accueil, around a panel (`splash.rs`).
+    Splash(Box<super::splash::Splash>),
 }
 
 impl Frame {
@@ -947,6 +1014,7 @@ impl Frame {
             Frame::Shell(shell) => shell.root.clone(),
             Frame::Panel(panel) => panel.root.clone(),
             Frame::Poster(poster) => poster.root.clone(),
+            Frame::Splash(splash) => splash.root.clone(),
         }
     }
 
@@ -955,6 +1023,7 @@ impl Frame {
             Frame::Shell(shell) => &mut shell.footer,
             Frame::Panel(panel) => &mut panel.footer,
             Frame::Poster(poster) => &mut poster.footer,
+            Frame::Splash(splash) => &mut splash.panel.footer,
         }
     }
 
@@ -963,11 +1032,13 @@ impl Frame {
             Frame::Shell(shell) => shell.place(size),
             Frame::Panel(panel) => panel.place(size),
             Frame::Poster(poster) => poster.place(size),
+            Frame::Splash(splash) => splash.place(size),
         }
     }
 
     /// Whether it is shown at its size: a panel once its words are laid
-    /// out, anything else at once.
+    /// out, anything else at once (the Accueil too, which covers all: its
+    /// form shows once laid out).
     pub fn settled(&self) -> bool {
         match self {
             Frame::Panel(panel) => panel.settled,

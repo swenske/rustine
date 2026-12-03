@@ -373,6 +373,39 @@ impl Client {
         )
     }
 
+    /// The home page's pictures, which the Accueil shows before anyone is
+    /// in (`crate::home_shots`): a 404 from a server older than them.
+    pub fn home_shots(&self) -> Result<Vec<rustine_net::home::Shown>, ApiError> {
+        self.get("/home/shots", None)
+    }
+
+    /// One of the website's own pictures, at `path` of the server (not of
+    /// its API): only a path `home_shots::accepted` takes, up to the size
+    /// of one of the home page's.
+    pub fn website_picture(&self, path: &str) -> Result<Vec<u8>, ApiError> {
+        if !crate::home_shots::accepted(path) {
+            return Err(ApiError::NotRustine);
+        }
+        let mut resp = self
+            .agent
+            .get(&format!("{}{path}", self.base))
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(ApiError::Refused {
+                status,
+                code: None,
+                message: String::new(),
+            });
+        }
+        resp.body_mut()
+            .with_config()
+            .limit(rustine_net::home::MAX_SHOT_BYTES as u64)
+            .read_to_vec()
+            .map_err(|e| ApiError::Network(e.to_string()))
+    }
+
     /// What a path of the API answers, as it is, up to `limit` bytes.
     fn bytes(&self, path: &str, token: &str, limit: u64) -> Result<Vec<u8>, ApiError> {
         let mut resp = self

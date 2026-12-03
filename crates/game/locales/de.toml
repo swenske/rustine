@@ -1828,3 +1828,11 @@ times = "Beste Runden"
 recent = "Letzte 90 Tage"
 ever = "Allzeit"
 live = "Live"
+
+[splash]
+# The Accueil's line, under the name: the website's too.
+tagline = "Rollentraining, nur schöner."
+# While the world is made, once a player is in.
+hello = "Hallo {name}"
+hello_alone = "Hallo"
+preparing = "Das Velodrom wird vorbereitet…"

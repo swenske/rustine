@@ -1,1 +1,2 @@
+👋 A new welcome screen: you sign in before entering the game, with your server's website pictures rolling by.
 🔧 Fixed: railway overhead wires carry on over bridges; no tree stands in front of a tunnel's entrance any more.

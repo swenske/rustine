@@ -1829,3 +1829,11 @@ times = "Meilleurs tours"
 recent = "90 derniers jours"
 ever = "Depuis toujours"
 live = "Direct"
+
+[splash]
+# The Accueil's line, under the name: the website's too.
+tagline = "Le home trainer, en plus joli."
+# While the world is made, once a player is in.
+hello = "Bonjour {name}"
+hello_alone = "Bonjour"
+preparing = "Le vélodrome se prépare…"
