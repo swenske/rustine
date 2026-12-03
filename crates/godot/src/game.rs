@@ -44,6 +44,7 @@ use rustine_game::gpu::{self, Cards};
 use rustine_game::home_shots::HomeShots;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
+use rustine_game::instance;
 use rustine_game::lap_board::laps_done;
 use rustine_game::menus::feedback::RouteReport;
 use rustine_game::menus::rides::GARMIN_IMPORT;
@@ -311,6 +312,12 @@ pub struct RustineGame {
     /// The game is away in the notification area (`put_away`): with the
     /// processor's sleep between its frames before.
     away: Option<i32>,
+    /// When the game last looked at what other games, or the installer,
+    /// asked of it (`start::instance`).
+    heard_at: Option<std::time::Instant>,
+    /// When `--away` brings the game back, once it has put it away.
+    #[cfg(debug_assertions)]
+    away_back: Option<f64>,
     /// The weather the photo mode holds.
     photo_weather: Option<Kind>,
     /// The right button held: the mouse turns the camera.
@@ -465,6 +472,9 @@ impl INode3D for RustineGame {
             accueil_window: false,
             tray: None,
             away: None,
+            heard_at: None,
+            #[cfg(debug_assertions)]
+            away_back: None,
             photo_weather: None,
             turning: false,
             ride_path: None,
@@ -696,9 +706,14 @@ impl INode3D for RustineGame {
         } else if !self.preview() {
             let server = self.args.server.clone();
             self.menus.start(&mut self.config, server.as_deref());
-            // A preview goes where it says, not by who rides.
+            // A preview goes where it says, not by who rides; a game that
+            // takes another's place (the update, the game again on another
+            // card) goes on as who rode there.
             #[cfg(debug_assertions)]
             if self.args.preview.is_some() {
+                self.menus.ask_who = false;
+            }
+            if instance::same_rider() {
                 self.menus.ask_who = false;
             }
         }
@@ -999,13 +1014,36 @@ impl INode3D for RustineGame {
         #[cfg(debug_assertions)]
         self.rebuild_world_on();
         #[cfg(debug_assertions)]
-        if let Some(after) = self.args.away {
-            if self.away.is_none() && self.seconds >= after && self.seconds < 2.0 * after {
+        if let Some(after) = self.args.away
+            && self.seconds >= after
+        {
+            // Once: brought back by its own option, or before by a game
+            // started meanwhile.
+            if self.away.is_none() && self.away_back.is_none() {
                 self.put_away();
-            } else if self.away.is_some() && self.seconds >= 2.0 * after {
+                self.away_back = Some(2.0 * after);
+            } else if self.away_back.is_some_and(|back| self.seconds >= back) {
                 self.args.away = None;
                 self.bring_to_front();
             }
+        }
+        match self.heard() {
+            Some(instance::Ask::Show) => {
+                info!("a game started meanwhile asks this one to the front");
+                self.bring_to_front();
+            }
+            Some(instance::Ask::Quit) => {
+                info!("asked to quit by another program (the installer)");
+                // Started on a card and asked to end before it drew: the
+                // card is not to blame (the game that waits for this one
+                // would let it go), and is tried again at the next start.
+                if !self.drawn {
+                    gpu::end_trial();
+                }
+                self.quit();
+                return;
+            }
+            None => {}
         }
         match self.tray.as_mut().and_then(crate::tray::Tray::take) {
             Some(crate::tray::Ask::Show) => self.bring_to_front(),
@@ -1278,7 +1316,7 @@ impl INode3D for RustineGame {
                 self.updater.install(offer);
             } else if matches!(self.updater.stage, Stage::Ready(_)) && {
                 info!("the new game is asked for, by Enter");
-                self.updater.restart()
+                self.updater.restart(self.menus.user.is_some())
             } {
                 self.quit();
                 return;
@@ -2329,6 +2367,9 @@ impl RustineGame {
         if let Some(said) = &crate::start::started().said {
             warn!("graphics card: {said}");
         }
+        if let Some(alone) = &crate::start::started().alone {
+            info!("{alone}");
+        }
         let args: Vec<OsString> = std::env::args_os().skip(1).collect();
         if gpu::named(&args) {
             info!("graphics card: named on the command line");
@@ -2713,8 +2754,22 @@ impl RustineGame {
                 Mode::WINDOWED
             });
         }
-        window.move_to_foreground();
+        // To the front, and the keyboard's (Godot 4.7's word for both).
         window.grab_focus();
+    }
+
+    /// What other games, or the installer, asked of this one, looked at
+    /// twice a second.
+    fn heard(&mut self) -> Option<instance::Ask> {
+        let now = std::time::Instant::now();
+        if self
+            .heard_at
+            .is_some_and(|at| now - at < std::time::Duration::from_millis(500))
+        {
+            return None;
+        }
+        self.heard_at = Some(now);
+        crate::start::instance()?.asked()
     }
 
     /// The edges of the Accueil's shapes smoothed (its bands cut aslant,
@@ -4065,7 +4120,7 @@ impl RustineGame {
             Action::UpdateAgain => self.updater.offer_again(),
             Action::RestartOnGpu => {
                 info!("the game again on the graphics card the settings name, by its button");
-                match gpu::start_again() {
+                match gpu::start_again(self.menus.user.is_some()) {
                     Ok(()) => self.quit(),
                     Err(why) => {
                         warn!("the game could not start again: {why}");
@@ -4076,7 +4131,7 @@ impl RustineGame {
             Action::Restart => {
                 info!("the new game is asked for, by its button");
                 // The new game starts; this one has done its time.
-                if self.updater.restart() {
+                if self.updater.restart(self.menus.user.is_some()) {
                     self.quit();
                 }
             }

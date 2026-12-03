@@ -77,7 +77,13 @@ library of Rust (`crates/godot`), and `scripts/game.sh` builds both:
 
 The installer puts `rustine.exe` and its library, `rustine_godot.dll`, in
 place. Games up to 0.26 were built with Bevy, and some with NVIDIA DLSS:
-the installer takes away what those left beside themselves.
+the installer takes away what those left beside themselves. A game runs
+once on a computer (`rustine_game::instance`): run by hand, or to
+uninstall, while a game runs (perhaps put away in the notification area,
+out of sight), the installer first asks it to quit (`instance.ask`,
+beside its logs), then waits for it as it waits for older games, which
+do not hear that. `make test-installer` starts the game a second time
+while it runs, and uninstalls it while it runs.
 
 After a change to the updater or to the installer, `make test-self-update`
 plays the whole thing under Wine: an installed game finds the next version,
@@ -243,8 +249,9 @@ be renamed, not written over), and its library if it cannot be written
 over (`rustine_godot.dll.old`), puts the new ones in their place, and says how
 far it is in `install.progress`, next to itself. The game shows two bars,
 the download then the installation, and a "Restart" button when both are
-done: the new game starts, the old one closes, and the new one removes
-what was moved aside. An installer that fails puts the old game back, and
+done: the new game starts, the old one closes, and the new one, which
+waits for it to (one game at a time: it takes its place,
+`RUSTINE_TAKES_OVER`), removes what was moved aside. An installer that fails puts the old game back, and
 the player can try again or carry on.
 
 On Linux, the game says that a newer version is out and installs nothing:

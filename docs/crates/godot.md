@@ -177,7 +177,16 @@ list, or under Direct3D 12 Windows' own, the most powerful card
 first; what the game draws with on Windows is said once, in
 `godot/project.godot`, which `start.rs` reads too, and Godot's
 `--rendering-driver` says otherwise for a run) and waits for it; the
-game that goes on opens Godot's window. The Accueil is a window (the
+game that goes on opens Godot's window. Before that, the game takes its
+turn as the one game of the computer (`rustine_game::instance`): one
+started while another runs asks that one to the front and ends there,
+before its log and before it tries a card; the game started on a card
+runs under its starter's lock. A demo, a capture and a preview run
+beside the player's game. The game looks twice a second at what is
+asked of it (`heard`): to the front (`bring_to_front`, back from the
+notification area too), or to quit (the installer; a card on trial is
+not blamed for it: the trial ends, and the card is tried again at the
+next start). The Accueil is a window (the
 one the settings choose for the game, else the size of a first start),
 and the game takes the whole screen where the settings say so once
 its world is made, back to the window when the world goes

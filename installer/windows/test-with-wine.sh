@@ -13,7 +13,9 @@
 #   4. the game started with settings that ask for Direct3D 12: it
 #      starts again to draw with it, and starts all the same where that
 #      cannot be, back on Vulkan by itself;
-#   5. a silent uninstall.
+#   5. the game started again while it runs: the second start asks the
+#      game there to come to the front, and ends;
+#   6. a silent uninstall while the game runs: it asks the game to quit.
 #
 #   test-with-wine.sh dist/rustine-setup-0.3.0.exe
 #
@@ -160,11 +162,33 @@ done
 sleep 3
 grep -o 'graphics.*' "$logs/rustine.log" | head -n 4
 echo "its settings now: $(tr -d '\r\n ' < "$settings/config.json" | grep -o '"driver":"[a-z0-9]*"')"
-wineserver -k 2>/dev/null || true
+grep -o 'one game at a time.*' "$logs/rustine.log" | head -n 1 | grep . \
+    || fail "the game did not take its turn as the one game"
 
-step "silent uninstall"
+step "a second start while the game runs"
+# Whichever game runs, the first or the one it started on Direct3D 12,
+# hears it; the second start opens no log of its own.
+start=$(date +%s)
+timeout 90 wine "$app/rustine.exe" --no-bluetooth --no-update || fail "the second start exited with $?"
+echo "the second start left after $(( $(date +%s) - start )) s"
+tries=0
+until grep -q 'a game started meanwhile asks this one to the front' "$logs/rustine.log"; do
+    tries=$((tries + 1))
+    [ "$tries" -le 10 ] || fail "the game there did not hear the second start"
+    sleep 1
+done
+
+step "silent uninstall while the game runs"
+# The uninstaller runs from a copy of itself: it is done once the game is gone.
 run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"
-sleep 3
+tries=0
+while [ -e "$app/rustine.exe" ] || [ -e "$app/uninstall.exe" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 60 ] || break
+    sleep 1
+done
+grep -q 'asked to quit by another program' "$logs/rustine.log" || fail "the game was not asked to quit"
+wineserver -k 2>/dev/null || true
 [ ! -e "$app/rustine.exe" ] || fail "rustine.exe is still there"
 [ ! -e "$app/rustine.old.exe" ] || fail "rustine.old.exe is still there"
 [ ! -e "$app/rustine_godot.dll" ] || fail "rustine_godot.dll is still there"

@@ -427,7 +427,7 @@ fn watch(mut installer: Child, marks: &Path, progress: impl Fn(u8)) -> Result<()
 fn run_installer(installer: &Path, progress: impl Fn(u8)) -> Result<(), String> {
     let marks = installer.with_file_name(MARKS);
     let _ = fs::remove_file(&marks);
-    let child = std::process::Command::new(installer)
+    let child = crate::instance::program(installer)
         .args(["/S", "/UPDATE", "/STAY"])
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -638,8 +638,9 @@ impl Updater {
     }
 
     /// Starts the game that was just installed, with what this one was
-    /// started with. The caller then closes this one.
-    pub fn restart(&mut self) -> bool {
+    /// started with: `same_rider`, as the account this one's player went
+    /// on as (`instance::taking_over`). The caller then closes this one.
+    pub fn restart(&mut self, same_rider: bool) -> bool {
         let Stage::Ready(offer) = self.stage.clone() else {
             return false;
         };
@@ -650,7 +651,8 @@ impl Updater {
             .and_then(|own| {
                 let game = installed_game(own, usual_place());
                 info!("starting {}", game.display());
-                std::process::Command::new(game)
+                // It takes this one's place as this one ends.
+                crate::instance::taking_over(&mut crate::instance::program(game), same_rider)
                     .args(std::env::args_os().skip(1))
                     .spawn()
                     .map_err(|e| e.to_string())
@@ -764,7 +766,8 @@ impl Updater {
                     if let Stage::Installing { offer, .. } = self.stage.clone() {
                         info!("version {} is installed", offer.version);
                         self.stage = Stage::Ready(offer);
-                        if self.unattended && self.restart() {
+                        // Nobody there to say who rides: the account kept.
+                        if self.unattended && self.restart(true) {
                             close = true;
                         }
                     }
@@ -1082,7 +1085,7 @@ mod tests {
         assert!(!updater(Stage::Idle).busy());
         // Without a game to restart, "ready" says it could not.
         let mut ready = updater(Stage::Ready(newer));
-        assert!(!ready.restart());
+        assert!(!ready.restart(false));
         assert!(matches!(ready.stage, Stage::Failed { .. }));
     }
 

@@ -27,6 +27,12 @@
 ;
 ; is what games up to 0.16 run: it waits for the game to close, replaces
 ; it and starts it again.
+;
+; Anywhere but over a game that stays open, the installer, and the
+; uninstaller, first ask a game that runs to quit, the way a game started
+; while it runs asks it to come to the front (crates/game/src/instance.rs):
+; a game put away in the notification area is out of sight. Older games
+; do not hear it: they are waited for.
 
 Unicode true
 Target amd64-unicode
@@ -54,6 +60,9 @@ RequestExecutionLevel user
 !define SETTINGS_KEY "Software\${APP}"
 ; How long an update waits for the running game to close, in half seconds.
 !define CLOSE_TRIES 60
+; Where the game holds its lock and hears what is asked of it, beside its
+; logs (crates/game/src/instance.rs).
+!define GAME_DATA "$LOCALAPPDATA\${APP}\data"
 
 Name "${APP}"
 OutFile "${OUT}"
@@ -159,8 +168,35 @@ Function MoveGameAside
   ${EndIf}
 FunctionEnd
 
+; What the installer and the uninstaller both do (the uninstaller's own
+; functions are named "un.").
+!macro GameFunctions UN
+; Asks a game that runs from here to quit. One that does not run is asked
+; nothing: an ask nobody hears waits for the next game, which lets it go.
+Function ${UN}AskGameToQuit
+  ${IfNot} ${FileExists} "$INSTDIR\rustine.exe"
+    Return
+  ${EndIf}
+  ClearErrors
+  FileOpen $0 "$INSTDIR\rustine.exe" a
+  ${IfNot} ${Errors}
+    FileClose $0
+    Return
+  ${EndIf}
+  ; Written whole, then put in place: the game never reads it half done.
+  ClearErrors
+  FileOpen $0 "${GAME_DATA}\instance.ask.setup" w
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  FileWrite $0 "quit"
+  FileClose $0
+  Delete "${GAME_DATA}\instance.ask"
+  Rename "${GAME_DATA}\instance.ask.setup" "${GAME_DATA}\instance.ask"
+FunctionEnd
+
 ; Waits until rustine.exe can be written: a running game holds it.
-Function WaitForGame
+Function ${UN}WaitForGame
   StrCpy $1 0
   ${Do}
     ${IfNot} ${FileExists} "$INSTDIR\rustine.exe"
@@ -188,6 +224,9 @@ Function WaitForGame
     Sleep 500
   ${Loop}
 FunctionEnd
+!macroend
+!insertmacro GameFunctions ""
+!insertmacro GameFunctions "un."
 
 ; A library the game runs. The game that stays open during an update is
 ; using the one that is there: like the game itself, it is then moved
@@ -237,6 +276,7 @@ Section "${APP}"
   ${If} $Stay == "1"
     Call MoveGameAside
   ${Else}
+    Call AskGameToQuit
     Call WaitForGame
   ${EndIf}
   !insertmacro Mark 15
@@ -305,6 +345,8 @@ FunctionEnd
 ; The player's settings and logs (%APPDATA%\Rustine, %LOCALAPPDATA%\Rustine)
 ; are theirs: uninstalling leaves them.
 Section "Uninstall"
+  Call un.AskGameToQuit
+  Call un.WaitForGame
   Delete "$INSTDIR\rustine.exe"
   Delete "$INSTDIR\rustine.old.exe"
   Delete "$INSTDIR\rustine_godot.dll"

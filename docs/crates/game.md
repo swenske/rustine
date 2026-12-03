@@ -53,6 +53,21 @@ of it goes through all the ways for each one (`route::Ends`), which
 on a large town took minutes; a panic on the way is a failure it
 says, never a loading screen that waits for ever.
 
+`instance.rs` keeps the game to one at a time on a computer: the first
+holds a lock beside the logs (`File::try_lock`, which the system lets go
+however the game ends); a second start asks it to the front
+(`instance.ask`, written whole then renamed, taken by renaming it) and
+ends; the installer asks it to quit the same way. An ask written while
+no game held the lock is let go by the next game. The game started on a
+graphics card runs under its starter's lock (`RUSTINE_INSTANCE`, a word
+only the two know), and one that takes another's place (the updated
+game, the game again on another card) waits for it to end
+(`RUSTINE_TAKES_OVER`, 20 s at most), and goes on as the account kept
+without asking who rides where that one's player had gone on as it
+(`instance::same_rider`). Every program the game starts
+goes through `instance::program`, which passes neither on (a test reads
+the sources for another way to start one).
+
 `reports.rs` keeps the problems the game met (a panic, from the log's
 hook, but what BlueZ's client panics about as the game closes and its
 runtime stops, `logfile::let_go`: logged and no more; a route file

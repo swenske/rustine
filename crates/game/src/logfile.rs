@@ -194,10 +194,7 @@ pub fn point_at(file: &std::path::Path) {
         use std::os::windows::process::CommandExt;
         // Explorer wants `/select,"path"` as it is, quotes inside.
         let select = format!("/select,\"{}\"", file.display());
-        if let Err(e) = std::process::Command::new("explorer")
-            .raw_arg(select)
-            .spawn()
-        {
+        if let Err(e) = crate::instance::program("explorer").raw_arg(select).spawn() {
             warn!("cannot show {}: {e}", file.display());
         }
     }
@@ -214,7 +211,7 @@ pub fn show(dir: &std::path::Path) {
     } else {
         "xdg-open"
     };
-    if let Err(e) = std::process::Command::new(program).arg(dir).spawn() {
+    if let Err(e) = crate::instance::program(program).arg(dir).spawn() {
         warn!("cannot open {}: {e}", dir.display());
     }
 }

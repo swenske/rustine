@@ -379,9 +379,10 @@ pub fn with_project(args: &[OsString], dir: &Path) -> Vec<OsString> {
 /// The game again, with `args` (the program left out), from where it was
 /// started: Godot has moved into the project's folder (`--path`), from
 /// where the shell's `PWD` says if it leads there; else the folder is
-/// given whole.
+/// given whole. What it is to make of the lock of this one (it runs under
+/// it, or takes its place) is the caller's to say (`instance.rs`).
 pub fn again(args: &[OsString]) -> std::io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = crate::instance::program(std::env::current_exe()?);
     let Some(path) = project(args) else {
         command.args(args);
         return Ok(command);
@@ -578,9 +579,12 @@ pub fn end_trial() -> Option<Trial> {
 }
 
 /// Starts the game again with the command line it had but the card and
-/// the driver it named, which the settings now say; the caller quits.
-pub fn start_again() -> std::io::Result<()> {
-    again(&without_ours(std::env::args_os().skip(1)))?
+/// the driver it named, which the settings now say; the caller quits, and
+/// that game takes its place (`same_rider`: as the account this one's
+/// player went on as).
+pub fn start_again(same_rider: bool) -> std::io::Result<()> {
+    let mut game = again(&without_ours(std::env::args_os().skip(1)))?;
+    crate::instance::taking_over(&mut game, same_rider)
         .spawn()
         .map(|_| ())
 }

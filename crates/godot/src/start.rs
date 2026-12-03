@@ -6,6 +6,11 @@
 //! let go, Direct3D 12 first, then the card, and the start is decided
 //! again; in the end this one goes on, as Godot starts it, and says what
 //! was let go on the video page.
+//!
+//! Before all that, the game takes its turn as the one game of the
+//! computer (`rustine_game::instance`): a game started while another runs
+//! asks that one to show itself and ends here, before its log, before it
+//! tries a card.
 
 use std::ffi::OsString;
 use std::sync::OnceLock;
@@ -17,6 +22,7 @@ use godot::obj::{EngineEnum, Singleton};
 use rustine_game::args::Args;
 use rustine_game::config::{Config, Video};
 use rustine_game::gpu::{self, Driver, Start, Trial, Undone, Wish};
+use rustine_game::instance::{self, Instance};
 
 /// The game's project, as Godot reads it: what the game draws with on
 /// Windows is said there, once, for Godot and for the game.
@@ -37,9 +43,20 @@ pub struct Started {
     /// Direct3D 12 could not draw, and the game is back on Vulkan: for
     /// the video page too.
     pub driver_undone: bool,
+    /// How it took its turn as the one game of the computer, for the log.
+    pub alone: Option<String>,
 }
 
 static STARTED: OnceLock<Started> = OnceLock::new();
+
+/// This game as the others see it, where it hears them: none in a demo,
+/// a capture, or where there is no lock to take.
+static INSTANCE: OnceLock<Instance> = OnceLock::new();
+
+/// Where this game hears what other games, and the installer, ask of it.
+pub fn instance() -> Option<&'static Instance> {
+    INSTANCE.get()
+}
 
 /// What happened before the window.
 pub fn started() -> &'static Started {
@@ -60,10 +77,38 @@ pub fn at_core() {
         return;
     }
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let mut config = Config::load();
-    let by_itself = driver();
+    let game = crate::game::command_line();
     let mut started = Started::default();
     let mut said = Vec::new();
+    if one_at_a_time(&args, &game) {
+        match instance::start() {
+            instance::Start::Alone(held) => {
+                started.alone = Some(
+                    if held.holds() {
+                        "one game at a time: this one"
+                    } else {
+                        "one game at a time: under the lock of the game that started this one"
+                    }
+                    .to_string(),
+                );
+                let _ = INSTANCE.set(held);
+            }
+            instance::Start::Another => {
+                // Said where a console is; nowhere else, without a fuss.
+                use std::io::Write;
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "Rustine is open already: it was asked to come to the front"
+                );
+                end(0);
+            }
+            instance::Start::Unknown(why) => {
+                started.alone = Some(format!("one game at a time: no lock to take ({why})"));
+            }
+        }
+    }
+    let mut config = Config::load();
+    let by_itself = driver();
     for _ in 0..TURNS {
         let wish = Wish {
             card: config.video.gpu,
@@ -88,7 +133,14 @@ pub fn at_core() {
                     card: card.as_ref().map(|(_, name)| name.clone()),
                     driver,
                 });
-                match gpu::again(&args).and_then(|mut game| game.status()) {
+                let again = gpu::again(&args).and_then(|mut game| {
+                    // It runs under this one's lock, this one waiting.
+                    if let Some(held) = INSTANCE.get() {
+                        held.adopt(&mut game);
+                    }
+                    game.status()
+                });
+                match again {
                     // It drew, and is over: so is this one.
                     Ok(status) if !gpu::still_mine() => end(status.code().unwrap_or(1)),
                     Ok(status) => (
@@ -130,12 +182,26 @@ pub fn at_core() {
     // Accueil, on the whole screen from its first picture, rather than a
     // window that fills it once the game is there (`video::window`). The
     // Accueil is a window.
-    if whole_screen_at_once(&config.video, &crate::game::command_line()) {
+    if whole_screen_at_once(&config.video, &game) {
         ProjectSettings::singleton().set_setting(
             "display/window/size/mode",
             &Mode::FULLSCREEN.ord().to_variant(),
         );
     }
+}
+
+/// Whether this game takes its turn as the one game of the computer: not
+/// Godot's runs without a window (an import, an export), nor a demo, a
+/// capture or a preview, which run beside the player's game.
+fn one_at_a_time(args: &[OsString], game: &Args) -> bool {
+    if gpu::windowless(args) || game.demo || game.screenshot.is_some() {
+        return false;
+    }
+    #[cfg(debug_assertions)]
+    if game.preview.is_some() {
+        return false;
+    }
+    true
 }
 
 /// Whether Godot opens on the whole screen: as the settings say where
@@ -183,6 +249,25 @@ mod tests {
         assert!(!whole_screen_at_once(
             &whole,
             &args(&["--demo", "--screenshot", "x.png"])
+        ));
+    }
+
+    #[test]
+    fn a_demo_or_a_capture_runs_beside_the_players_game() {
+        use clap::Parser;
+        let args = |words: &[&str]| Args::parse_from([&["rustine"], words].concat());
+        let godot = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(one_at_a_time(&godot(&[]), &args(&[])));
+        assert!(one_at_a_time(&godot(&[]), &args(&["--low"])));
+        assert!(!one_at_a_time(&godot(&[]), &args(&["--demo"])));
+        assert!(!one_at_a_time(
+            &godot(&[]),
+            &args(&["--screenshot", "x.png", "--server", "http://localhost:7425"])
+        ));
+        // Godot's own runs without a window: an import, while a game runs.
+        assert!(!one_at_a_time(
+            &godot(&["--headless", "--path", "godot", "--import"]),
+            &args(&[])
         ));
     }
 
