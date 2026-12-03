@@ -5215,7 +5215,7 @@ fn open_page(url: &str) {
 /// What the game was told: what follows `--`, and what Godot left of the
 /// rest (the installer's light-mode shortcut says `rustine.exe --low`). Godot's
 /// own words are not the game's, and are let be.
-fn command_line() -> Args {
+pub(crate) fn command_line() -> Args {
     let os = Os::singleton();
     let mut words = vec!["rustine".to_string()];
     for said in [os.get_cmdline_args(), os.get_cmdline_user_args()] {

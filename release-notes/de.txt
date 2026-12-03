@@ -1,2 +1,2 @@
 Ein neuer Startbildschirm: Du meldest dich vor dem Spiel an, während die Bilder der Website deines Servers vorbeilaufen.
-Behoben: Die Oberleitungen der Bahn gehen über Brücken weiter, und vor einem Tunneleingang steht kein Baum mehr.
+Behoben: Das Spiel öffnet sich direkt im Vollbild; die Oberleitungen der Bahn gehen über Brücken weiter, und vor einem Tunneleingang steht kein Baum mehr.

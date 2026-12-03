@@ -167,7 +167,11 @@ the list of what it draws with, `rustine_game::gpu::Driver`: Vulkan's
 list, or under Direct3D 12 Windows' own, the most powerful card
 first; what the game draws with on Windows is said once, in
 `godot/project.godot`, which `start.rs` reads too, and Godot's
-`--rendering-driver` says otherwise for a run) and waits for it.
+`--rendering-driver` says otherwise for a run) and waits for it; the
+game that goes on opens Godot's window on the whole screen at once
+where the settings say so (Godot reads its window's mode after the
+Core level: no window that fills the screen a second later), but for
+`--size` and a capture.
 
 What the game draws of its world is one thing, `scenery::Scenery`: the
 velodrome and who lives around it, its scoreboard and big screen, the

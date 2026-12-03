@@ -10,9 +10,12 @@
 use std::ffi::OsString;
 use std::sync::OnceLock;
 
-use godot::classes::Engine;
-use godot::obj::Singleton;
-use rustine_game::config::Config;
+use godot::classes::window::Mode;
+use godot::classes::{Engine, ProjectSettings};
+use godot::meta::ToGodot;
+use godot::obj::{EngineEnum, Singleton};
+use rustine_game::args::Args;
+use rustine_game::config::{Config, Video};
 use rustine_game::gpu::{self, Driver, Start, Trial, Undone, Wish};
 
 /// The game's project, as Godot reads it: what the game draws with on
@@ -123,6 +126,21 @@ pub fn at_core() {
     }
     started.said = (!said.is_empty()).then(|| said.join("; "));
     let _ = STARTED.set(started);
+    // Godot reads its window's mode after this: the whole screen from
+    // its first picture, rather than a window that fills it once the
+    // game is there (`video::window`).
+    if whole_screen_at_once(&config.video, &crate::game::command_line()) {
+        ProjectSettings::singleton().set_setting(
+            "display/window/size/mode",
+            &Mode::FULLSCREEN.ord().to_variant(),
+        );
+    }
+}
+
+/// Whether Godot opens on the whole screen: as the settings say, but for
+/// a window of a size asked and a capture's, which has its own.
+fn whole_screen_at_once(video: &Video, args: &Args) -> bool {
+    video.fullscreen && args.size.is_none() && args.screenshot.is_none()
 }
 
 /// Ends this process, which never opened a window, with the code of the
@@ -138,6 +156,31 @@ fn end(code: i32) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_whole_screen_at_once_as_the_settings_say() {
+        use clap::Parser;
+        let whole = Video {
+            fullscreen: true,
+            ..Video::default()
+        };
+        let window = Video {
+            fullscreen: false,
+            ..Video::default()
+        };
+        let args = |words: &[&str]| Args::parse_from([&["rustine"], words].concat());
+        assert!(whole_screen_at_once(&whole, &args(&[])));
+        assert!(whole_screen_at_once(&whole, &args(&["--demo"])));
+        assert!(!whole_screen_at_once(&window, &args(&[])));
+        assert!(!whole_screen_at_once(
+            &whole,
+            &args(&["--size", "1280x720"])
+        ));
+        assert!(!whole_screen_at_once(
+            &whole,
+            &args(&["--screenshot", "x.png"])
+        ));
+    }
 
     #[test]
     fn the_project_says_what_the_game_draws_with_on_windows() {
