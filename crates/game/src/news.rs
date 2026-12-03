@@ -214,6 +214,14 @@ pub const VIRTUAL_RIDERS: New = New {
     tab: None,
 };
 
+/// The code a rider asks for before anyone rides as them on this
+/// computer, on their profile (0.93): where several ride.
+pub const PIN: New = New {
+    key: "pin",
+    screen: Screen::Profile,
+    tab: None,
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -224,11 +232,14 @@ pub struct Here {
     /// A screen that can be handed the picture in its high dynamic
     /// range, now.
     pub hdr: bool,
+    /// Several riders this computer remembers (`crate::riders`): said by
+    /// the menus.
+    pub riders: bool,
 }
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 26] = [
+pub const NEWS: [New; 27] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -255,6 +266,7 @@ pub const NEWS: [New; 26] = [
     EQUIPMENT,
     VIRTUAL_GEARS,
     VIRTUAL_RIDERS,
+    PIN,
 ];
 
 /// Whether something is not to be seen here: on this system, which never
@@ -264,6 +276,7 @@ fn not_here(config: &Config, new: New) -> bool {
     (new == DRIVER && crate::gpu::Driver::offered().len() < 2)
         || (new == MONITOR && !config.here.screens)
         || (new == HDR && !config.here.hdr)
+        || (new == PIN && !config.here.riders)
 }
 
 /// Whether the player has not seen it yet.
@@ -386,6 +399,10 @@ mod tests {
         old.here.hdr = true;
         assert!(seen_on(&mut old, Screen::Settings, Some(Tab::Video)));
         assert!(!is_new(&old, HDR));
+        // A code to ride as oneself: new once several ride here.
+        assert!(!is_new(&old, PIN));
+        old.here.riders = true;
+        assert!(is_new(&old, PIN) && on(&old, Screen::Profile));
         // What a computer has is never kept with its settings.
         assert!(!serde_json::to_string(&old).unwrap().contains("here"));
     }

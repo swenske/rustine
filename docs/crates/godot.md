@@ -78,8 +78,11 @@ the window takes its room from the margins, and never pushes the bar's
 last buttons off the screen, `ui::Shell`), what comes before
 an account on the Accueil (`menus/splash.rs`, `Context::on_splash`:
 the choice of a server, who rides (`screens/account.rs`' `riders`: a
-card a rider, the picture's circle, the name, where they ride, and
-"Oublier" asked again in its place; "Changer d'utilisateur" in the
+card a rider, the picture kept for it in its circle,
+`avatar::remembered`, the name, where they ride, their code asked
+under it, the field given the keyboard as the page is built
+(`ui::AT_ONCE`), and "Oublier" asked again in its place; the code is
+given on the rider's own page, `rider_profile.rs`; "Changer d'utilisateur" in the
 account's bar comes back there, the world let go as nobody is in; the
 bar has no room for "Se déconnecter" beside it, which is on the rider's
 own page, `rider_profile.rs`, or in the bar where the server keeps no

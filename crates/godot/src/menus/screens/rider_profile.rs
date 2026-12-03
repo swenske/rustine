@@ -4,7 +4,9 @@
 //! the right. And another rider's card, over any page.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{OptionButton, SpinBox};
+use godot::classes::line_edit::VirtualKeyboardType;
+use godot::classes::{OptionButton, SpinBox, VBoxContainer};
+use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::DEFAULT_WEIGHT_KG;
 use rustine_game::i18n::{self, Lang, countries, t};
@@ -14,7 +16,8 @@ use rustine_game::menus::rides::day_of;
 use rustine_game::tr;
 
 use super::super::ui::{
-    Actions, Panel, SOFT, Shell, TEXT, button, keyed, link, primary, row, spring, strong, word,
+    AT_ONCE, Actions, Panel, SOFT, Shell, TEXT, button, keyed, link, primary, row, spring, strong,
+    word,
 };
 use super::super::{Action, Field};
 use super::avatar::avatar;
@@ -194,6 +197,7 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
     r.add_child(&spring());
     b.add_child(&r);
     muted(b, t("locker.weight_note"));
+    pin(b, context, actions);
     // The FTP and the heart, on a page of their own.
     if m.takes_fitness() {
         heading(b, t("fitness.title"));
@@ -233,18 +237,85 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
         actions,
         Action::SaveProfile,
     ));
+    // On the left: the devices' corner keeps the right.
+    r.add_child(&button(t("menu.log_out"), !busy, actions, Action::LogOut));
+    r.add_child(&link(t("common.back"), 18, actions, Action::BackToMenu));
     if let Some(notice) = &m.notice {
         r.add_child(&word(notice, 17, TEXT));
     }
     r.add_child(&spring());
-    r.add_child(&button(t("menu.log_out"), !busy, actions, Action::LogOut));
-    r.add_child(&link(t("common.back"), 18, actions, Action::BackToMenu));
     shell.body.add_child(&r);
     error(&mut shell.body, &m.error);
     if busy {
         spinner(&mut shell.body, "");
     }
     shell
+}
+
+/// The code asked before anyone rides as them on this computer: given
+/// (typed twice), changed or taken away.
+fn pin(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let m = context.menus;
+    let busy = m.busy();
+    heading(b, t("pin.title"));
+    muted(b, t("pin.about"));
+    let mut r = row();
+    match &m.pin_form {
+        Some(form) => {
+            for (field, label, value, submit) in [
+                (Field::NewPin, t("pin.new"), &form.first, None),
+                (
+                    Field::NewPinAgain,
+                    t("pin.again"),
+                    &form.again,
+                    Some(Action::SavePin),
+                ),
+            ] {
+                let mut edit = super::super::ui::field(
+                    b,
+                    label,
+                    value,
+                    true,
+                    "",
+                    &format!("{field:?}"),
+                    actions,
+                    move |text| Action::Typed(field, text),
+                    submit,
+                );
+                edit.set_max_length(4);
+                edit.set_virtual_keyboard_type(VirtualKeyboardType::NUMBER);
+                if field == Field::NewPin {
+                    edit.set_meta(AT_ONCE, &true.to_variant());
+                }
+            }
+            r.add_child(&button(t("pin.save"), !busy, actions, Action::SavePin));
+            r.add_child(&button(
+                t("common.cancel"),
+                true,
+                actions,
+                Action::EditPin(false),
+            ));
+        }
+        None if m.own_pin() => {
+            r.add_child(&button(
+                t("pin.change"),
+                !busy,
+                actions,
+                Action::EditPin(true),
+            ));
+            r.add_child(&button(t("pin.remove"), !busy, actions, Action::RemovePin));
+        }
+        None => {
+            let mut add = button(t("pin.add"), !busy, actions, Action::EditPin(true));
+            if rustine_game::news::is_new(context.config, rustine_game::news::PIN) {
+                super::super::ui::pin_badge(&mut add, None);
+            }
+            r.add_child(&keyed(add, "pin"));
+        }
+    }
+    r.add_child(&spring());
+    b.add_child(&r);
+    muted(b, t("pin.caution"));
 }
 
 /// Another rider's card, over the page: their picture, their name, their

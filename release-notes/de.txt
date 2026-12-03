@@ -1,1 +1,2 @@
-Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinen eigenen Einstellungen, und „Benutzer wechseln“ kehrt dorthin zurück, ohne abzumelden.
+Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinem Bild und seinen eigenen Einstellungen, und „Benutzer wechseln“ kehrt dorthin zurück, ohne abzumelden.
+Jeder kann einen 4-stelligen Code verlangen, bevor jemand unter seinem Namen hineinkommt.

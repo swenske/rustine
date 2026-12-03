@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rustine_net::api::{Profile, UserInfo, strava_athlete};
 use rustine_net::social::RiderCard;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{Menus, Reply, Screen};
 use crate::api::{ApiError, Client};
@@ -106,6 +106,7 @@ impl Menus {
             self.profile = Form::of(user);
             self.country = user.country.clone();
         }
+        self.pin_form = None;
         self.switch_tab(Screen::Profile);
     }
 
@@ -243,6 +244,18 @@ impl Menus {
         username: String,
         answer: Result<Option<Vec<u8>>, ApiError>,
     ) {
+        // The player's own, for their card on this computer.
+        if self
+            .user
+            .as_ref()
+            .is_some_and(|user| user.username == username)
+            && let Ok(png) = &answer
+            && self
+                .riders
+                .picture_came(&self.server, &username, png.clone())
+        {
+            info!("riders: a picture kept");
+        }
         let avatar = match answer {
             Ok(Some(png)) => Avatar::Png(Arc::new(png)),
             Ok(None) => Avatar::None,

@@ -354,14 +354,30 @@ the vault's key stay (`Menus::shut_vault`, where logging out's
 `close_vault` forgets the key), and back to that rider nothing is
 asked again. `riders.rs` is what is remembered (`riders.json`, beside
 `config.json`, which no older game reads): each rider's server, name,
-the name they show, and their own settings (`RiderSettings`: the
+the name they show, their code if they want one, and their own settings (`RiderSettings`: the
 first start's way round, their look, weight, zones, sessions, plans,
 achievements and pacers seen, HUD, news seen); the trainer, the
 picture, the sound, the language and the devices are the computer's.
 `config.json` keeps at its top the settings of who rode last, which is
 what an older game reads; a game that meets no `riders.json` makes it
 from them. Who signs in after a log out gets their own settings, or a
-newcomer's, never those of who logged out.
+newcomer's, never those of who logged out. A rider may ask for a code
+of four figures before anyone rides as them here (`riders::Pin`, given
+on their profile, typed twice, `Menus::save_pin`; news where several
+ride, `news::PIN`): kept as an HMAC-SHA256 under a salt of its own
+(`rustine_vault::Key::tag`), never as typed. Chosen, they are asked for
+it under their card (`Menus::unlock`, tried at the fourth figure),
+nothing asked of their server before; every third wrong one waits
+30 s, and "Code oublié ?" signs them in with their password, the
+session kept for them left aside (`Menus::reach(false)`). A server the
+command line gives goes on as who rode last, but for one who asks for
+their code. It keeps a rider from going on as somebody else by
+mistake, and no more: ten thousand codes are soon tried by whoever
+reads `riders.json`. Each rider's own picture, as their server last
+gave it to them while they were in (`Menus::avatar_came`), is kept for
+their card in the game's cache (`riders/`, a file a rider, under a
+name that says nothing of whose it is), and goes when they are
+forgotten.
 
 `menus/welcome.rs` is a first start's way round what matters
 (`Screen::Welcome`, crates/godot's `screens/welcome.rs`), once an

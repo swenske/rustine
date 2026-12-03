@@ -27,7 +27,7 @@ use rustine_game::menus::settings::{Change, Tab};
 
 use self::devices::DevicesView;
 use self::screens::{Context, LIVE, Live, Shown};
-use self::ui::{Actions, DEVICES_SLOT, FIRST, FOCUS, Frame, PRIMARY, backdrop, full};
+use self::ui::{AT_ONCE, Actions, DEVICES_SLOT, FIRST, FOCUS, Frame, PRIMARY, backdrop, full};
 
 /// A field the player types in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,6 +56,11 @@ pub enum Field {
     ProfileName,
     Region,
     StravaUrl,
+    /// The code of a rider chosen, asked before they ride.
+    Pin,
+    /// The code a rider gives themselves, and again.
+    NewPin,
+    NewPinAgain,
 }
 
 /// What the player did on a card.
@@ -181,6 +186,16 @@ pub enum Action {
     ForgetRider,
     /// "Changer d'utilisateur": back to who rides, the session kept.
     StepAside,
+    /// The code typed of the rider chosen is tried.
+    Unlock,
+    /// Their code is not typed after all.
+    CancelPin,
+    /// Their code is forgotten: their password instead.
+    ForgotPin,
+    /// The form to give oneself a code, open or not.
+    EditPin(bool),
+    SavePin,
+    RemovePin,
     /// To ride beside someone followed who rides now, by their user
     /// name.
     Join(String),
@@ -504,6 +519,12 @@ impl MenusView {
             .and_then(|viewport| viewport.gui_get_focus_owner())
             .filter(|control| control.has_meta(FOCUS))
             .map(|control| control.get_meta(FOCUS).to_string());
+        // The field the page shown gave the keyboard to as it came.
+        let typed_in = self
+            .page
+            .as_ref()
+            .and_then(|page| find_meta(page.root().upcast(), AT_ONCE))
+            .map(|control| control.get_meta(FOCUS).to_string());
         // The page shown stays until the new one has its size; one never
         // shown is let go for the newer one, the one before it staying.
         if let Some(page) = self.page.take() {
@@ -538,7 +559,13 @@ impl MenusView {
         self.show_devices(context, size, true);
         let to_primary = std::mem::take(&mut self.to_primary);
         let primary = find_meta(root.clone().upcast(), PRIMARY).filter(|_| to_primary);
-        if focused.is_some()
+        // A field that comes with this page has the keyboard, whatever
+        // was pressed to bring it.
+        let at_once = find_meta(root.clone().upcast(), AT_ONCE)
+            .filter(|field| Some(field.get_meta(FOCUS).to_string()) != typed_in);
+        if let Some(mut field) = at_once {
+            field.grab_focus();
+        } else if focused.is_some()
             && let Some(mut primary) = primary
         {
             primary.grab_focus();

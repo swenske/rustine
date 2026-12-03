@@ -17,8 +17,8 @@ use rustine_net::api::AccountState;
 use rustine_net::identity::Standing;
 
 use super::super::ui::{
-    ACCENT, Actions, FIRST, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, spring,
-    strong, text, word,
+    ACCENT, AT_ONCE, Actions, FIRST, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row,
+    spring, strong, text, word,
 };
 use super::super::{Action, Field};
 use super::{Context, error, heading, input, muted, notice, password, spinner, unencrypted};
@@ -341,14 +341,15 @@ pub fn riders(context: &Context, actions: &Actions) -> Panel {
     let mut panel = Panel::new(t("riders.title"), t("riders.subtitle"));
     let b = &mut panel.body;
     notice(b, context, actions);
+    let unlocking = m.unlocking.as_ref().map(|unlocking| unlocking.index);
     for (index, rider) in m.riders.riders.iter().enumerate() {
         if m.forgetting == Some(index) {
             forgetting(b, rider, actions);
             continue;
         }
         let mut r = row();
-        let mut card = rider_card(context, rider, index, !busy, actions);
-        if index == 0 {
+        let mut card = rider_card(rider, index, !busy, actions);
+        if index == 0 && unlocking.is_none() {
             card.set_meta(FIRST, &true.to_variant());
         }
         r.add_child(&card);
@@ -361,11 +362,16 @@ pub fn riders(context: &Context, actions: &Actions) -> Panel {
         forget.set_v_size_flags(SizeFlags::SHRINK_CENTER);
         r.add_child(&forget);
         b.add_child(&r);
+        if unlocking == Some(index) {
+            code_asked(b, context, rider, actions);
+        }
     }
     if busy {
         spinner(b, t("connect.connecting"));
     }
-    error(b, &m.error);
+    if unlocking.is_none() {
+        error(b, &m.error);
+    }
     let mut r = row();
     let mut add = button(t("riders.add"), !busy, actions, Action::AddRider);
     if m.riders.is_empty() {
@@ -383,27 +389,54 @@ pub fn riders(context: &Context, actions: &Actions) -> Panel {
     panel
 }
 
+/// The code of the rider chosen, asked under their card: tried once it
+/// has its four figures, or at Enter; their password instead if it is
+/// forgotten.
+fn code_asked(b: &mut Gd<VBoxContainer>, context: &Context, rider: &Rider, actions: &Actions) {
+    let m = context.menus;
+    let waits = m.pin_waits();
+    let typed = m
+        .unlocking
+        .as_ref()
+        .map_or("", |unlocking| &unlocking.typed);
+    let mut edit = super::super::ui::field(
+        b,
+        &tr!("pin.ask", name = rider.name()),
+        typed,
+        true,
+        "",
+        &format!("{:?}", Field::Pin),
+        actions,
+        |text| Action::Typed(Field::Pin, text),
+        Some(Action::Unlock),
+    );
+    edit.set_max_length(4);
+    edit.set_editable(!waits);
+    edit.set_virtual_keyboard_type(godot::classes::line_edit::VirtualKeyboardType::NUMBER);
+    edit.set_meta(AT_ONCE, &true.to_variant());
+    error(b, &m.error);
+    let mut r = row();
+    r.add_child(&primary(t("pin.enter"), !waits, actions, Action::Unlock));
+    r.add_child(&button(
+        t("common.cancel"),
+        true,
+        actions,
+        Action::CancelPin,
+    ));
+    r.add_child(&link(t("pin.forgot"), 18, actions, Action::ForgotPin));
+    b.add_child(&r);
+}
+
 /// A rider to ride as: their picture's circle, their name, where they
 /// ride.
-fn rider_card(
-    context: &Context,
-    rider: &Rider,
-    index: usize,
-    enabled: bool,
-    actions: &Actions,
-) -> Gd<Button> {
+fn rider_card(rider: &Rider, index: usize, enabled: bool, actions: &Actions) -> Gd<Button> {
     let mut card = button("", enabled, actions, Action::ChooseRider(index));
     card.set_accessibility_name(&format!("{}, {}", rider.name(), rider.place()));
     card.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let mut inside = HBoxContainer::new_alloc();
     inside.add_theme_constant_override("separation", 12);
     inside.set_mouse_filter(MouseFilter::IGNORE);
-    inside.add_child(&super::avatar::avatar(
-        context,
-        &rider.username,
-        rider.name(),
-        44.0,
-    ));
+    inside.add_child(&super::avatar::remembered(rider, 44.0));
     let mut words = VBoxContainer::new_alloc();
     words.add_theme_constant_override("separation", 0);
     words.set_mouse_filter(MouseFilter::IGNORE);

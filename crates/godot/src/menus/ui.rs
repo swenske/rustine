@@ -75,6 +75,9 @@ pub const FOCUS: &str = "rustine_focus";
 /// else its main button ([`PRIMARY`]).
 pub const FIRST: &str = "rustine_first";
 pub const PRIMARY: &str = "rustine_primary";
+/// The meta of a field a page gives the focus to as it is built, for the
+/// keyboard to type in at once: a code asked.
+pub const AT_ONCE: &str = "rustine_at_once";
 /// The meta of the place a page keeps for the devices: they show there
 /// rather than in the corner.
 pub const DEVICES_SLOT: &str = "rustine_devices";

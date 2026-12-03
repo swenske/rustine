@@ -1,1 +1,2 @@
-Several riders on one computer: "Who's riding?" shows each of them with their own settings, and "Switch user" goes back to it without logging out.
+Several riders on one computer: "Who's riding?" shows each of them with their picture and their own settings, and "Switch user" goes back to it without logging out.
+Each can ask for a 4-digit code before anyone gets in under their name.

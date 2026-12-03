@@ -197,7 +197,16 @@ at it opens them from « Qui roule ? », as anyone at the computer of a
 single rider opened theirs before, and nothing of a rider opens before
 they are chosen. "Changer d'utilisateur" keeps the session of who steps
 aside; "Oublier", on their card, takes it away with their trusted
-device's token and their vault's key, as logging out does. An app is added on the website's account
+device's token and their vault's key, as logging out does. A rider may
+ask for a code of four figures before anyone opens theirs from « Qui
+roule ? » (on their profile in the game): kept in `riders.json` as an
+HMAC-SHA256 under a salt drawn for it, never as typed; every third
+wrong one waits 30 s, and "Code oublié ?" asks for the password
+instead. It keeps someone at the computer from going on as somebody
+else by mistake, and is no more than that: whoever reads that file
+tries the ten thousand codes at once, and whoever has the computer's
+account has its secrets store; the game says so where the code is
+given. An app is added on the website's account
 page, which the game opens when the server asks for one
 (`Screen::Enrol`).
 

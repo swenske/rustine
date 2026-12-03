@@ -71,6 +71,27 @@ fn colour_of(username: &str) -> Color {
 /// `username`'s picture in a circle `size` across, else the first letter
 /// of `name`.
 pub fn avatar(context: &Context, username: &str, name: &str, size: f32) -> Gd<Control> {
+    let picture = context
+        .menus
+        .avatars
+        .png(username)
+        .and_then(|png| texture(username, png));
+    circle(username, name, size, picture)
+}
+
+/// A rider this computer remembers, for their card: the picture kept for
+/// it, else the first letter of their name.
+pub fn remembered(rider: &rustine_game::riders::Rider, size: f32) -> Gd<Control> {
+    // Their server's name with theirs: the same name may be someone
+    // else's on another server.
+    let key = format!("{} {}", rider.server, rider.username);
+    let picture = rider.picture.as_ref().and_then(|png| texture(&key, png));
+    circle(&rider.username, rider.name(), size, picture)
+}
+
+/// `picture` in a circle `size` across, else the first letter of `name`,
+/// on `username`'s colour.
+fn circle(username: &str, name: &str, size: f32, picture: Option<Gd<ImageTexture>>) -> Gd<Control> {
     let mut circle = Panel::new_alloc();
     circle.set_accessibility_name(&tr!("a11y.picture_of", name = name));
     circle.set_custom_minimum_size(Vector2::new(size, size));
@@ -84,11 +105,6 @@ pub fn avatar(context: &Context, username: &str, name: &str, size: f32) -> Gd<Co
     );
     // What is inside keeps to the circle.
     circle.set_clip_children_mode(ClipChildrenMode::AND_DRAW);
-    let picture = context
-        .menus
-        .avatars
-        .png(username)
-        .and_then(|png| texture(username, png));
     match picture {
         Some(picture) => {
             let mut shown = TextureRect::new_alloc();

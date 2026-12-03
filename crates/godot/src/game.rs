@@ -3482,6 +3482,9 @@ impl RustineGame {
                 }
             }
             Action::Typed(Field::RecoveryKey, text) => m.sealed.typed = text,
+            Action::Typed(Field::Pin, text) => m.type_pin(&text, &mut self.config),
+            Action::Typed(Field::NewPin, text) => m.type_new_pin(false, &text),
+            Action::Typed(Field::NewPinAgain, text) => m.type_new_pin(true, &text),
             Action::RevealPassword => m.reveal_password(),
             Action::Typed(field, text) => {
                 let slot = match field {
@@ -3502,7 +3505,11 @@ impl RustineGame {
                     Field::Region => &mut m.profile.region,
                     Field::StravaUrl => &mut m.profile.strava_url,
                     // Above.
-                    Field::MfaCode | Field::RecoveryKey => return,
+                    Field::MfaCode
+                    | Field::RecoveryKey
+                    | Field::Pin
+                    | Field::NewPin
+                    | Field::NewPinAgain => return,
                 };
                 *slot = text;
             }
@@ -3822,6 +3829,12 @@ impl RustineGame {
             Action::AskForget(index) => m.ask_forget(index),
             Action::ForgetRider => m.forget_rider(&mut self.config),
             Action::StepAside => m.step_aside(&mut self.config, &self.recorder),
+            Action::Unlock => m.unlock(&mut self.config),
+            Action::CancelPin => m.cancel_pin(),
+            Action::ForgotPin => m.forgot_pin(&mut self.config),
+            Action::EditPin(open) => m.edit_pin(open),
+            Action::SavePin => m.save_pin(),
+            Action::RemovePin => m.remove_pin(),
             Action::Comment => m.open_comment(),
             Action::FeedbackLog(on) => m.feedback.with_log = on,
             Action::FeedbackDetails(on) => m.feedback.details = on,
@@ -4270,6 +4283,8 @@ impl RustineGame {
         self.config.here = rustine_game::news::Here {
             screens: self.display.screens.len() > 1,
             hdr: self.display.hdr,
+            // The menus say that one.
+            ..self.config.here
         };
         if hdr || !self.hdr_said {
             self.hdr_said = true;

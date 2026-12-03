@@ -322,6 +322,13 @@ pub struct Menus {
     pub riders: crate::riders::Riders,
     /// The rider whose forgetting is asked, to be said yes to.
     pub forgetting: Option<usize>,
+    /// The rider chosen whose code is asked, and what is typed of it.
+    pub unlocking: Option<riders::Unlocking>,
+    /// Codes typed wrong in a row, and until when no other is tried.
+    pub pin_misses: u32,
+    pub pin_wait: Option<std::time::Instant>,
+    /// The code the rider is giving themselves, on their profile.
+    pub pin_form: Option<riders::PinForm>,
     /// The screen "try without an account" was asked on, to go back to
     /// from the choice of a road; none in demo mode, and none for who
     /// comes to that choice from the menu.
@@ -425,6 +432,10 @@ impl Menus {
             .unwrap_or_default();
         self.username = config.username.clone().unwrap_or_default();
         self.riders = crate::riders::Riders::load(config);
+        self.riders_here(config);
+        // A server the command line gave goes on as who rode last, but for
+        // one who asks for their code.
+        let asked = asked.filter(|_| !self.riders.pinned(&self.server, &self.username));
         if ask && asked.is_none() && !self.riders.is_empty() {
             // Nothing of anyone opens before they are chosen.
             self.screen = Screen::Riders;
@@ -445,8 +456,18 @@ impl Menus {
 
     /// Asks the server typed or picked who it is.
     pub fn check_server(&mut self) {
+        self.reach(true);
+    }
+
+    /// Asks the server who it is; with the session this computer keeps
+    /// for the player there (`kept`), or for a sign-in with their password.
+    fn reach(&mut self, kept: bool) {
         let server = self.server.clone();
-        let username = self.username.trim().to_lowercase();
+        let username = if kept {
+            self.username.trim().to_lowercase()
+        } else {
+            String::new()
+        };
         self.standing = None;
         // The directory's signed list, where the game has none yet: the
         // server is judged against it.
@@ -1704,9 +1725,9 @@ impl Menus {
                         .preview("ines", include_bytes!("../../../../godot/icon.png"));
                 }
             }
-            "profile" => {
+            "profile" | "profile-pin" => {
                 // Who said who they are, and chose their name a few days
-                // ago.
+                // ago; and (`profile-pin`) who gives themselves a code.
                 let user = format!(
                     r#"{{"username":"lea","display_name":"Léa du Vexin","is_admin":false,"country":"FR",
                         "first_name":"Léa","last_name":"Martin","region":"Vexin",
@@ -1720,6 +1741,9 @@ impl Menus {
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.open_profile();
+                if screen == "profile-pin" {
+                    self.edit_pin(true);
+                }
             }
             "fitness" | "fitness-offer" | "fitness-tested" => {
                 // Who rode for a few months, a strap on: FTPs taken,

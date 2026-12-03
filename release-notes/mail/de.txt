@@ -1,2 +1,3 @@
-👋 Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinen Einstellungen, seinem Gewicht, seinen Zonen und seiner Anzeige.
+👋 Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinem Bild, seinen Einstellungen, seinem Gewicht, seinen Zonen und seiner Anzeige.
 🔐 „Benutzer wechseln“ kehrt zur Auswahl zurück, ohne jemanden abzumelden; „Vergessen“ entfernt einen Radfahrer vom Computer.
+🔐 Ein 4-stelliger Code, auf Wunsch in deinem Profil, verhindert, dass jemand unter deinem Namen hineinkommt.

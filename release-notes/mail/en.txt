@@ -1,2 +1,3 @@
-👋 Several riders on one computer: "Who's riding?" shows each of them with their own settings, weight, zones and display.
+👋 Several riders on one computer: "Who's riding?" shows each of them with their picture, settings, weight, zones and display.
 🔐 "Switch user" goes back to the choice without logging anyone out; "Forget" removes a rider from the computer.
+🔐 A 4-digit code, if you want one on your profile, keeps others from getting in under your name.
