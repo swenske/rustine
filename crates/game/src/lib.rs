@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod args;
+pub mod autostart;
 pub mod big_screen;
 pub mod bridge;
 pub mod camera;
@@ -89,6 +90,7 @@ pub mod telemetry;
 pub mod tower;
 pub mod traffic;
 pub mod trainer;
+pub mod tray;
 pub mod trust;
 pub mod tunnel;
 pub mod turbines;

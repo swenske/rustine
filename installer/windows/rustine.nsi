@@ -58,6 +58,7 @@ RequestExecutionLevel user
 !define ICON "${ROOT}/godot/icon.ico"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 !define SETTINGS_KEY "Software\${APP}"
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 ; How long an update waits for the running game to close, in half seconds.
 !define CLOSE_TRIES 60
 ; Where the game holds its lock and hears what is asked of it, beside its
@@ -362,4 +363,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
+  ; The game's start with the computer, which it wrote where its settings
+  ; asked for it (crates/game/src/autostart.rs).
+  DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
 SectionEnd

@@ -1,2 +1,3 @@
 Several riders on one computer: "Who's riding?" shows each of them with their picture and their own settings, and "Switch user" goes back to it without logging out.
 Each can ask for a 4-digit code before anyone gets in under their name.
+The cross puts Rustine away in the notification area, where its icon opens it again; it can also start with the computer (Settings › General).

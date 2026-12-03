@@ -53,6 +53,10 @@ pub struct Args {
     /// Do not use Bluetooth.
     #[arg(long)]
     pub no_bluetooth: bool,
+    /// Start in the notification area, as the computer starts the game
+    /// (`autostart.rs`), where the game has an icon there.
+    #[arg(long)]
+    pub tray: bool,
     /// Bluetooth adapter to use, by index.
     #[arg(long, default_value_t = 0)]
     pub adapter: usize,
@@ -224,7 +228,8 @@ pub struct Args {
     /// settings, without an account; `video-screens` on a computer made
     /// up with two screens, `video-hdr` one of which shows its high
     /// dynamic range), `trainer` (the trainer's, the same)
-    /// or `settings-video` (`settings-hud`, the HUD's page, under the
+    /// or `settings-video` (`settings-hud`, the HUD's page,
+    /// `settings-general` the window's and the start's, under the
     /// bar of an account); `ride` starts a ride as
     /// soon as the menu is reached, `join` goes to ride beside the first
     /// of those followed who rides, `latest` opens the latest ride,

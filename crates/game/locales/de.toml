@@ -75,7 +75,18 @@ forgot = "Code vergessen?"
 
 [tray]
 open = "Rustine öffnen"
+switch = "Benutzer wechseln"
 quit = "Rustine beenden"
+going = "Rustine geht in den Infobereich …"
+
+[general]
+subtitle = "Was Rustine auf diesem Computer tut."
+window = "Fenster"
+tray_on_close = "Rustine im Infobereich behalten, wenn ich das Fenster schließe"
+tray_hint = "Dort wartet es, ohne etwas zu zeichnen, die Geräte freigegeben: Ein Klick auf sein Symbol öffnet es wieder. „Beenden“ schließt es wirklich."
+no_tray = "Dieser Computer zeigt kein Symbol für Rustine: Das Fenster zu schließen beendet das Spiel."
+start = "Start"
+at_login = "Rustine mit dem Computer starten, im Infobereich"
 
 [identity]
 official = "✓ Offizieller Server des Verzeichnisses: @{handle}"
@@ -290,6 +301,7 @@ strava_unlink = "Strava trennen"
 position = "Strecke"
 position_on = "Angeben, wo die Fahrt entlangführte: in dem, was an Strava geht, und in der .fit-Datei"
 position_hint = "Bei einer Strecke, die bei dir zu Hause beginnt, zeigt sie, wo du wohnst."
+tab_general = "Allgemein"
 tab_hud = "HUD"
 
 [video]

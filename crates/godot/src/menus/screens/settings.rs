@@ -166,6 +166,7 @@ fn gpu_choice(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
 /// What the settings say of the page up.
 fn subtitle(context: &Context) -> &'static str {
     match context.menus.settings_tab() {
+        Tab::General => t("general.subtitle"),
         Tab::Rides => t("settings.subtitle"),
         Tab::Video => t("video.subtitle"),
         Tab::Trainer => t("trainer.subtitle"),
@@ -321,6 +322,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     let privacy = m.user.is_some() && m.takes_telemetry();
     let mut tabs = row();
     for (page, name) in [
+        (Tab::General, t("settings.tab_general")),
         (Tab::Rides, t("settings.tab_rides")),
         (Tab::Video, t("settings.tab_video")),
         (Tab::Trainer, t("settings.tab_trainer")),
@@ -344,6 +346,34 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     b.add_child(&tabs);
     let title = |b: &mut Gd<VBoxContainer>, words: &str| heading(b, words);
     match tab {
+        Tab::General => {
+            // What the window's cross does: where the game has an icon in
+            // the notification area.
+            let tray = config.here.tray;
+            title(b, t("general.window"));
+            if tray {
+                b.add_child(&tick(
+                    t("general.tray_on_close"),
+                    config.tray.on_close,
+                    true,
+                    actions,
+                    Change::TrayOnClose,
+                ));
+                muted(b, t("general.tray_hint"));
+            } else {
+                muted(b, t("general.no_tray"));
+            }
+            // Where it starts out of sight: unticked where no icon would
+            // bring it back.
+            title(b, t("general.start"));
+            b.add_child(&tick(
+                t("general.at_login"),
+                config.tray.at_login,
+                tray || config.tray.at_login,
+                actions,
+                Change::AtLogin,
+            ));
+        }
         Tab::Video => {
             b.add_theme_constant_override("separation", 5);
             let video = &config.video;

@@ -113,8 +113,10 @@ pub fn dir() -> Option<PathBuf> {
     ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().to_path_buf())
 }
 
-/// How this game starts, from what its starter told it.
-pub fn start() -> Start {
+/// How this game starts, from what its starter told it; `show`, whether
+/// a game already there is asked to come to the front (not by a game the
+/// computer starts in the notification area, `--tray`).
+pub fn start(show: bool) -> Start {
     let Some(dir) = dir() else {
         return Start::Unknown("no folder for the game's lock".to_string());
     };
@@ -122,13 +124,26 @@ pub fn start() -> Start {
     let wait = std::env::var_os(TAKES_OVER)
         .is_some()
         .then_some(TAKE_OVER_WAIT);
-    start_in(&dir, child.as_deref(), wait)
+    if show {
+        start_in(&dir, child.as_deref(), wait)
+    } else {
+        take(&dir, child.as_deref(), wait)
+    }
 }
 
 /// How a game starts with its lock in `dir`: `child`, the word its
 /// starter told it, if any; `wait`, how long it waits for the game whose
-/// place it takes.
+/// place it takes. A game already there is asked to come to the front.
 pub fn start_in(dir: &Path, child: Option<&str>, wait: Option<Duration>) -> Start {
+    let start = take(dir, child, wait);
+    if matches!(start, Start::Another) {
+        ask_in(dir, Ask::Show);
+    }
+    start
+}
+
+/// The lock taken, if it is free: what `start_in` does, asking nothing.
+fn take(dir: &Path, child: Option<&str>, wait: Option<Duration>) -> Start {
     if let Err(e) = fs::create_dir_all(dir) {
         return Start::Unknown(format!("{}: {e}", dir.display()));
     }
@@ -165,7 +180,6 @@ pub fn start_in(dir: &Path, child: Option<&str>, wait: Option<Duration>) -> Star
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    ask_in(dir, Ask::Show);
     Start::Another
 }
 
@@ -294,6 +308,10 @@ mod tests {
         assert!(matches!(start_in(&dir, None, None), Start::Another));
         assert_eq!(first.asked(), Some(Ask::Show));
         // Heard once.
+        assert_eq!(first.asked(), None);
+        // A game the computer starts in the notification area asks
+        // nothing of the one there.
+        assert!(matches!(take(&dir, None, None), Start::Another));
         assert_eq!(first.asked(), None);
         // Gone, the next game is the one.
         drop(first);

@@ -38,8 +38,11 @@ const LOOK_EVERY_S: f64 = 3.0;
 /// The pages of this screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
-    /// Where rides go on to.
+    /// What the game does on this computer: its window's cross, its start
+    /// with the computer.
     #[default]
+    General,
+    /// Where rides go on to.
     Rides,
     /// The window and the picture.
     Video,
@@ -195,6 +198,10 @@ pub fn trainer_state(devices: &Devices, resistance: bool, demo: bool) -> String 
 /// A change on the video or the trainer's page, kept on this computer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Change {
+    /// The window's cross puts the game in the notification area.
+    TrayOnClose(bool),
+    /// The game starts with the computer, in the notification area.
+    AtLogin(bool),
     Fullscreen(bool),
     /// None: the game's own choice for the screen.
     Size(Option<(u32, u32)>),
@@ -342,6 +349,8 @@ impl Change {
         }
         let video = &mut config.video;
         match self {
+            Self::TrayOnClose(on) => config.tray.on_close = on,
+            Self::AtLogin(on) => config.tray.at_login = on,
             Self::Fullscreen(on) => video.fullscreen = on,
             Self::Size(size) => video.size = size,
             Self::Vsync(on) => video.vsync = on,
@@ -389,7 +398,9 @@ impl Change {
     pub fn video(self) -> bool {
         !matches!(
             self,
-            Self::Fps(_)
+            Self::TrayOnClose(_)
+                | Self::AtLogin(_)
+                | Self::Fps(_)
                 | Self::Details(_)
                 | Self::Gpu(_)
                 | Self::Driver(_)

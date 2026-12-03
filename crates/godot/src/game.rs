@@ -26,9 +26,9 @@ use godot::classes::os::SystemDir;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, Engine, FileDialog, INode3D, Input as Keyboard, InputEvent, InputEventAction,
-    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, Node3D, Os,
-    RenderingServer, SubViewport,
+    Camera3D, CanvasLayer, Engine, FileDialog, INode3D, Input as Keyboard, InputEvent,
+    InputEventAction, InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap,
+    Node3D, Os, RenderingServer, SubViewport,
 };
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -309,7 +309,14 @@ pub struct RustineGame {
     accueil_window: bool,
     /// The game's icon in the notification area (`tray.rs`).
     tray: Option<crate::tray::Tray>,
-    /// The game is away in the notification area (`put_away`): with the
+    /// On its way to the notification area (`rustine_game::tray`), and
+    /// the word that it goes.
+    going: rustine_game::tray::Going,
+    going_word: Option<Gd<CanvasLayer>>,
+    /// The cross was pressed in a ride: away once it is over (it asks
+    /// first, as Escape does).
+    away_after_ride: bool,
+    /// The game is away in the notification area (`hide`): with the
     /// processor's sleep between its frames before.
     away: Option<i32>,
     /// When the game last looked at what other games, or the installer,
@@ -471,6 +478,9 @@ impl INode3D for RustineGame {
             hello: None,
             accueil_window: false,
             tray: None,
+            going: rustine_game::tray::Going::Here,
+            going_word: None,
+            away_after_ride: false,
             away: None,
             heard_at: None,
             #[cfg(debug_assertions)]
@@ -551,7 +561,17 @@ impl INode3D for RustineGame {
         // Its icon from the Accueil on, but for a capture.
         if self.args.screenshot.is_none() {
             let mut node = self.to_gd().upcast::<Node3D>();
-            self.tray = crate::tray::Tray::new(&mut node);
+            self.tray = crate::tray::Tray::new(&mut node, self.args.tray);
+        }
+        self.config.here.tray = self.tray.is_some();
+        // The player's game (not a demo, a capture, a preview): its start
+        // with the computer as the settings say.
+        if crate::start::instance().is_some() && exported() {
+            rustine_game::autostart::keep(self.config.tray.at_login);
+        }
+        // Started with the computer: straight to the notification area.
+        if self.args.tray && self.tray.is_some() {
+            self.going.start();
         }
         // What `--measure` says its frames were measured on.
         let size = self
@@ -1017,8 +1037,8 @@ impl INode3D for RustineGame {
         {
             // Once: brought back by its own option, or before by a game
             // started meanwhile.
-            if self.away.is_none() && self.away_back.is_none() {
-                self.put_away();
+            if !self.going.going() && self.away_back.is_none() {
+                self.going.start();
                 self.away_back = Some(2.0 * after);
             } else if self.away_back.is_some_and(|back| self.seconds >= back) {
                 self.args.away = None;
@@ -1045,13 +1065,20 @@ impl INode3D for RustineGame {
         }
         match self.tray.as_mut().and_then(crate::tray::Tray::take) {
             Some(crate::tray::Ask::Show) => self.bring_to_front(),
+            Some(crate::tray::Ask::Switch) => {
+                self.bring_to_front();
+                // Not in a ride: who rides is asked once it is over.
+                if self.menus.user.is_some()
+                    && !matches!(self.menus.screen, Screen::Ride | Screen::Loading)
+                {
+                    self.apply(Action::StepAside);
+                }
+            }
             Some(crate::tray::Ask::Quit) => self.quit(),
-            // Closed on the Accueil, the game stays in the notification
-            // area; anywhere else it ends, as it always did.
-            Some(crate::tray::Ask::Cross) if self.on_accueil() => self.put_away(),
-            Some(crate::tray::Ask::Cross) => self.quit(),
+            Some(crate::tray::Ask::Cross) => self.cross(),
             None => {}
         }
+        self.go_away_on();
         // The Accueil's pictures: those that came, those of a server the
         // game reached.
         let arrived = self.home_shots.arrived();
@@ -2627,9 +2654,10 @@ impl RustineGame {
         // saw, when they say something did not show.
         info!(from = ?self.screen_before, "screen: {screen:?}");
         // The world, from the first page that wants it: the Accueil has
-        // none.
+        // none, nor a game away in the notification area (it is made when
+        // the game comes back).
         let on_splash = crate::menus::screens::on_splash(&self.menus, self.args.demo);
-        if self.scenery.is_none() && !on_splash {
+        if self.scenery.is_none() && !on_splash && !self.going.going() {
             let picture = Picture::of(
                 self.args.low || self.config.low_graphics,
                 &self.config.video,
@@ -2691,17 +2719,102 @@ impl RustineGame {
         self.scenery.is_none() && !self.args.demo
     }
 
-    /// The game away in the notification area, as the window's cross
-    /// asks on the Accueil: its devices let go first (the trainer handed
-    /// back, as when the game ends); then its window out of sight and of
-    /// the taskbar (Godot will not hide its main window: minimized, and
-    /// taking no focus, it leaves the taskbar), nothing drawn, and the
-    /// game's frames a few a second. Its icon stays.
-    fn put_away(&mut self) {
+    /// The window's cross (Alt+F4 on the whole screen), heard where the
+    /// game has an icon in the notification area: the game goes there, as
+    /// the settings say, else it ends. In a ride it asks first whether the
+    /// ride is to end, as Escape does, and goes once it is over; on its
+    /// way to a ride, it gives it up.
+    fn cross(&mut self) {
+        if !self.config.tray.on_close || self.args.demo {
+            self.quit();
+            return;
+        }
+        match self.menus.screen {
+            Screen::Ride => {
+                self.menus.ending = true;
+                self.away_after_ride = true;
+            }
+            Screen::Loading => {
+                self.give_up_loading();
+                self.going.start();
+            }
+            _ => self.going.start(),
+        }
+    }
+
+    /// Every frame: the way to the notification area, a step at a time
+    /// (`rustine_game::tray`), and a ride the cross was pressed in, once
+    /// it is over (or going on, if the player said so).
+    fn go_away_on(&mut self) {
+        if self.away_after_ride {
+            match self.menus.screen {
+                Screen::Ride if !self.menus.ending => self.away_after_ride = false,
+                Screen::Ride | Screen::Loading => {}
+                _ => {
+                    self.away_after_ride = false;
+                    self.going.start();
+                }
+            }
+        }
+        match self.going.frame() {
+            Some(rustine_game::tray::Step::Say) => self.say_going(),
+            Some(rustine_game::tray::Step::LetGo) => self.let_go(),
+            Some(rustine_game::tray::Step::Hide) => self.hide(),
+            None => {}
+        }
+    }
+
+    /// The word that the game goes, over everything: the devices may take
+    /// a few seconds to let go.
+    fn say_going(&mut self) {
+        let mut layer = CanvasLayer::new_alloc();
+        layer.set_layer(120);
+        let mut veil = godot::classes::ColorRect::new_alloc();
+        veil.set_color(crate::menus::ui::seen(Color::from_rgba(
+            0.0, 0.0, 0.0, 0.55,
+        )));
+        veil.set_anchors_preset(godot::classes::control::LayoutPreset::FULL_RECT);
+        // In the menus' letters.
+        veil.set_theme(&crate::menus::ui::theme());
+        let mut word = godot::classes::Label::new_alloc();
+        word.set_text(rustine_game::i18n::t("tray.going"));
+        word.add_theme_font_size_override("font_size", 26);
+        word.set_horizontal_alignment(godot::global::HorizontalAlignment::CENTER);
+        word.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
+        word.set_anchors_preset(godot::classes::control::LayoutPreset::FULL_RECT);
+        veil.add_child(&word);
+        layer.add_child(&veil);
+        self.base_mut().add_child(&layer);
+        self.going_word = Some(layer);
+    }
+
+    fn drop_going_word(&mut self) {
+        if let Some(mut layer) = self.going_word.take() {
+            layer.queue_free();
+        }
+    }
+
+    /// What the game holds of the outside let go: its devices first (the
+    /// trainer handed back, as when the game ends), then its world and
+    /// its sound with it; the player stays in.
+    fn let_go(&mut self) {
+        self.devices.stop();
+        let world = self.scenery.is_some();
+        if world {
+            self.free_world();
+        }
+        info!(world, "notification area: the devices let go");
+    }
+
+    /// The window out of sight and of the taskbar (Godot will not hide
+    /// its main window: minimized, and taking no focus, it leaves the
+    /// taskbar), nothing drawn, and the game's frames a few a second. Its
+    /// icon stays.
+    fn hide(&mut self) {
+        self.drop_going_word();
         if self.away.is_some() {
             return;
         }
-        self.devices.stop();
         let mut ds = godot::classes::DisplayServer::singleton();
         ds.window_set_mode(WindowMode::MINIMIZED);
         ds.window_set_flag(WindowFlags::NO_FOCUS, true);
@@ -2711,7 +2824,7 @@ impl RustineGame {
         os.set_low_processor_usage_mode(true);
         os.set_low_processor_usage_mode_sleep_usec(AWAY_SLEEP_US);
         self.away = Some(before);
-        info!("notification area: the game is away, its devices let go");
+        info!("notification area: the game is away");
     }
 
     /// The game to the front, as the icon of the notification area asks:
@@ -2720,6 +2833,9 @@ impl RustineGame {
     /// was, if it was minimized there.
     fn bring_to_front(&mut self) {
         use godot::classes::window::Mode;
+        let let_go = self.going.back();
+        self.away_after_ride = false;
+        self.drop_going_word();
         if let Some(before) = self.away.take() {
             let mut os = Os::singleton();
             os.set_low_processor_usage_mode(false);
@@ -2727,11 +2843,6 @@ impl RustineGame {
             RenderingServer::singleton().set_render_loop_enabled(true);
             godot::classes::DisplayServer::singleton()
                 .window_set_flag(WindowFlags::NO_FOCUS, false);
-            self.devices.start(
-                !self.args.no_bluetooth,
-                self.args.adapter,
-                self.config.trainer.trials,
-            );
             // What the window is to be: the world may have been made
             // meanwhile.
             let asked = self.asked_size();
@@ -2739,6 +2850,16 @@ impl RustineGame {
                 crate::video::window(&mut window, &self.config.video, asked, self.accueil_window);
             }
             info!("notification area: the game is back");
+        }
+        if let_go {
+            self.devices.start(
+                !self.args.no_bluetooth,
+                self.args.adapter,
+                self.config.trainer.trials,
+            );
+            // The page up arrived on again: its world made, if it wants
+            // one.
+            self.screen_before = None;
         }
         let whole =
             self.config.video.fullscreen && !self.accueil_window && self.asked_size().is_none();
@@ -2794,9 +2915,9 @@ impl RustineGame {
         }
         self.accueil_window = accueil;
         self.smooth_accueil();
-        // Away, the window stays out of sight: it is made as it is to be
-        // when the game comes back.
-        if !self.config.video.fullscreen || self.away.is_some() {
+        // Away, or on its way, the window stays as it is: it is made as it
+        // is to be when the game comes back.
+        if !self.config.video.fullscreen || self.going.going() {
             return;
         }
         let asked = self.asked_size();
@@ -4050,6 +4171,13 @@ impl RustineGame {
                     self.config.hud = self.config.hud.laid_on(w, h);
                 }
                 let taken = change.apply(&mut self.config);
+                if let Change::AtLogin(on) = change {
+                    if exported() {
+                        std::thread::spawn(move || rustine_game::autostart::set(on));
+                    } else {
+                        info!("autostart: only for an exported game, not Godot's own");
+                    }
+                }
                 if matches!(change, Change::Hud(_)) {
                     self.menus.settings.hud.no_room = !taken;
                 }
@@ -5446,6 +5574,13 @@ fn open_page(url: &str) {
             warn!("cannot open {}", url.split('#').next().unwrap_or_default());
         }
     });
+}
+
+/// Whether this is an exported game, whose executable is the game's
+/// (not Godot's own, running the project: what the computer would start
+/// is then not the game).
+fn exported() -> bool {
+    Os::singleton().has_feature("template")
 }
 
 /// What the game was told: what follows `--`, and what Godot left of the

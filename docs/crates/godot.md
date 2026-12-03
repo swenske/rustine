@@ -206,24 +206,50 @@ its window's mode after the Core level: no window that fills the
 screen a second later), but for `--size` and a capture. The Accueil
 draws no world: no frames counted there (`fps.rs`), and no devices'
 corner. From the Accueil on, but in a capture, the game has its icon
-in the notification area (`tray.rs`), where Godot has a status
-indicator: on Windows (Godot 4.7 has none on Linux). A left click
-brings the game to the front (`bring_to_front`: back from the taskbar
-as it was), a right click opens a menu of the system's (open, quit),
-placed for its foot to be at the pointer, as Godot opens it downwards;
-the indicator has no menu of its own, which Godot would open at any
-click, under the flyout of the hidden icons. What the icon asks is
-noted, and done in the game's frame (`Tray::take`). With the icon,
-the window's cross is heard rather than obeyed (`close_requested`,
-Godot's quitting by itself turned off): on the Accueil the game goes
-to the notification area (`put_away`: its devices let go first,
-`Devices::stop`, which forgets who was connected; then the window
-minimized and taking no focus, which takes it out of the taskbar, as
-Godot will not hide its main window; nothing drawn; four frames a
-second), and comes back at the icon (the devices looked for again, the
-window as it is to be); anywhere else it ends, as it did. Debug builds
-take `--away N`: away N seconds after the start, back N seconds later,
-where no icon is there to click.
+in the notification area (`tray.rs`): Godot's status indicator on
+Windows; on Linux, where Godot 4.7 has none, the desktop's
+(`tray/sni.rs`: a StatusNotifierItem on D-Bus, ksni's, on a thread of
+its own, what it is asked passed as plain data), which Cinnamon, KDE,
+Xfce, MATE and GNOME with its AppIndicator extension show; where no
+desktop shows one, there is none (`Here::tray` false: the settings say
+the cross ends the game). A left click brings the game to the front
+(`bring_to_front`: back from the taskbar as it was), a right click
+opens a menu (open, switch user, quit; on Windows the system's, placed
+for its foot to be at the pointer, as Godot opens it downwards; the
+indicator has no menu of its own, which Godot would open at any click,
+under the flyout of the hidden icons). « Changer d'utilisateur » brings
+the game to the front and steps aside (`StepAside`), but in a ride or
+on its way to one. What the icon asks is noted, and done in the game's
+frame (`Tray::take`). With the icon, the window's cross is heard
+rather than obeyed (`close_requested`, Godot's quitting by itself
+turned off): the game goes to the notification area where the settings
+say so (`config::Tray::on_close`, ticked at first, Settings › General),
+else it ends (as a demo always does). In a ride the cross asks first
+whether it is to end, as Escape does, and the game goes once it is
+over (`away_after_ride`; going on with the ride forgets it); on its
+way to a ride, it gives it up. The way there is
+`rustine_game::tray::Going`, a step a frame (`cross`, `go_away_on`): a
+word that it goes over everything (« Rustine se range… », `say_going`),
+drawn; then its devices let go (`Devices::stop`, which forgets who was
+connected: the trainer handed back as when the game ends, a few
+seconds the frame waits for, under that word) and its world with them
+(`free_world`, the window left as it is meanwhile); two frames later,
+the window minimized and taking no focus, which takes it out of the
+taskbar, as Godot will not hide its main window, nothing drawn, four
+frames a second (`hide`). Away, no world is made (`arrive`). At the
+icon it comes back (`bring_to_front`: the devices looked for again,
+the window as it is to be, the page it was on arrived on again, its
+world made if it wants one). `--tray`, the start with the computer
+(`rustine_game::autostart`, which the settings keep true at each start
+of the player's game, an exported one: Godot's own executable running
+the project is not what the computer is to start), opens its window
+minimized at the Core level and goes straight there (on Linux the icon
+waits for a desktop's panel that comes after the game,
+`assume_sni_available`); such a start, while a game runs, ends without
+asking that one to the front. Where no icon is there, the settings'
+General page offers no start with the computer (but to untick it). Debug builds take `--away N`: away N
+seconds after the start, back N seconds later, where no icon is there
+to click.
 
 What the game draws of its world is one thing, `scenery::Scenery`: the
 velodrome and who lives around it, its scoreboard and big screen, the

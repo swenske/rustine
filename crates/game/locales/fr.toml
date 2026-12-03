@@ -76,7 +76,18 @@ forgot = "Code oublié ?"
 
 [tray]
 open = "Ouvrir Rustine"
+switch = "Changer d'utilisateur"
 quit = "Quitter Rustine"
+going = "Rustine se range dans la zone de notification…"
+
+[general]
+subtitle = "Ce que fait Rustine sur cet ordinateur."
+window = "Fenêtre"
+tray_on_close = "Garder Rustine dans la zone de notification quand je ferme la fenêtre"
+tray_hint = "Rustine y attend sans rien dessiner, ses appareils lâchés : un clic sur son icône le rouvre. « Quitter » le ferme vraiment."
+no_tray = "Cet ordinateur ne montre pas d'icône pour Rustine : fermer la fenêtre ferme le jeu."
+start = "Démarrage"
+at_login = "Démarrer Rustine avec l'ordinateur, dans la zone de notification"
 
 [identity]
 official = "✓ Serveur officiel de l'annuaire : @{handle}"
@@ -291,6 +302,7 @@ strava_unlink = "Délier Strava"
 position = "Trace"
 position_on = "Dire où la sortie est passée, dans ce qui part vers Strava et dans le fichier .fit"
 position_hint = "Sur un parcours qui part de chez toi, la trace montre où tu habites."
+tab_general = "Général"
 tab_hud = "HUD"
 
 [video]

@@ -15,7 +15,9 @@
 #      cannot be, back on Vulkan by itself;
 #   5. the game started again while it runs: the second start asks the
 #      game there to come to the front, and ends;
-#   6. a silent uninstall while the game runs: it asks the game to quit.
+#   6. a silent uninstall while the game runs: it asks the game to quit,
+#      and takes away the start with the computer the game wrote (its
+#      settings ask for it from step 4 on).
 #
 #   test-with-wine.sh dist/rustine-setup-0.3.0.exe
 #
@@ -45,6 +47,7 @@ app="$profile/AppData/Local/Programs/Rustine"
 menu="$profile/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Rustine"
 logs="$profile/AppData/Local/Rustine/data/logs"
 key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustine'
+run_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
 
 step "silent install"
 run wine "$installer" /S || fail "the installer exited with $?"
@@ -151,7 +154,7 @@ wineserver -k 2>/dev/null || true
 rm -f "$logs/rustine.log"
 settings="$profile/AppData/Roaming/Rustine/config"
 mkdir -p "$settings"
-echo '{"video":{"driver":"d3d12","fullscreen":false}}' > "$settings/config.json"
+echo '{"video":{"driver":"d3d12","fullscreen":false},"tray":{"at_login":true}}' > "$settings/config.json"
 run wine "$app/rustine.exe" --no-bluetooth --no-update &
 tries=0
 until grep -q 'graphics: ' "$logs/rustine.log" 2>/dev/null; do
@@ -178,6 +181,15 @@ until grep -q 'a game started meanwhile asks this one to the front' "$logs/rusti
     sleep 1
 done
 
+step "the game starts with the computer, as its settings say"
+tries=0
+until run wine reg query "$run_key" /v Rustine 2>/dev/null | tr -d '\r' | grep -q 'rustine.exe" --tray'; do
+    tries=$((tries + 1))
+    [ "$tries" -le 10 ] || fail "the game did not write its start with the computer"
+    sleep 1
+done
+run wine reg query "$run_key" /v Rustine | tr -d '\r' | grep Rustine
+
 step "silent uninstall while the game runs"
 # The uninstaller runs from a copy of itself: it is done once the game is gone.
 run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"
@@ -194,6 +206,9 @@ wineserver -k 2>/dev/null || true
 [ ! -e "$app/rustine_godot.dll" ] || fail "rustine_godot.dll is still there"
 [ ! -e "$menu/Rustine.lnk" ] || fail "the Start menu shortcut is still there"
 if run wine reg query "$key" >/dev/null 2>&1; then fail "the uninstall entry is still there"; fi
+if run wine reg query "$run_key" /v Rustine >/dev/null 2>&1; then
+    fail "the start with the computer is still there"
+fi
 [ -d "$logs" ] || fail "uninstalling must leave the player's logs"
 
 echo "OK"

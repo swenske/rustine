@@ -81,7 +81,7 @@ pub fn at_core() {
     let mut started = Started::default();
     let mut said = Vec::new();
     if one_at_a_time(&args, &game) {
-        match instance::start() {
+        match instance::start(!game.tray) {
             instance::Start::Alone(held) => {
                 started.alone = Some(
                     if held.holds() {
@@ -96,10 +96,12 @@ pub fn at_core() {
             instance::Start::Another => {
                 // Said where a console is; nowhere else, without a fuss.
                 use std::io::Write;
-                let _ = writeln!(
-                    std::io::stdout(),
+                let said = if game.tray {
+                    "Rustine is open already"
+                } else {
                     "Rustine is open already: it was asked to come to the front"
-                );
+                };
+                let _ = writeln!(std::io::stdout(), "{said}");
                 end(0);
             }
             instance::Start::Unknown(why) => {
@@ -182,7 +184,14 @@ pub fn at_core() {
     // Accueil, on the whole screen from its first picture, rather than a
     // window that fills it once the game is there (`video::window`). The
     // Accueil is a window.
-    if whole_screen_at_once(&config.video, &game) {
+    // Started with the computer, to go straight to the notification
+    // area: its window never shows.
+    if game.tray {
+        ProjectSettings::singleton().set_setting(
+            "display/window/size/mode",
+            &Mode::MINIMIZED.ord().to_variant(),
+        );
+    } else if whole_screen_at_once(&config.video, &game) {
         ProjectSettings::singleton().set_setting(
             "display/window/size/mode",
             &Mode::FULLSCREEN.ord().to_variant(),

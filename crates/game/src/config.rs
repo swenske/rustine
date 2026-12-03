@@ -326,6 +326,28 @@ impl Default for Trainer {
     }
 }
 
+/// What the window's cross does, and whether the game starts with the
+/// computer, kept on this computer (`tray.rs`, `autostart.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tray {
+    /// The cross puts the game in the notification area, where it has an
+    /// icon there: at first; else it ends the game.
+    pub on_close: bool,
+    /// The game starts with the computer, in the notification area: not
+    /// at first.
+    pub at_login: bool,
+}
+
+impl Default for Tray {
+    fn default() -> Self {
+        Self {
+            on_close: true,
+            at_login: false,
+        }
+    }
+}
+
 /// What the game sounds like (`sound.rs`), kept on this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -458,6 +480,9 @@ pub struct Config {
     /// The sound.
     #[serde(default)]
     pub sound: Sound,
+    /// The notification area, and the start with the computer.
+    #[serde(default)]
+    pub tray: Tray,
     /// The HUD: what it shows, where and how (`hud_layout.rs`), and the
     /// camera chosen from the icons' menu.
     #[serde(default)]
@@ -845,6 +870,9 @@ mod tests {
     fn a_file_from_before_the_sound_has_a_first_starts() {
         let config: Config = serde_json::from_str(r#"{"trainer":{"brakes":false}}"#).unwrap();
         assert_eq!(config.sound, Sound::default());
+        // The cross puts the game away; it does not start with the
+        // computer.
+        assert!(config.tray.on_close && !config.tray.at_login);
         assert!(config.sound.on && config.sound.levels().general > 0.5);
         let off: Config = serde_json::from_str(r#"{"sound":{"on":false}}"#).unwrap();
         assert_eq!(off.sound.levels(), crate::sound::Levels::OFF);

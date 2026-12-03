@@ -75,7 +75,18 @@ forgot = "Forgot the code?"
 
 [tray]
 open = "Open Rustine"
+switch = "Switch user"
 quit = "Quit Rustine"
+going = "Rustine is going to the notification area…"
+
+[general]
+subtitle = "What Rustine does on this computer."
+window = "Window"
+tray_on_close = "Keep Rustine in the notification area when I close the window"
+tray_hint = "It waits there without drawing anything, its devices let go: a click on its icon opens it again. “Quit” really closes it."
+no_tray = "This computer shows no icon for Rustine: closing the window closes the game."
+start = "Start"
+at_login = "Start Rustine with the computer, in the notification area"
 
 [identity]
 official = "✓ Official server of the directory: @{handle}"
@@ -290,6 +301,7 @@ strava_unlink = "Unlink Strava"
 position = "Track"
 position_on = "Say where the ride went, in what goes to Strava and in the .fit file"
 position_hint = "On a route that starts from your home, the track shows where you live."
+tab_general = "General"
 tab_hud = "HUD"
 
 [video]

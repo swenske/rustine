@@ -68,6 +68,24 @@ without asking who rides where that one's player had gone on as it
 goes through `instance::program`, which passes neither on (a test reads
 the sources for another way to start one).
 
+`tray.rs` is the game's way to the notification area, a step a frame
+(`Going`: a word that it goes, drawn; its devices let go, the trainer
+handed back, and its world; two frames later its window out of sight):
+the devices always go before the window, and a game called back on its
+way says whether they are to be looked for again (tested). The window's
+cross takes it there where the settings say so (`config::Tray::on_close`,
+ticked at first, on the settings' General page, which says instead that
+the cross ends the game where no icon is there, `Here::tray`).
+`autostart.rs` is the start with the computer, in the notification area
+(`--tray`), unticked at first (`Tray::at_login`): on Windows the
+`Rustine` value of the user's `Run` key (`reg.exe`, without a window;
+the uninstaller takes it away), on Linux a desktop entry in the user's
+`autostart` folder (the path quoted as its `Exec` key reads it,
+tested); the tick writes or removes it on a thread, and each start of
+the player's game makes it true again (installed again elsewhere, it
+names the game there). A start with `--tray` while a game runs ends
+without asking that one to the front (`instance::start`).
+
 `reports.rs` keeps the problems the game met (a panic, from the log's
 hook, but what BlueZ's client panics about as the game closes and its
 runtime stops, `logfile::let_go`: logged and no more; a route file

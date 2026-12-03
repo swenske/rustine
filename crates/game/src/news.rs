@@ -222,6 +222,15 @@ pub const PIN: New = New {
     tab: None,
 };
 
+/// What the window's cross does, and the start with the computer, on the
+/// settings' General page (0.93): where the game has an icon in the
+/// notification area.
+pub const TRAY: New = New {
+    key: "tray",
+    screen: Screen::Settings,
+    tab: Some(Tab::General),
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -235,11 +244,13 @@ pub struct Here {
     /// Several riders this computer remembers (`crate::riders`): said by
     /// the menus.
     pub riders: bool,
+    /// An icon of the game in the notification area.
+    pub tray: bool,
 }
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 27] = [
+pub const NEWS: [New; 28] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -267,6 +278,7 @@ pub const NEWS: [New; 27] = [
     VIRTUAL_GEARS,
     VIRTUAL_RIDERS,
     PIN,
+    TRAY,
 ];
 
 /// Whether something is not to be seen here: on this system, which never
@@ -277,6 +289,7 @@ fn not_here(config: &Config, new: New) -> bool {
         || (new == MONITOR && !config.here.screens)
         || (new == HDR && !config.here.hdr)
         || (new == PIN && !config.here.riders)
+        || (new == TRAY && !config.here.tray)
 }
 
 /// Whether the player has not seen it yet.
@@ -403,6 +416,10 @@ mod tests {
         assert!(!is_new(&old, PIN));
         old.here.riders = true;
         assert!(is_new(&old, PIN) && on(&old, Screen::Profile));
+        // What the cross does: where the game has an icon.
+        assert!(!is_new(&old, TRAY));
+        old.here.tray = true;
+        assert!(is_new(&old, TRAY) && on_page(&old, Tab::General));
         // What a computer has is never kept with its settings.
         assert!(!serde_json::to_string(&old).unwrap().contains("here"));
     }

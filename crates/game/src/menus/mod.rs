@@ -1636,7 +1636,7 @@ impl Menus {
                 self.screen = Screen::Settings;
             }
             "home" | "rides" | "rides-list" | "activity" | "settings" | "settings-new"
-            | "settings-video" | "settings-hud" => {
+            | "settings-video" | "settings-hud" | "settings-general" => {
                 if screen == "home" {
                     *found = preview_routes();
                     // Three she follows ride now: on a route she has, on
@@ -1670,12 +1670,13 @@ impl Menus {
                 // application at Strava.
                 self.rides = rides::preview();
                 self.settings = settings::preview(screen != "settings-new");
-                match screen {
-                    "settings-video" => self.settings.tab = settings::Tab::Video,
+                self.settings.tab = match screen {
+                    "settings-video" => settings::Tab::Video,
                     // The HUD's page, wider than the others, under the bar.
-                    "settings-hud" => self.settings.tab = settings::Tab::Hud,
-                    _ => {}
-                }
+                    "settings-hud" => settings::Tab::Hud,
+                    "settings-general" => settings::Tab::General,
+                    _ => settings::Tab::Rides,
+                };
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
                 )
