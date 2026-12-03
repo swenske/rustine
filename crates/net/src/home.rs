@@ -22,7 +22,11 @@
 //! | DELETE | `/admin/home/shots/{id}`       | –             | 204               |
 //!
 //! The pictures themselves are the website's, for everyone:
-//! `/img/shots/<id>.webp` (or `.jpg`), and `<id>-2x` for the large one.
+//! `/img/shots/<id>.webp` (or `.jpg`), and `<id>-2x` for the large one;
+//! and so is their list, which the game shows on its Accueil before
+//! anyone is in: `GET /home/shots` answers `[`[`Shown`]`]`, in the
+//! page's order, empty where none was given (the game then shows its
+//! own). A server older than that answers 404.
 
 use std::collections::BTreeMap;
 
@@ -104,6 +108,28 @@ pub struct Shot {
     pub alts: BTreeMap<String, String>,
     /// Unix time.
     pub created_at: i64,
+}
+
+/// A picture of the home page as anyone may have it: where the website
+/// serves it, and the same twice as large, and what it shows by
+/// language, as [`Shot`] has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    pub src: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub alts: BTreeMap<String, String>,
+}
+
+impl From<Shot> for Shown {
+    fn from(shot: Shot) -> Self {
+        Self {
+            src: shot.src,
+            large: shot.large,
+            alts: shot.alts,
+        }
+    }
 }
 
 /// What a picture shows, by language; a language left out, or without

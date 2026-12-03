@@ -85,6 +85,7 @@ pub fn router() -> Router<AppState> {
         .route("/server", get(server::info))
         .route("/identity", get(server::identity))
         .route("/stats", get(server::stats))
+        .route("/home/shots", get(crate::home::shown))
         .route("/setup", post(session::setup))
         .route("/login", post(session::login))
         .route("/logout", post(session::logout))

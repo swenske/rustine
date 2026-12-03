@@ -23,7 +23,7 @@ use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::home::{
     Alts, Format, LARGE_SIZE, MAX_ALT_CHARS, MAX_LARGE_BYTES, MAX_SHOT_BYTES, MAX_SHOTS, SHOT_SIZE,
-    Shot,
+    Shot, Shown as Public,
 };
 
 use crate::db;
@@ -280,6 +280,16 @@ pub fn pictures(state: &AppState, lang: Lang) -> [String; 2] {
             [tag(&given, opening, false), tag(&given, closing, true)]
         }
     }
+}
+
+/// The pictures given, for anyone: the game's Accueil shows them. None
+/// on a server that keeps none.
+pub async fn shown(State(state): State<AppState>) -> ApiResult<Json<Vec<Public>>> {
+    if state.settings().home_dir.is_none() {
+        return Ok(Json(Vec::new()));
+    }
+    let kept = db::home_shots(&state.db())?;
+    Ok(Json(kept.iter().map(|kept| kept.shot().into()).collect()))
 }
 
 /// The pictures given, for an administrator.

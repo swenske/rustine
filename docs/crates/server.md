@@ -133,7 +133,10 @@ at its close), and where there are more its script changes one, then
 the other half a turn later, never both at once, each to a picture
 neither shows, laid over it and fading in, never the page between them
 (`index.js`, `.shot.over`), not for a reader who asks for less
-motion.
+motion. Their list is anyone's too (`GET /home/shots`: where each is
+served and what it shows, nothing of an administrator's, none on a
+server that keeps none): the game shows them on its Accueil, before
+anyone is in.
 
 `api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
 `docs/security.md`, "API keys"): made on the admin page for a tool,

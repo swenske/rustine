@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 use rustine_net::api::{ErrorBody, ErrorCode, Registration};
-use rustine_net::home::{MAX_SHOTS, Shot};
+use rustine_net::home::{MAX_SHOTS, Shot, Shown};
 use serde_json::json;
 
 use super::flows::{SITE, open_server};
@@ -63,6 +63,10 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
         .call("GET", "/admin/home/shots", Some(&admin.token), None)
         .await;
     assert_eq!(parse::<Vec<Shot>>(list), Vec::new());
+    // Nor does the game, before anyone is in: it shows its own.
+    let (status, list) = server.call("GET", "/home/shots", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<Vec<Shown>>(list), Vec::new());
 
     // What is no picture of the page's is refused: not a picture, not its
     // size.
@@ -110,6 +114,12 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
         "{home}"
     );
     assert!(!home.contains("/img/opening.webp") && home.contains("src=\"/img/velodrome.webp\""));
+    // The game's Accueil has it from anyone's hands, with nothing of an
+    // administrator's: no number, no size, no date.
+    let (status, list) = server.call("GET", "/home/shots", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list, json!([{ "src": shot.src }]));
+    assert_eq!(parse::<Vec<Shown>>(list)[0].src, shot.src);
 
     // The same twice as large, of that size only, a JPEG as well.
     let large = format!("/admin/home/shots/{}/large", shot.id);
@@ -323,4 +333,8 @@ async fn a_server_that_keeps_no_pictures_shows_the_game_s_own() {
     );
     let home = text(server.get("/").await);
     assert!(home.contains("src=\"/img/opening.webp\""));
+    // The game's Accueil shows its own too.
+    let (status, list) = server.call("GET", "/home/shots", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<Vec<Shown>>(list), Vec::new());
 }
