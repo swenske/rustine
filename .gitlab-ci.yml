@@ -43,6 +43,16 @@ include:
   - project: ci-cd/semantic-release
     ref: v2.0.0
     file: gitlab-ci.yml
+  # The jobs `hadolint` (the Dockerfiles) and `commitlint` (a merge
+  # request's commits and its title, against config-conventional), shared
+  # with the other projects of gitlab.sw-servers.net.
+  - component: gitlab.sw-servers.net/ci-cd/hadolint/hadolint@v1.0.0
+    inputs:
+      stage: check
+      dockerfiles: deploy/ci/Dockerfile deploy/server/Dockerfile
+  - component: gitlab.sw-servers.net/ci-cd/commitlint/commitlint@v1.0.0
+    inputs:
+      stage: check
 
 stages:
   - tools
@@ -146,25 +156,6 @@ scripts:
   image: koalaman/shellcheck-alpine:v0.11.0
   script:
     - shellcheck deploy/server/rustine-deploy deploy/server/test-deploy.sh scripts/set-version.sh scripts/check-release-notes.sh
-
-dockerfiles:
-  stage: check
-  image: hadolint/hadolint:v2.15.1-debian
-  script:
-    - hadolint deploy/ci/Dockerfile deploy/server/Dockerfile
-
-commits:
-  stage: check
-  image: node:26-alpine
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-  variables:
-    GIT_DEPTH: 0
-  script:
-    - npm install --silent --no-save @commitlint/cli@19 @commitlint/config-conventional@19
-    - |
-      echo "export default { extends: ['@commitlint/config-conventional'] };" > commitlint.config.mjs
-    - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to HEAD --verbose
 
 # The installer and the game that updates itself, under Wine, where one of
 # them changed, or what decides how the game starts (what it draws with,
