@@ -50,6 +50,10 @@ title = "Wer fährt?"
 go_on = "Weiter: {name}"
 not_them = "Nicht du? Abmelden"
 
+[tray]
+open = "Rustine öffnen"
+quit = "Rustine beenden"
+
 [identity]
 official = "✓ Offizieller Server des Verzeichnisses: @{handle}"
 unofficial = "Inoffizieller Server: Er steht nicht im Verzeichnis von Rustine. Melde dich nur an, wenn du weißt, wer ihn betreibt."

@@ -559,12 +559,14 @@ impl MenusView {
 
 impl MenusView {
     /// The devices: where the page keeps a place for them, else in the
-    /// corner; not over the locker's rider, an update, a loading or what a
-    /// ride or a session came to.
+    /// corner; not on the Accueil, nor over the locker's rider, an update,
+    /// a loading or what a ride or a session came to.
     /// `fresh`: the page was built in this frame.
     fn show_devices(&mut self, context: &Context, size: Vector2, fresh: bool) {
         let screen = context.menus.screen;
         let shown = !context.updater.busy()
+            && !context.on_splash()
+            && !context.hello
             && !matches!(
                 screen,
                 Screen::Locker

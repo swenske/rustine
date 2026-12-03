@@ -181,7 +181,17 @@ its world is made, back to the window when the world goes
 (`window_follows_world`; F11 is the game's, not the Accueil's); a demo,
 which has no Accueil, opens on the whole screen at once (Godot reads
 its window's mode after the Core level: no window that fills the
-screen a second later), but for `--size` and a capture.
+screen a second later), but for `--size` and a capture. The Accueil
+draws no world: no frames counted there (`fps.rs`), and no devices'
+corner. From the Accueil on, but in a capture, the game has its icon
+in the notification area (`tray.rs`), where Godot has a status
+indicator: on Windows (Godot 4.7 has none on Linux). A left click
+brings the game to the front (`bring_to_front`: back from the taskbar
+as it was), a right click opens a menu of the system's (open, quit),
+placed for its foot to be at the pointer, as Godot opens it downwards;
+the indicator has no menu of its own, which Godot would open at any
+click, under the flyout of the hidden icons. What the icon asks is
+noted, and done in the game's frame (`Tray::take`).
 
 What the game draws of its world is one thing, `scenery::Scenery`: the
 velodrome and who lives around it, its scoreboard and big screen, the

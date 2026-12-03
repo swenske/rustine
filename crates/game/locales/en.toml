@@ -50,6 +50,10 @@ title = "Who's riding?"
 go_on = "Continue: {name}"
 not_them = "Not you? Log out"
 
+[tray]
+open = "Open Rustine"
+quit = "Quit Rustine"
+
 [identity]
 official = "✓ Official server of the directory: @{handle}"
 unofficial = "Unofficial server: it is not in Rustine's directory. Only log in if you know who runs it."

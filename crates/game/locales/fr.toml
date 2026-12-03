@@ -51,6 +51,10 @@ title = "Qui roule ?"
 go_on = "Continuer : {name}"
 not_them = "Ce n'est pas toi ? Se déconnecter"
 
+[tray]
+open = "Ouvrir Rustine"
+quit = "Quitter Rustine"
+
 [identity]
 official = "✓ Serveur officiel de l'annuaire : @{handle}"
 unofficial = "Serveur non officiel : il n'est pas dans l'annuaire de Rustine. Ne t'y connecte que si tu sais qui le tient."

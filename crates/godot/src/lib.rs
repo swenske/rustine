@@ -51,6 +51,7 @@ mod sound;
 mod start;
 mod together;
 mod traffic;
+mod tray;
 mod video;
 mod world;
 

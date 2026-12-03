@@ -303,6 +303,8 @@ pub struct RustineGame {
     /// Whether the window is the Accueil's, a window whatever the
     /// settings say for the game: while there is no world, but in a demo.
     accueil_window: bool,
+    /// The game's icon in the notification area (`tray.rs`).
+    tray: Option<crate::tray::Tray>,
     /// The weather the photo mode holds.
     photo_weather: Option<Kind>,
     /// The right button held: the mouse turns the camera.
@@ -455,6 +457,7 @@ impl INode3D for RustineGame {
             home_shots: HomeShots::none(),
             hello: None,
             accueil_window: false,
+            tray: None,
             photo_weather: None,
             turning: false,
             ride_path: None,
@@ -527,6 +530,11 @@ impl INode3D for RustineGame {
             viewport.set_debug_draw(godot::classes::viewport::DebugDraw::MOTION_VECTORS);
         }
         self.shots = Shots::of(&self.args);
+        // Its icon from the Accueil on, but for a capture.
+        if self.args.screenshot.is_none() {
+            let mut node = self.to_gd().upcast::<Node3D>();
+            self.tray = crate::tray::Tray::new(&mut node);
+        }
         // What `--measure` says its frames were measured on.
         let size = self
             .base()
@@ -716,6 +724,9 @@ impl INode3D for RustineGame {
         crate::menus::screens::avatar::forget();
         crate::menus::screens::loading::forget();
         crate::menus::splash::forget();
+        if let Some(tray) = &self.tray {
+            tray.forget();
+        }
     }
 
     /// F11, or Alt and Enter: the whole screen or a window, before the
@@ -979,6 +990,11 @@ impl INode3D for RustineGame {
         self.seconds += delta;
         #[cfg(debug_assertions)]
         self.rebuild_world_on();
+        match self.tray.as_mut().and_then(crate::tray::Tray::take) {
+            Some(crate::tray::Ask::Show) => self.bring_to_front(),
+            Some(crate::tray::Ask::Quit) => self.quit(),
+            None => {}
+        }
         // The Accueil's pictures: those that came, those of a server the
         // game reached.
         let arrived = self.home_shots.arrived();
@@ -2254,12 +2270,11 @@ impl INode3D for RustineGame {
             };
             view.show(&context, size);
         }
+        // The Accueil draws no world to count the frames of.
+        let quiet = self.args.clean || self.on_accueil();
         if let Some(fps) = &mut self.fps {
             let video = &self.config.video;
-            let shown = (
-                video.fps && !self.args.clean,
-                video.details && !self.args.clean,
-            );
+            let shown = (video.fps && !quiet, video.details && !quiet);
             // In a ride, under what the HUD has in the corner.
             let corner = self
                 .scenery
@@ -2610,11 +2625,37 @@ impl RustineGame {
         }
     }
 
+    /// Whether the game is on the Accueil: no world yet, nor any to come
+    /// at once (a demo has none).
+    fn on_accueil(&self) -> bool {
+        self.scenery.is_none() && !self.args.demo
+    }
+
+    /// The game to the front, as the icon of the notification area asks:
+    /// back from the taskbar as it was, if it was minimized there.
+    fn bring_to_front(&mut self) {
+        use godot::classes::window::Mode;
+        let whole =
+            self.config.video.fullscreen && !self.accueil_window && self.asked_size().is_none();
+        let Some(mut window) = self.base().get_window() else {
+            return;
+        };
+        if window.get_mode() == Mode::MINIMIZED {
+            window.set_mode(if whole {
+                Mode::FULLSCREEN
+            } else {
+                Mode::WINDOWED
+            });
+        }
+        window.move_to_foreground();
+        window.grab_focus();
+    }
+
     /// The window follows the world: the Accueil's while there is none,
     /// as the settings say once there is. (Where they say a window, the
     /// Accueil's is that one already, and stays where the player put it.)
     fn window_follows_world(&mut self) {
-        let accueil = self.scenery.is_none() && !self.args.demo;
+        let accueil = self.on_accueil();
         if accueil == self.accueil_window {
             return;
         }
