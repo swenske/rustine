@@ -200,7 +200,8 @@ if command -v xdotool >/dev/null 2>&1; then
     # started may not have the keyboard yet): never once it has.
     for attempt in 1 2 3 4; do
         press Return
-        if said "downloading version $next" 20; then break; fi
+        # The Bevy game (FROM=v0.26.0) said it as it began to install.
+        if said "downloading version $next\|installing version $next" 20; then break; fi
         [ "$attempt" -lt 4 ] || fail "the game did not hear Enter"
     done
     tries=0
