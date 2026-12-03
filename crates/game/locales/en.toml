@@ -45,6 +45,11 @@ subtitle = "On “{name}”"
 create_account = "Create an account"
 forgot = "Forgot your password?"
 
+[riders]
+title = "Who's riding?"
+go_on = "Continue: {name}"
+not_them = "Not you? Log out"
+
 [identity]
 official = "✓ Official server of the directory: @{handle}"
 unofficial = "Unofficial server: it is not in Rustine's directory. Only log in if you know who runs it."

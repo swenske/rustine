@@ -1,2 +1,2 @@
-👋 Un nouvel accueil : on se connecte avant d'entrer dans le jeu, devant les images du site de ton serveur qui défilent.
+👋 Un nouvel accueil : à chaque démarrage, on dit qui roule avant d'entrer dans le jeu, devant les images du site de ton serveur qui défilent.
 🔧 Corrigé : le jeu s'ouvre directement en plein écran ; les fils électriques des voies ferrées continuent au-dessus des ponts ; plus aucun arbre ne se dresse devant l'entrée d'un tunnel.

@@ -19,6 +19,7 @@ pub mod privacy;
 pub mod profile;
 pub mod proposals;
 pub mod recap;
+pub mod riders;
 pub mod rides;
 pub mod routes;
 pub mod sealed;
@@ -89,6 +90,9 @@ pub enum Screen {
     Shield,
     /// Asking for an account.
     Register,
+    /// At a start, who rides (`riders.rs`): the account of the session
+    /// this computer keeps, once the server knew it, to go on as.
+    Riders,
     /// Where an account that cannot log in yet stands.
     Account,
     /// A first start's way round what matters (`welcome.rs`), before
@@ -160,6 +164,9 @@ pub enum Reply {
     /// About the vault (`sealed.rs`).
     Sealed(sealed::Answer),
     Me(Result<UserInfo, ApiError>),
+    /// The account of the session kept, asked at a start: who rides is
+    /// asked before anything of it opens (`riders.rs`).
+    Returning(Result<UserInfo, ApiError>),
     LoggedOut,
     /// An account was asked for.
     Registered(Result<AccountStatus, ApiError>),
@@ -313,6 +320,12 @@ pub struct Menus {
     /// it is the one used until the player asks for another, the choice
     /// of a server waiting for their word ([`Menus::choose_server`]).
     pub starting: bool,
+    /// Who rides is asked once the session kept is known to be good:
+    /// at a start, and not in a demo nor a preview (the game shell says).
+    pub ask_who: bool,
+    /// The account of the session kept, while who rides is asked: none
+    /// of it is open until the player goes on as them.
+    pub returning: Option<UserInfo>,
     /// The screen "try without an account" was asked on, to go back to
     /// from the choice of a road; none in demo mode, and none for who
     /// comes to that choice from the menu.
@@ -413,6 +426,7 @@ impl Menus {
             .or_else(|| DEFAULT_SERVER.map(str::to_string))
             .unwrap_or_default();
         self.username = config.username.clone().unwrap_or_default();
+        self.ask_who = true;
         if !self.server.trim().is_empty() {
             self.starting = true;
             self.check_server();
@@ -996,6 +1010,8 @@ impl Menus {
     /// On with the server that answered: its first account, the session
     /// remembered, or the login.
     pub(super) fn proceed(&mut self, config: &Config) {
+        // Asked once: at the first server the game goes on to.
+        let asks = std::mem::take(&mut self.ask_who);
         let initialized = self
             .server_info
             .as_ref()
@@ -1004,7 +1020,14 @@ impl Menus {
             self.screen = Screen::Setup;
         } else if let Some(token) = config.token.clone() {
             let server = self.server.clone();
-            self.run(move || Reply::Me(Client::new(&server).me(&token)));
+            self.run(move || {
+                let me = Client::new(&server).me(&token);
+                if asks {
+                    Reply::Returning(me)
+                } else {
+                    Reply::Me(me)
+                }
+            });
         } else {
             self.screen = Screen::Login;
         }
@@ -1029,6 +1052,29 @@ impl Menus {
         self.screen = Screen::Menu;
         self.rides_of_the_session(config, recorder);
         self.open_vault(config);
+    }
+
+    /// The account of the session kept, as the server answered: its
+    /// pages, and what comes with them.
+    fn known(&mut self, user: UserInfo, config: &mut Config, recorder: &Recorder) {
+        wear(config, &user);
+        self.forget_session();
+        self.country = user.country.clone();
+        // An account the server holds to adding a second factor can do
+        // nothing else: it is asked to.
+        self.enrol = user.enrol.clone().filter(|enrol| enrol.restricted);
+        self.screen = if self.enrol.is_some() {
+            Screen::Enrol
+        } else {
+            Screen::Menu
+        };
+        self.user = Some(user);
+        if self.enrol.is_none() {
+            self.rides_of_the_session(config, recorder);
+            if self.sealed.open.is_none() {
+                self.open_vault(config);
+            }
+        }
     }
 
     /// What an answer of the server leads to.
@@ -1204,25 +1250,11 @@ impl Menus {
                 }
                 None => self.error = Some(e.message()),
             },
-            Reply::Me(Ok(user)) => {
-                wear(config, &user);
-                self.forget_session();
-                self.country = user.country.clone();
-                // An account the server holds to adding a second factor
-                // can do nothing else: it is asked to.
-                self.enrol = user.enrol.clone().filter(|enrol| enrol.restricted);
-                self.screen = if self.enrol.is_some() {
-                    Screen::Enrol
-                } else {
-                    Screen::Menu
-                };
-                self.user = Some(user);
-                if self.enrol.is_none() {
-                    self.rides_of_the_session(config, recorder);
-                    if self.sealed.open.is_none() {
-                        self.open_vault(config);
-                    }
-                }
+            Reply::Me(Ok(user)) => self.known(user, config, recorder),
+            Reply::Returning(Ok(user)) => {
+                info!(username = %user.username, "riders: the session kept is good, who rides asked");
+                self.returning = Some(user);
+                self.screen = Screen::Riders;
             }
             Reply::Registered(Ok(status)) => {
                 self.account_state = Some(status.state);
@@ -1364,7 +1396,7 @@ impl Menus {
                 // A look that gave nothing: the next one may.
                 Err(_) => {}
             },
-            Reply::Me(Err(e)) => {
+            Reply::Me(Err(e)) | Reply::Returning(Err(e)) => {
                 self.forget_session();
                 if e.is_unauthorized() {
                     config.token = None;
@@ -1390,6 +1422,7 @@ impl Menus {
                 config.zones = crate::zones::Zones::default();
                 let _ = config.save();
                 self.user = None;
+                self.returning = None;
                 self.forget_session();
                 recorder.forget_session();
                 self.screen = Screen::Login;

@@ -675,6 +675,11 @@ impl INode3D for RustineGame {
         } else if !self.preview() {
             let server = self.args.server.clone();
             self.menus.start(&mut self.config, server.as_deref());
+            // A preview goes where it says, not by who rides.
+            #[cfg(debug_assertions)]
+            if self.args.preview.is_some() {
+                self.menus.ask_who = false;
+            }
         }
         self.home_shots_of(&self.menus.server.clone());
         let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
@@ -3606,6 +3611,7 @@ impl RustineGame {
             }
             Action::Quit => self.quit(),
             Action::LogOut => m.logout(self.config.token.clone()),
+            Action::GoOn => m.go_on(&mut self.config, &self.recorder),
             Action::Comment => m.open_comment(),
             Action::FeedbackLog(on) => m.feedback.with_log = on,
             Action::FeedbackDetails(on) => m.feedback.details = on,

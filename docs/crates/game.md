@@ -322,6 +322,14 @@ route ridden whole after that goes on its board (the owner's choice of
 join` does it without a hand: it takes two games logged in as two
 riders, one following the other, as looking at riding together does.
 
+`menus/riders.rs` is who rides, at a start (`Screen::Riders`, on the
+Accueil): a session this computer keeps, which the server says is
+still good (`Reply::Returning`, asked once, `Menus::ask_who`, not in a
+demo nor a preview), is not gone on with at once: the page offers to go
+on as its rider (`Menus::go_on`), to try without an account, or to log
+them out; nothing of the account opens before (its rides, its vault,
+the world), for a computer several people ride on.
+
 `menus/welcome.rs` is a first start's way round what matters
 (`Screen::Welcome`, crates/godot's `screens/welcome.rs`), once an
 account is logged in and the vault has asked what it had to: what the

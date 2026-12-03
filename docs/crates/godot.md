@@ -77,8 +77,9 @@ locker:
 the window takes its room from the margins, and never pushes the bar's
 last buttons off the screen, `ui::Shell`), what comes before
 an account on the Accueil (`menus/splash.rs`, `Context::on_splash`:
-the choice of a server, signing in, making an account, what a server
-asks then, and the settings without an account; a column of cream with
+the choice of a server, who rides at a start, signing in, making an
+account, what a server asks then, and the settings without an account;
+a column of cream with
 the logo, the game's line and the screen's panel as it is, made on
 paper, `ui::OnPaper`, which gives the ink pages' colours their
 counterparts on cream, and a theme of its own; hills at its foot that
@@ -89,7 +90,11 @@ on where it was: the home page's pictures of the server the game goes
 to, `rustine_game::home_shots`, and the game's own while it has fewer
 than six, `assets/splash/`, captured by `scripts/make-splash.sh`;
 decoded once, those that arrive two a frame and shown once all are,
-let go with the world, `splash::forget`), what stops it all in a
+let go with the world, `splash::forget`; the page it replaces stays
+over it until its panel is laid out, and over the world, where the
+Accueil would show around it, the Accueil waits hidden: `MenusView`'s
+`settle`; a page never shown is let go for the next, the one before
+staying), what stops it all in a
 panel in the middle, over the world
 blurred (`ui::backdrop`; not in the locker, where the rider turns),
 the devices in a corner changed in place (`menus/devices.rs`), and so

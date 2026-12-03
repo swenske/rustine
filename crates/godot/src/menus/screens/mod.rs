@@ -863,6 +863,7 @@ pub fn on_splash(m: &Menus, demo: bool) -> bool {
         | Screen::VaultLocked
         | Screen::Shield
         | Screen::Register
+        | Screen::Riders
         | Screen::Account => true,
         Screen::Settings => !m.with_account(demo),
         _ => false,
@@ -958,6 +959,7 @@ fn built(context: &Context, actions: &Actions) -> Frame {
         Screen::Connect => account::connect(context, actions),
         Screen::Setup => account::setup(context, actions),
         Screen::Login => account::login(context, actions),
+        Screen::Riders => account::riders(context, actions),
         Screen::SecondFactor => account::second_factor(context, actions),
         Screen::Identity => account::identity(context, actions),
         Screen::Enrol => account::enrol(context, actions),

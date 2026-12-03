@@ -321,6 +321,44 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
     panel
 }
 
+/// Who rides, at a start: the rider of the session kept, to go on as
+/// (the page's main button, which has the first move's focus), someone
+/// else without an account, or out of that session for another one.
+pub fn riders(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let mut panel = Panel::new(
+        t("riders.title"),
+        &tr!("login.subtitle", name = m.server_name()),
+    );
+    let b = &mut panel.body;
+    notice(b, context, actions);
+    if let Some(name) = m.returning_name() {
+        let mut go_on = primary(
+            &tr!("riders.go_on", name = name),
+            !m.busy(),
+            actions,
+            Action::GoOn,
+        );
+        go_on.set_meta(FIRST, &true.to_variant());
+        go_on.set_custom_minimum_size(Vector2::new(0.0, 56.0));
+        b.add_child(&go_on);
+    }
+    error(b, &m.error);
+    let mut r = row();
+    r.add_child(&link(t("riders.not_them"), 18, actions, Action::LogOut));
+    b.add_child(&r);
+    let mut r = row();
+    r.add_child(&button(
+        t("connect.try_without_account"),
+        true,
+        actions,
+        Action::TryWithoutAccount,
+    ));
+    quit(&mut r, actions);
+    b.add_child(&r);
+    panel
+}
+
 /// A server that did not prove who it should be: not the one the
 /// directory lists at its address, or another key than the last time.
 /// Nothing of the player's has gone to it; theirs to decide.

@@ -189,7 +189,11 @@ impl Menus {
             // said noted.
             Screen::VaultLocked | Screen::Shield => self.vault_later(),
             // A step back; the game shell does it, with the settings.
-            Screen::Connect | Screen::Menu | Screen::RecoveryKey | Screen::Welcome => {}
+            Screen::Connect
+            | Screen::Riders
+            | Screen::Menu
+            | Screen::RecoveryKey
+            | Screen::Welcome => {}
         }
         Back::Done
     }

@@ -13,7 +13,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
-use godot::builtin::Vector2;
+use godot::builtin::{Color, Vector2};
 use godot::classes::{
     CanvasLayer, ColorRect, Control, Label, LineEdit, Node, ProgressBar, TextEdit,
 };
@@ -171,6 +171,8 @@ pub enum Action {
     OpenRoutesFolder,
     Quit,
     LogOut,
+    /// On, as the rider of the session kept (`Screen::Riders`).
+    GoOn,
     /// To ride beside someone followed who rides now, by their user
     /// name.
     Join(String),
@@ -336,6 +338,12 @@ pub struct MenusView {
     /// The page the last one replaced, shown until that one has its size
     /// (`Frame::settled`): never a panel as high as the screen for a frame.
     leaving: Option<Gd<Control>>,
+    /// That page is the Accueil.
+    leaving_splash: bool,
+    /// The page is the Accueil, hidden until it has its size: it covers
+    /// all, and the page it replaces, over the world, is not to be seen
+    /// over its cream.
+    hidden: bool,
     devices: DevicesView,
     /// The place the page keeps for the devices, if it keeps one.
     slot: Option<Gd<Control>>,
@@ -367,6 +375,8 @@ impl MenusView {
             backdrop,
             page: None,
             leaving: None,
+            leaving_splash: false,
+            hidden: false,
             devices,
             slot: None,
             live: Vec::new(),
@@ -419,6 +429,22 @@ impl MenusView {
         }
     }
 
+    /// The page has its size: the one it replaced goes, and it shows.
+    fn settle(&mut self) {
+        let Some(page) = &self.page else {
+            return;
+        };
+        if !page.settled() {
+            return;
+        }
+        if let Some(mut old) = self.leaving.take() {
+            old.queue_free();
+        }
+        if std::mem::take(&mut self.hidden) {
+            page.root().set_modulate(Color::WHITE);
+        }
+    }
+
     /// Shows the page of the screen up, in a picture `size` big; nothing
     /// during a ride.
     pub fn show(&mut self, context: &Context, size: Vector2) {
@@ -456,12 +482,8 @@ impl MenusView {
         if self.built == Some(signature) {
             if let Some(page) = &mut self.page {
                 page.place(size);
-                if page.settled()
-                    && let Some(mut old) = self.leaving.take()
-                {
-                    old.queue_free();
-                }
             }
+            self.settle();
             self.show_devices(context, size, false);
             self.show_live(context);
             return;
@@ -473,25 +495,33 @@ impl MenusView {
             .and_then(|viewport| viewport.gui_get_focus_owner())
             .filter(|control| control.has_meta(FOCUS))
             .map(|control| control.get_meta(FOCUS).to_string());
-        if let Some(mut old) = self.leaving.take() {
-            old.queue_free();
-        }
+        // The page shown stays until the new one has its size; one never
+        // shown is let go for the newer one, the one before it staying.
         if let Some(page) = self.page.take() {
-            self.leaving = Some(page.root());
+            if page.settled() || self.leaving.is_none() {
+                if let Some(mut old) = self.leaving.take() {
+                    old.queue_free();
+                }
+                self.leaving_splash = matches!(page, Frame::Splash(_));
+                self.leaving = Some(page.root());
+            } else {
+                page.root().queue_free();
+            }
         }
         tracing::debug!("page built: {:?}", screen);
         let mut page = screens::page(context, &self.actions);
-        let root = page.root();
+        let mut root = page.root();
         self.root.add_child(&root);
-        // Under the devices' corner.
+        // Under the devices' corner, and under the page it replaces.
         self.root.move_child(&root, 1);
-        page.place(size);
-        if page.settled()
-            && let Some(mut old) = self.leaving.take()
-        {
-            old.queue_free();
+        self.hidden =
+            matches!(page, Frame::Splash(_)) && self.leaving.is_some() && !self.leaving_splash;
+        if self.hidden {
+            root.set_modulate(Color::from_rgba(1.0, 1.0, 1.0, 0.0));
         }
+        page.place(size);
         self.page = Some(page);
+        self.settle();
         self.built = Some(signature);
         self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);
         self.live.clear();

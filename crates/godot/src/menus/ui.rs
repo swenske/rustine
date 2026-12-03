@@ -980,6 +980,11 @@ impl Panel {
         self.fit((size.y - 260.0).max(160.0));
     }
 
+    /// Whether it is shown: its words laid out at their width.
+    pub fn is_settled(&self) -> bool {
+        self.settled
+    }
+
     /// How wide it is.
     pub fn width(&self) -> f32 {
         self.width
@@ -1036,12 +1041,12 @@ impl Frame {
         }
     }
 
-    /// Whether it is shown at its size: a panel once its words are laid
-    /// out, anything else at once (the Accueil too, which covers all: its
-    /// form shows once laid out).
+    /// Whether it is shown at its size: a panel, and the Accueil's, once
+    /// its words are laid out; anything else at once.
     pub fn settled(&self) -> bool {
         match self {
             Frame::Panel(panel) => panel.settled,
+            Frame::Splash(splash) => splash.panel.is_settled(),
             _ => true,
         }
     }

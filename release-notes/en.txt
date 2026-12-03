@@ -1,2 +1,2 @@
-A new welcome screen: you sign in before entering the game, with your server's website pictures rolling by.
+A new welcome screen: at every start, you say who's riding before entering the game, with your server's website pictures rolling by.
 Fixed: the game opens straight to full screen; railway overhead wires carry on over bridges, and no tree stands in front of a tunnel's entrance any more.
