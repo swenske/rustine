@@ -1,2 +1,2 @@
-👋 Ein neuer Startbildschirm: Bei jedem Start sagst du, wer fährt, bevor es ins Spiel geht, während die Bilder der Website deines Servers vorbeilaufen.
-🔧 Behoben: Das Spiel öffnet sich direkt im Vollbild; die Oberleitungen der Bahn gehen über Brücken weiter; vor einem Tunneleingang steht kein Baum mehr.
+👋 Ein neues Startfenster: Bei jedem Start sagst du, wer fährt, bevor es ins Spiel geht, während die Bilder der Website deines Servers vorbeilaufen.
+🔧 Behoben: Die Oberleitungen der Bahn gehen über Brücken weiter; vor einem Tunneleingang steht kein Baum mehr.

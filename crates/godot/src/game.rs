@@ -300,6 +300,9 @@ pub struct RustineGame {
     /// The frame from which the Accueil says hello, while the world is
     /// made: a page that wants the world waits for it.
     hello: Option<u64>,
+    /// Whether the window is the Accueil's, a window whatever the
+    /// settings say for the game: while there is no world, but in a demo.
+    accueil_window: bool,
     /// The weather the photo mode holds.
     photo_weather: Option<Kind>,
     /// The right button held: the mouse turns the camera.
@@ -451,6 +454,7 @@ impl INode3D for RustineGame {
             reseason: None,
             home_shots: HomeShots::none(),
             hello: None,
+            accueil_window: false,
             photo_weather: None,
             turning: false,
             ride_path: None,
@@ -513,6 +517,7 @@ impl INode3D for RustineGame {
         // size it is to have there.
         self.look_at_display();
         self.put_on_screen();
+        self.accueil_window = !self.args.demo;
         let picture = self.make_picture();
         #[cfg(debug_assertions)]
         if self.args.motion_vectors
@@ -796,8 +801,10 @@ impl INode3D for RustineGame {
             }
         }
         let enter = matches!(key.get_keycode(), Key::ENTER | Key::KP_ENTER);
+        // The Accueil is a window: the key is the game's.
         if key.is_pressed()
             && !key.is_echo()
+            && !self.accueil_window
             && (key.get_keycode() == Key::F11 || (enter && key.is_alt_pressed()))
         {
             let whole = !self.config.video.fullscreen;
@@ -2243,6 +2250,7 @@ impl INode3D for RustineGame {
                 updater: &self.updater,
                 now: rustine_game::clock::now(),
                 hello: self.hello.is_some(),
+                world: self.scenery.is_some(),
             };
             view.show(&context, size);
         }
@@ -2552,6 +2560,7 @@ impl RustineGame {
                 &self.config.video,
             );
             self.build_scenery(&picture);
+            self.window_follows_world();
         }
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
         if screen == Screen::Ride {
@@ -2597,6 +2606,25 @@ impl RustineGame {
         // vault, a second factor) leaves it.
         if on_splash && self.menus.user.is_none() && self.scenery.is_some() {
             self.free_world();
+            self.window_follows_world();
+        }
+    }
+
+    /// The window follows the world: the Accueil's while there is none,
+    /// as the settings say once there is. (Where they say a window, the
+    /// Accueil's is that one already, and stays where the player put it.)
+    fn window_follows_world(&mut self) {
+        let accueil = self.scenery.is_none() && !self.args.demo;
+        if accueil == self.accueil_window {
+            return;
+        }
+        self.accueil_window = accueil;
+        if !self.config.video.fullscreen {
+            return;
+        }
+        let asked = self.asked_size();
+        if let Some(mut window) = self.base().get_window() {
+            crate::video::window(&mut window, &self.config.video, asked, accueil);
         }
     }
 
@@ -3941,20 +3969,25 @@ impl RustineGame {
         }
     }
 
+    /// The window's size asked on the command line (`--size`): a capture
+    /// is made in a window of its own size, whatever the settings say,
+    /// for its pictures to be alike.
+    fn asked_size(&self) -> Option<(u32, u32)> {
+        self.args.size.as_deref().and_then(parse_size).or(self
+            .args
+            .screenshot
+            .is_some()
+            .then_some(DEFAULT_SIZE))
+    }
+
     /// The window and how the picture is smoothed, as the video settings
     /// say (`--size` and `--low` have their say): what of the picture is
     /// the light's, for it to take.
     fn make_picture(&mut self) -> Picture {
         let video = self.config.video;
-        // A capture is made in a window of its own size, whatever the
-        // settings say, for its pictures to be alike.
-        let asked = self.args.size.as_deref().and_then(parse_size).or(self
-            .args
-            .screenshot
-            .is_some()
-            .then_some(DEFAULT_SIZE));
+        let asked = self.asked_size();
         if let Some(mut window) = self.base().get_window() {
-            crate::video::window(&mut window, &video, asked);
+            crate::video::window(&mut window, &video, asked, self.accueil_window);
         }
         let picture = Picture::of(self.args.low || self.config.low_graphics, &video);
         if let Some(mut viewport) = self.base().get_viewport() {

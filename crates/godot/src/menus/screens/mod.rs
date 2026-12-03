@@ -96,6 +96,9 @@ pub struct Context<'a> {
     /// The Accueil says hello while the world is made, once a player is
     /// in (`game.rs`' `arrive`).
     pub hello: bool,
+    /// The world is made: the game has the screen (`game.rs`'
+    /// `window_follows_world`).
+    pub world: bool,
 }
 
 /// The meta of what changes on a page as it goes, without the page being
@@ -469,9 +472,12 @@ impl Context<'_> {
         s
     }
 
-    /// Whether the page comes before an account, on the Accueil.
+    /// Whether the page comes before an account, on the Accueil. Once
+    /// the world is made, the pages of someone in that the Accueil has
+    /// (their vault, a second factor) are the game's, over it, as the
+    /// window is; without anyone in, the world goes as they come.
     pub fn on_splash(&self) -> bool {
-        on_splash(self.menus, self.demo)
+        on_splash(self.menus, self.demo) && !self.world
     }
 
     /// Whether the page is an account's, in the frame of the bar: the

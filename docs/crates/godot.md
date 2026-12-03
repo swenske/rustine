@@ -79,7 +79,8 @@ last buttons off the screen, `ui::Shell`), what comes before
 an account on the Accueil (`menus/splash.rs`, `Context::on_splash`:
 the choice of a server, who rides at a start, signing in, making an
 account, what a server asks then, and the settings without an account;
-a column of cream with
+in a window, and before the world: what a server asks of someone in
+once it is made is the game's page over it; a column of cream with
 the logo, the game's line and the screen's panel as it is, made on
 paper, `ui::OnPaper`, which gives the ink pages' colours their
 counterparts on cream, and a theme of its own; hills at its foot that
@@ -173,10 +174,14 @@ list, or under Direct3D 12 Windows' own, the most powerful card
 first; what the game draws with on Windows is said once, in
 `godot/project.godot`, which `start.rs` reads too, and Godot's
 `--rendering-driver` says otherwise for a run) and waits for it; the
-game that goes on opens Godot's window on the whole screen at once
-where the settings say so (Godot reads its window's mode after the
-Core level: no window that fills the screen a second later), but for
-`--size` and a capture.
+game that goes on opens Godot's window. The Accueil is a window (the
+one the settings choose for the game, else the size of a first start),
+and the game takes the whole screen where the settings say so once
+its world is made, back to the window when the world goes
+(`window_follows_world`; F11 is the game's, not the Accueil's); a demo,
+which has no Accueil, opens on the whole screen at once (Godot reads
+its window's mode after the Core level: no window that fills the
+screen a second later), but for `--size` and a capture.
 
 What the game draws of its world is one thing, `scenery::Scenery`: the
 velodrome and who lives around it, its scoreboard and big screen, the
@@ -191,8 +196,9 @@ way ends first and is kept, the photo mode closes; then the node with
 all under it, and the textures threads keep: the same `forget()`s as
 `exit_tree`, `kept_by_threads_is_let_go_at_exit` holds both), back on
 the Accueil without anyone in (what a server asks of someone in, their
-vault or a second factor, leaves it), while the menus, the devices and
-what is asked of the server go on. Its
+vault or a second factor, leaves it, and is then drawn as the game's
+pages are, over it: `Context::on_splash`), while the menus, the devices
+and what is asked of the server go on. Its
 `free` names every part, so that a part added is thought of there:
 whatever does not hang from its node would stay. A ride's own things
 (its route's world, `course.rs`; its pacers; the names painted on its

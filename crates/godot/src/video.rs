@@ -14,8 +14,10 @@ use rustine_game::window::window_size;
 
 /// The window as the settings have it: the whole screen, or a window of
 /// the chosen size as far as the screen has room; `asked` (`--size`) is
-/// a window of that size, and left alone.
-pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>) {
+/// a window of that size, and left alone. The Accueil's (`accueil`) is a
+/// window whatever the settings say for the game: theirs where they ask
+/// for one, else the size of a first start.
+pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>, accueil: bool) {
     let mut display = DisplayServer::singleton();
     display.window_set_vsync_mode(if video.vsync {
         VSyncMode::ENABLED
@@ -27,7 +29,7 @@ pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>)
         window.set_size(Vector2i::new(width as i32, height as i32));
         return;
     }
-    if video.fullscreen {
+    if video.fullscreen && !accueil {
         window.set_mode(Mode::FULLSCREEN);
         return;
     }
@@ -36,7 +38,10 @@ pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>)
         .screen(window.get_current_screen())
         .done();
     let known = (screen.x > 0 && screen.y > 0).then_some((screen.x as u32, screen.y as u32));
-    let (width, height) = window_size(video.size, known);
+    // A size chosen for a window, not one left from before the whole
+    // screen was ticked.
+    let chosen = video.size.filter(|_| !video.fullscreen);
+    let (width, height) = window_size(chosen, known);
     window.set_mode(Mode::WINDOWED);
     window.set_size(Vector2i::new(width as i32, height as i32));
     window.move_to_center();

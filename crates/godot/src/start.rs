@@ -126,9 +126,10 @@ pub fn at_core() {
     }
     started.said = (!said.is_empty()).then(|| said.join("; "));
     let _ = STARTED.set(started);
-    // Godot reads its window's mode after this: the whole screen from
-    // its first picture, rather than a window that fills it once the
-    // game is there (`video::window`).
+    // Godot reads its window's mode after this: a demo, which has no
+    // Accueil, on the whole screen from its first picture, rather than a
+    // window that fills it once the game is there (`video::window`). The
+    // Accueil is a window.
     if whole_screen_at_once(&config.video, &crate::game::command_line()) {
         ProjectSettings::singleton().set_setting(
             "display/window/size/mode",
@@ -137,10 +138,12 @@ pub fn at_core() {
     }
 }
 
-/// Whether Godot opens on the whole screen: as the settings say, but for
-/// a window of a size asked and a capture's, which has its own.
+/// Whether Godot opens on the whole screen: as the settings say where
+/// the game opens on its world, a demo, but for a window of a size asked
+/// and a capture's, which has its own; anywhere else on the Accueil, a
+/// window.
 fn whole_screen_at_once(video: &Video, args: &Args) -> bool {
-    video.fullscreen && args.size.is_none() && args.screenshot.is_none()
+    video.fullscreen && args.demo && args.size.is_none() && args.screenshot.is_none()
 }
 
 /// Ends this process, which never opened a window, with the code of the
@@ -158,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_whole_screen_at_once_as_the_settings_say() {
+    fn the_whole_screen_at_once_for_a_demo_as_the_settings_say() {
         use clap::Parser;
         let whole = Video {
             fullscreen: true,
@@ -169,16 +172,17 @@ mod tests {
             ..Video::default()
         };
         let args = |words: &[&str]| Args::parse_from([&["rustine"], words].concat());
-        assert!(whole_screen_at_once(&whole, &args(&[])));
+        // The Accueil first: a window.
+        assert!(!whole_screen_at_once(&whole, &args(&[])));
         assert!(whole_screen_at_once(&whole, &args(&["--demo"])));
-        assert!(!whole_screen_at_once(&window, &args(&[])));
+        assert!(!whole_screen_at_once(&window, &args(&["--demo"])));
         assert!(!whole_screen_at_once(
             &whole,
-            &args(&["--size", "1280x720"])
+            &args(&["--demo", "--size", "1280x720"])
         ));
         assert!(!whole_screen_at_once(
             &whole,
-            &args(&["--screenshot", "x.png"])
+            &args(&["--demo", "--screenshot", "x.png"])
         ));
     }
 

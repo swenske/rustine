@@ -477,6 +477,7 @@ impl MenusView {
         let mut hasher = DefaultHasher::new();
         context.signature().hash(&mut hasher);
         context.hello.hash(&mut hasher);
+        context.on_splash().hash(&mut hasher);
         (size.x as i32, size.y as i32).hash(&mut hasher);
         let signature = hasher.finish();
         if self.built == Some(signature) {
