@@ -1,3 +1,3 @@
 Plusieurs cyclistes sur un même ordinateur : « Qui roule ? » montre chacun avec sa photo et ses propres réglages, et « Changer d'utilisateur » y revient sans se déconnecter.
 Chacun peut demander un code à 4 chiffres avant qu'on entre sous son nom.
-La croix range Rustine dans la zone de notification, d'où son icône le rouvre ; il peut aussi démarrer avec l'ordinateur (Réglages › Général).
+La croix et « Quitter » rangent Rustine dans la zone de notification, d'où son icône le rouvre ; il peut aussi démarrer avec l'ordinateur (Réglages › Général).

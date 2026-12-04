@@ -1,5 +1,5 @@
 👋 Plusieurs cyclistes sur un même ordinateur : « Qui roule ? » montre chacun avec sa photo, ses réglages, son poids, ses zones et son affichage.
 🔐 « Changer d'utilisateur » revient au choix sans déconnecter personne ; « Oublier » efface un cycliste de l'ordinateur.
 🔐 Un code à 4 chiffres, au choix sur ton profil, évite d'entrer sous le nom d'un autre.
-⚙️ La croix range Rustine dans la zone de notification, sans rien dessiner ni garder ton home trainer ; un clic sur son icône le rouvre.
+⚙️ La croix et « Quitter » rangent Rustine dans la zone de notification, sans rien dessiner ni garder ton home trainer ; un clic sur son icône le rouvre, son menu le ferme.
 ⚙️ Rustine peut démarrer avec l'ordinateur, directement dans la zone de notification (Réglages › Général).

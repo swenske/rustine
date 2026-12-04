@@ -224,7 +224,9 @@ frame (`Tray::take`). With the icon, the window's cross is heard
 rather than obeyed (`close_requested`, Godot's quitting by itself
 turned off): the game goes to the notification area where the settings
 say so (`config::Tray::on_close`, ticked at first, Settings › General),
-else it ends (as a demo always does). In a ride the cross asks first
+else it ends (as a demo always does). The game's own « Quitter »
+does as the cross (`leave`, the owner's wish of 2026-12-04): with an
+icon, only its menu ends the game. In a ride the cross asks first
 whether it is to end, as Escape does, and the game goes once it is
 over (`away_after_ride`; going on with the ride forgets it); on its
 way to a ride, it gives it up. The way there is

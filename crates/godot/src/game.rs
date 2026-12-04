@@ -2742,6 +2742,17 @@ impl RustineGame {
         }
     }
 
+    /// The game's own « Quitter »: as the window's cross, where the game
+    /// has an icon in the notification area (the owner's wish of
+    /// 2026-12-04); the icon's menu is what ends it then.
+    fn leave(&mut self) {
+        if self.tray.is_some() {
+            self.cross();
+        } else {
+            self.quit();
+        }
+    }
+
     /// Every frame: the way to the notification area, a step at a time
     /// (`rustine_game::tray`), and a ride the cross was pressed in, once
     /// it is over (or going on, if the player said so).
@@ -3943,7 +3954,7 @@ impl RustineGame {
                     logfile::show(&dir);
                 }
             }
-            Action::Quit => self.quit(),
+            Action::Quit => self.leave(),
             Action::LogOut => m.logout(self.config.token.clone()),
             Action::ChooseRider(index) => m.choose_rider(index, &mut self.config),
             Action::AddRider => m.add_rider(&mut self.config),
