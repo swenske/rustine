@@ -59,6 +59,9 @@ RequestExecutionLevel user
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 !define SETTINGS_KEY "Software\${APP}"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+; The name and the picture the game's notifications go under, which it
+; says there itself (crates/game/src/registry.rs).
+!define APP_ID_KEY "Software\Classes\AppUserModelId\${APP}"
 ; How long an update waits for the running game to close, in half seconds.
 !define CLOSE_TRIES 60
 ; Where the game holds its lock and hears what is asked of it, beside its
@@ -366,4 +369,5 @@ Section "Uninstall"
   ; The game's start with the computer, which it wrote where its settings
   ; asked for it (crates/game/src/autostart.rs).
   DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
+  DeleteRegKey HKCU "${APP_ID_KEY}"
 SectionEnd

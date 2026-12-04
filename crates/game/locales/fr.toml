@@ -74,6 +74,20 @@ wrong = "Ce n'est pas le bon code."
 wait = "Trop d'essais : réessaie dans 30 secondes."
 forgot = "Code oublié ?"
 
+[away]
+community = "Communauté"
+notices = { one = "{n} nouveauté t'attend dans Communauté", other = "{n} nouveautés t'attendent dans Communauté" }
+riding = "{who} roule"
+riding_many = { one = "{n} ami roule", other = "{n} amis roulent" }
+riding_elsewhere = "Sur un parcours que tu n'as pas"
+update = "Rustine {version} est disponible"
+update_body = "Ouvre Rustine pour l'installer."
+accounts = { one = "Un compte attend d'être accepté", other = "{n} comptes attendent d'être acceptés" }
+reports = { one = "Un signalement attend une réponse", other = "{n} signalements attendent une réponse" }
+on_website = "Sur la page d'administration du site."
+stays = "Rustine reste dans la zone de notification"
+stays_hint = "Un clic sur son icône le rouvre ; « Quitter Rustine », dans son menu, le ferme."
+
 [tray]
 open = "Ouvrir Rustine"
 switch = "Changer d'utilisateur"
@@ -86,6 +100,7 @@ window = "Fenêtre"
 tray_on_close = "Garder Rustine dans la zone de notification quand je ferme la fenêtre ou que je quitte"
 tray_hint = "Rustine y attend sans rien dessiner, ses appareils lâchés : un clic sur son icône le rouvre. « Quitter Rustine », dans le menu de son icône, le ferme vraiment."
 no_tray = "Cet ordinateur ne montre pas d'icône pour Rustine : fermer la fenêtre ferme le jeu."
+notify = "Pendant qu'il y attend, me prévenir de ce qui se passe : la communauté, mes amis qui roulent, les mises à jour"
 start = "Démarrage"
 at_login = "Démarrer Rustine avec l'ordinateur, dans la zone de notification"
 

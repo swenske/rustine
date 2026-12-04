@@ -7,6 +7,7 @@
 pub mod api;
 pub mod args;
 pub mod autostart;
+pub mod away;
 pub mod big_screen;
 pub mod bridge;
 pub mod camera;
@@ -68,6 +69,8 @@ pub mod proven;
 pub mod railway;
 pub mod rainbow;
 pub mod recorder;
+#[cfg(windows)]
+pub mod registry;
 pub mod reports;
 pub mod ride;
 pub mod rider;

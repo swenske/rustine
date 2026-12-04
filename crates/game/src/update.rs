@@ -543,6 +543,8 @@ pub struct Updater {
     /// Updates are installed and the game started again without asking:
     /// for machines nobody sits at, and for the test of all this.
     unattended: bool,
+    /// This run asks for newer versions (not a demo, nor a capture).
+    checks: bool,
 }
 
 impl Updater {
@@ -681,6 +683,7 @@ impl Updater {
             own: std::env::current_exe().ok(),
             needed_by_server: None,
             unattended: false,
+            checks: false,
         }
     }
 
@@ -701,10 +704,27 @@ impl Updater {
             return;
         }
         self.unattended = unattended;
+        self.checks = true;
         // Installers of past updates have done their job.
         if let Some(dir) = updates_dir() {
             let _ = fs::remove_dir_all(dir);
         }
+        self.ask(base, keys);
+    }
+
+    /// Asks again for a newer version, as at the start, where none is
+    /// known yet: the game may wait in the notification area for days.
+    pub fn check_again(&mut self) {
+        let (Some(base), Some(keys)) = (UPDATE_URL, UPDATE_KEYS) else {
+            return;
+        };
+        if self.checks && matches!(self.stage, Stage::Idle) && self.events.is_none() {
+            self.ask(base, keys);
+        }
+    }
+
+    /// Asks for a newer version, on a thread of its own.
+    fn ask(&mut self, base: &'static str, keys: &'static str) {
         let current = current_version();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1048,6 +1068,7 @@ mod tests {
             own: None,
             needed_by_server: None,
             unattended: false,
+            checks: false,
         }
     }
 

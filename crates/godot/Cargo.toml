@@ -26,13 +26,17 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 # Windows' own list of the graphics cards, for where Godot draws with
-# Direct3D 12 (`gpus.rs`).
+# Direct3D 12 (`gpus.rs`), and its notifications (`notify.rs`).
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
 
-# The icon in the notification area of a Linux desktop (`tray.rs`).
+# The icon in the notification area of a Linux desktop (`tray.rs`), and
+# the desktop's notifications (`notify.rs`).
 [target.'cfg(target_os = "linux")'.dependencies]
+futures.workspace = true
 ksni.workspace = true
+tokio.workspace = true
+zbus.workspace = true
 
 # The workspace's lints, but for `unsafe`: denied rather than forbidden,
 # so that the one place godot-rust needs it (`lib.rs`, `entry`) and the

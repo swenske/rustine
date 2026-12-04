@@ -202,6 +202,8 @@ pub enum Change {
     TrayOnClose(bool),
     /// The game starts with the computer, in the notification area.
     AtLogin(bool),
+    /// The game tells what happens while it waits there.
+    Notify(bool),
     Fullscreen(bool),
     /// None: the game's own choice for the screen.
     Size(Option<(u32, u32)>),
@@ -351,6 +353,7 @@ impl Change {
         match self {
             Self::TrayOnClose(on) => config.tray.on_close = on,
             Self::AtLogin(on) => config.tray.at_login = on,
+            Self::Notify(on) => config.tray.notify = on,
             Self::Fullscreen(on) => video.fullscreen = on,
             Self::Size(size) => video.size = size,
             Self::Vsync(on) => video.vsync = on,
@@ -400,6 +403,7 @@ impl Change {
             self,
             Self::TrayOnClose(_)
                 | Self::AtLogin(_)
+                | Self::Notify(_)
                 | Self::Fps(_)
                 | Self::Details(_)
                 | Self::Gpu(_)

@@ -337,6 +337,12 @@ pub struct Tray {
     /// The game starts with the computer, in the notification area: not
     /// at first.
     pub at_login: bool,
+    /// While it waits there, it tells the player what happens (`away.rs`):
+    /// at first.
+    pub notify: bool,
+    /// The player was told, once, that the game stays there when its
+    /// window closes.
+    pub told: bool,
 }
 
 impl Default for Tray {
@@ -344,6 +350,8 @@ impl Default for Tray {
         Self {
             on_close: true,
             at_login: false,
+            notify: true,
+            told: false,
         }
     }
 }
@@ -873,6 +881,7 @@ mod tests {
         // The cross puts the game away; it does not start with the
         // computer.
         assert!(config.tray.on_close && !config.tray.at_login);
+        assert!(config.tray.notify && !config.tray.told);
         assert!(config.sound.on && config.sound.levels().general > 0.5);
         let off: Config = serde_json::from_str(r#"{"sound":{"on":false}}"#).unwrap();
         assert_eq!(off.sound.levels(), crate::sound::Levels::OFF);

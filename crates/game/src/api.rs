@@ -6,7 +6,7 @@ use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, NewActivity, Resealed, Samples,
 };
 use rustine_net::api::{
-    AccountState, AccountStatus, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
+    AccountState, AccountStatus, AdminWaiting, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
@@ -1162,6 +1162,12 @@ impl Client {
     /// All of it is seen.
     pub fn notices_seen(&self, token: &str) -> Result<Notices, ApiError> {
         self.ask("/social/notices/seen", token)
+    }
+
+    /// What waits for an administrator, counted, on a server that says
+    /// `admin_waiting`.
+    pub fn admin_waiting(&self, token: &str) -> Result<AdminWaiting, ApiError> {
+        self.get("/admin/waiting", Some(token))
     }
 
     /// Of what the player is told by mail.

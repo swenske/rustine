@@ -51,7 +51,7 @@ use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, HudChange, Tab};
 use rustine_game::menus::tabs::Back;
-use rustine_game::menus::{Menus, Screen};
+use rustine_game::menus::{Menus, Screen, Who};
 use rustine_game::meteors::Meteors;
 use rustine_game::nav::Move;
 use rustine_game::night::Lighting;
@@ -114,6 +114,8 @@ const FOV_DEG: f32 = 45.0;
 const PAINT_EVERY_S: f32 = 0.5;
 /// Away in the notification area, the game's frames: four a second.
 const AWAY_SLEEP_US: i32 = 250_000;
+/// How often the game, away, asks again for a newer version, seconds.
+const UPDATE_AGAIN_S: f64 = 6.0 * 3600.0;
 /// How often the computer's screens are looked at again, seconds.
 const DISPLAY_EVERY_S: f64 = 0.5;
 /// How long a frame gives at least to putting a route into Godot: the
@@ -319,6 +321,21 @@ pub struct RustineGame {
     /// The game is away in the notification area (`hide`): with the
     /// processor's sleep between its frames before.
     away: Option<i32>,
+    /// The system's notifications, where the game has its icon
+    /// (`notify.rs`), and what they told already
+    /// (`rustine_game::away`): of the answers the menus had when it
+    /// went, and since.
+    notifier: Option<crate::notify::Notifier>,
+    watch: rustine_game::away::Watch,
+    came: rustine_game::menus::away::Came,
+    /// When the game, away, asks again for a newer version (seconds of
+    /// `since_start`).
+    update_again_at: f64,
+    /// The computer's clock, from the game's start.
+    since_start: std::time::Instant,
+    /// The cross, or « Quitter », sent it there: told the first time
+    /// that it stays there.
+    tell_staying: bool,
     /// When the game last looked at what other games, or the installer,
     /// asked of it (`start::instance`).
     heard_at: Option<std::time::Instant>,
@@ -482,6 +499,12 @@ impl INode3D for RustineGame {
             going_word: None,
             away_after_ride: false,
             away: None,
+            notifier: None,
+            watch: rustine_game::away::Watch::default(),
+            came: rustine_game::menus::away::Came::default(),
+            update_again_at: UPDATE_AGAIN_S,
+            since_start: std::time::Instant::now(),
+            tell_staying: false,
             heard_at: None,
             #[cfg(debug_assertions)]
             away_back: None,
@@ -564,6 +587,15 @@ impl INode3D for RustineGame {
             self.tray = crate::tray::Tray::new(&mut node, self.args.tray);
         }
         self.config.here.tray = self.tray.is_some();
+        // Its notifications, where it waits there: not in a demo nor a
+        // preview, which run beside the player's game.
+        #[cfg(debug_assertions)]
+        let previewed = self.args.preview.is_some();
+        #[cfg(not(debug_assertions))]
+        let previewed = false;
+        if self.tray.is_some() && !self.args.demo && !previewed {
+            self.notifier = crate::notify::Notifier::new();
+        }
         // The player's game (not a demo, a capture, a preview): its start
         // with the computer as the settings say.
         if crate::start::instance().is_some() && exported() {
@@ -732,8 +764,16 @@ impl INode3D for RustineGame {
             let previewed = self.args.preview.is_some();
             #[cfg(not(debug_assertions))]
             let previewed = false;
-            let ask = !previewed && !instance::same_rider();
-            self.menus.start(&mut self.config, server.as_deref(), ask);
+            // Started with the computer, into the notification area: who
+            // rode last, to be told what happens (`rustine_game::away`).
+            let who = if previewed || instance::same_rider() {
+                Who::Same
+            } else if self.args.tray {
+                Who::SameUnlessCoded
+            } else {
+                Who::Asked
+            };
+            self.menus.start(&mut self.config, server.as_deref(), who);
         }
         self.home_shots_of(&self.menus.server.clone());
         let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
@@ -1081,6 +1121,13 @@ impl INode3D for RustineGame {
             Some(crate::tray::Ask::Cross) => self.cross(),
             None => {}
         }
+        // A click on one of its notifications: to the front, on the page
+        // it is about.
+        if let Some(opens) = self.notifier.as_ref().and_then(|n| n.clicked()) {
+            info!(?opens, "a notification clicked");
+            self.bring_to_front();
+            self.open_on(opens);
+        }
         self.go_away_on();
         // The Accueil's pictures: those that came, those of a server the
         // game reached.
@@ -1278,6 +1325,7 @@ impl INode3D for RustineGame {
             _ => {}
         }
         self.menus.look_after_people(&self.config, now);
+        self.tell_while_away();
         if self.menus.look_after_news(&mut self.config) {
             let _ = self.config.save();
         }
@@ -2741,6 +2789,7 @@ impl RustineGame {
             self.quit();
             return;
         }
+        self.tell_staying = true;
         match self.menus.screen {
             Screen::Ride => {
                 self.menus.ending = true;
@@ -2751,6 +2800,66 @@ impl RustineGame {
                 self.going.start();
             }
             _ => self.going.start(),
+        }
+    }
+
+    /// Away, every frame: the server looked at as it is there, and what is
+    /// new told (`rustine_game::away`), as the settings say. On the
+    /// computer's clock: Godot's own runs at half speed there, as it gives
+    /// a frame no more time than its physics' steps (8 × 1/60 s), and the
+    /// game draws four a second.
+    fn tell_while_away(&mut self) {
+        if !self.going.away() {
+            return;
+        }
+        let now = self.since_start.elapsed().as_secs_f64();
+        self.menus.look_while_away(&self.config, now);
+        if now >= self.update_again_at {
+            self.update_again_at = now + UPDATE_AGAIN_S;
+            self.updater.check_again();
+        }
+        let came = self.menus.came;
+        let mut notes = Vec::new();
+        if came.notices != self.came.notices
+            && let Some(notices) = &self.menus.people.notices
+        {
+            notes.extend(self.watch.notices(notices));
+        }
+        if came.riding != self.came.riding {
+            notes.extend(
+                self.watch
+                    .riding(&self.menus.people.riding, &self.found, now),
+            );
+        }
+        if came.waiting != self.came.waiting
+            && let Some(waiting) = &self.menus.admin_waiting
+        {
+            notes.extend(self.watch.waiting(waiting));
+        }
+        self.came = came;
+        if let Some(offer) = offered(&self.updater.stage) {
+            let notes_in = offer.notes_in(rustine_game::i18n::language().code());
+            notes.extend(self.watch.update(offer.version, notes_in));
+        }
+        let Some(notifier) = self.notifier.as_ref().filter(|_| self.config.tray.notify) else {
+            return;
+        };
+        for note in notes {
+            notifier.show(note);
+        }
+    }
+
+    /// The page a notification is about, once the game is in front: from
+    /// the account's own pages only (`away::may_leave`).
+    fn open_on(&mut self, opens: rustine_game::away::Opens) {
+        use rustine_game::away::Opens;
+        let page = match opens {
+            Opens::Community => Screen::People,
+            Opens::Home => Screen::Menu,
+            Opens::Front => return,
+        };
+        if self.menus.user.is_some() && rustine_game::away::may_leave(self.menus.screen) {
+            self.apply(Action::Go(page));
         }
     }
 
@@ -2772,7 +2881,10 @@ impl RustineGame {
     fn go_away_on(&mut self) {
         if self.away_after_ride {
             match self.menus.screen {
-                Screen::Ride if !self.menus.ending => self.away_after_ride = false,
+                Screen::Ride if !self.menus.ending => {
+                    self.away_after_ride = false;
+                    self.tell_staying = false;
+                }
                 Screen::Ride | Screen::Loading => {}
                 _ => {
                     self.away_after_ride = false;
@@ -2849,6 +2961,20 @@ impl RustineGame {
         os.set_low_processor_usage_mode_sleep_usec(AWAY_SLEEP_US);
         self.away = Some(before);
         info!("notification area: the game is away");
+        // What the menus showed is not told again.
+        self.menus.away = true;
+        self.came = self.menus.came;
+        let update = offered(&self.updater.stage).map(|offer| offer.version);
+        self.watch.going(self.menus.people.notices.as_ref(), update);
+        // The first time the window's cross, or « Quitter », sends it
+        // there: it says it stays.
+        if std::mem::take(&mut self.tell_staying) && !self.config.tray.told {
+            self.config.tray.told = true;
+            let _ = self.config.save();
+            if let Some(notifier) = self.notifier.as_ref().filter(|_| self.config.tray.notify) {
+                notifier.show(rustine_game::away::staying());
+            }
+        }
     }
 
     /// The game to the front, as the icon of the notification area asks:
@@ -2859,6 +2985,8 @@ impl RustineGame {
         use godot::classes::window::Mode;
         let let_go = self.going.back();
         self.away_after_ride = false;
+        self.tell_staying = false;
+        self.menus.back_from_away();
         self.drop_going_word();
         if let Some(before) = self.away.take() {
             let mut os = Os::singleton();
@@ -5605,6 +5733,14 @@ fn open_page(url: &str) {
 /// is then not the game).
 fn exported() -> bool {
     Os::singleton().has_feature("template")
+}
+
+/// The newer version the updater knows of, offered or put off.
+fn offered(stage: &Stage) -> Option<&rustine_game::update::Offer> {
+    match stage {
+        Stage::Available(offer) | Stage::Offered(offer) => Some(offer),
+        _ => None,
+    }
 }
 
 /// What the game was told: what follows `--`, and what Godot left of the

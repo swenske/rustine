@@ -87,7 +87,28 @@ was there (moved, or another copy of the game started, it names this
 one: what `reg.exe` says of the value is in the console's code page,
 which a path need not survive, so it is not read back; the Linux entry
 is left alone where it says so already), unticked, taken away. A start with `--tray` while a game runs ends
-without asking that one to the front (`instance::start`).
+without asking that one to the front (`instance::start`), and goes on
+as who rode last, to be told what happens there, but for one who asks
+for their code (`menus::Who::SameUnlessCoded`). `registry.rs` is
+Windows' `reg.exe` for both: the start with the computer, and the name
+and picture the game's notifications go under (`APP_ID`), which
+Windows asks of a program before it shows any.
+
+`away.rs` is what the game tells while it waits in the notification
+area (`config::Tray::notify`, ticked at first; once, the first time
+its window closes, that it stays there, `Tray::told`): what the player
+is told of on the Community tab and has not seen, one of those followed
+who starts riding (who rode at the first look rode already; told again
+an hour later at least), a newer version (`Updater::check_again`, every
+six hours away), and to an administrator a new account to approve or a
+new report (`/admin/waiting`). `Watch` holds each answer against what
+was told, or shown when the game went (`going`), and words what is new,
+counted past three of a kind, with where a click takes the game
+(`Opens`), never off a page that waits for an answer, as the vault's
+recovery key shown once (`may_leave`; tested). The asks are `menus/away.rs`'s (who rides every
+minute, what the player is told of every two, what waits every five),
+as answers counted (`Came`); away, the Community tab that was up marks
+nothing seen, so the mails go as they would.
 
 `reports.rs` keeps the problems the game met (a panic, from the log's
 hook, but what BlueZ's client panics about as the game closes and its

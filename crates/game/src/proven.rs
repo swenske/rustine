@@ -141,7 +141,7 @@ mod tests {
     #[ignore = "needs a server that runs: E2E_SERVER, E2E_USER, E2E_PASSWORD"]
     fn the_menus_sign_in_to_a_server_that_runs() {
         use crate::config::Config;
-        use crate::menus::Menus;
+        use crate::menus::{Menus, Who};
         use crate::recorder::Recorder;
         use crate::update::Updater;
 
@@ -169,7 +169,7 @@ mod tests {
             }
             panic!("the vault did not open");
         };
-        m.start(&mut config, Some(&server), true);
+        m.start(&mut config, Some(&server), Who::Asked);
         wait(&mut m, &mut config);
         assert!(m.proves(), "the server takes proofs");
         // `E2E_VAULT=made`: the vault was made before (by this test), its
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(config.token, None);
         let mut m = Menus::default();
         // As the game that takes another's place: who rides is known.
-        m.start(&mut config, None, false);
+        m.start(&mut config, None, Who::Same);
         wait(&mut m, &mut config);
         wait(&mut m, &mut config);
         assert_eq!(config.token.as_deref(), Some(token.as_str()));

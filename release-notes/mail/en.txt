@@ -3,3 +3,4 @@
 🔐 A 4-digit code, if you want one on your profile, keeps others from getting in under your name.
 ⚙️ The cross and “Quit” put Rustine away in the notification area, drawing nothing and holding no trainer; a click on its icon opens it again, its menu closes it.
 ⚙️ Rustine can start with the computer, straight into the notification area (Settings › General).
+👥 Put away in the notification area, Rustine tells you what happens: a follow request, a bravo, a first place lost, a friend who starts riding, an update.

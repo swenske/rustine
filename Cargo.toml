@@ -54,13 +54,18 @@ godot = { version = "0.5.6", features = ["api-4-7"] }
 # game's choice of one (`crates/godot`'s `gpus.rs`): only the loader,
 # loaded when the game starts, as Godot's own.
 ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
-# The same cards as Windows lists them for Direct3D 12 (DXGI): on Windows
-# only, where the Bluetooth already brings this crate.
-windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi"] }
+# The same cards as Windows lists them for Direct3D 12 (DXGI), and the
+# game's notifications (toasts, WinRT): on Windows only, where the
+# Bluetooth already brings this crate.
+windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 # The game's icon in the notification area of a Linux desktop, where
 # Godot draws none (`crates/godot`'s `tray.rs`): freedesktop's
 # StatusNotifierItem over D-Bus, on a thread of its own.
 ksni = { version = "0.3.8", default-features = false, features = ["tokio", "blocking"] }
+# The game's notifications on a Linux desktop (`crates/godot`'s
+# `notify.rs`): freedesktop's Desktop Notifications over D-Bus, with the
+# connection the icon's crate brings.
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 # The menus' fonts: egui's, which the menus have had since the first one.
 epaint_default_fonts = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 sha2 = "0.11.1"

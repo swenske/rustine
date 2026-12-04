@@ -73,6 +73,20 @@ wrong = "That's not the right code."
 wait = "Too many tries: try again in 30 seconds."
 forgot = "Forgot the code?"
 
+[away]
+community = "Community"
+notices = { one = "{n} new thing awaits you in Community", other = "{n} new things await you in Community" }
+riding = "{who} is riding"
+riding_many = { one = "{n} friend is riding", other = "{n} friends are riding" }
+riding_elsewhere = "On a route you do not have"
+update = "Rustine {version} is available"
+update_body = "Open Rustine to install it."
+accounts = { one = "An account waits to be approved", other = "{n} accounts wait to be approved" }
+reports = { one = "A report waits for an answer", other = "{n} reports wait for an answer" }
+on_website = "On the website's administration page."
+stays = "Rustine stays in the notification area"
+stays_hint = "A click on its icon opens it again; “Quit Rustine”, in its menu, closes it."
+
 [tray]
 open = "Open Rustine"
 switch = "Switch user"
@@ -85,6 +99,7 @@ window = "Window"
 tray_on_close = "Keep Rustine in the notification area when I close the window or quit"
 tray_hint = "It waits there without drawing anything, its devices let go: a click on its icon opens it again. “Quit Rustine”, in its icon's menu, really closes it."
 no_tray = "This computer shows no icon for Rustine: closing the window closes the game."
+notify = "While it waits there, tell me what happens: the community, friends who ride, updates"
 start = "Start"
 at_login = "Start Rustine with the computer, in the notification area"
 

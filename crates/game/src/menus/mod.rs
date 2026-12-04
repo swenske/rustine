@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod achievements;
+pub mod away;
 pub mod boards;
 pub mod feedback;
 pub mod fitness;
@@ -190,6 +191,8 @@ pub enum Reply {
     /// The latest rides of those followed.
     Feed(Result<Vec<FeedRide>, ApiError>),
     Riding(Result<Vec<rustine_net::social::RidingNow>, ApiError>),
+    /// What waits for an administrator, counted (`away.rs`).
+    Waiting(Result<rustine_net::api::AdminWaiting, ApiError>),
     /// The riders found for what was typed.
     Found(String, Result<Vec<social::Found>, ApiError>),
     /// A ride of the feed was given a bravo, or no longer.
@@ -263,11 +266,46 @@ pub enum Reply {
     },
 }
 
+/// Who rides, as the game starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    /// Asked (« Qui roule ? »), where this computer remembers riders.
+    Asked,
+    /// Who rode last goes on: in a preview, or in a game that takes the
+    /// place of one whose player was in (an update, another card).
+    Same,
+    /// Who rode last goes on, but for one who asks for their code: the
+    /// game started with the computer, into the notification area, to
+    /// tell them what happens (`crate::away`).
+    SameUnlessCoded,
+}
+
+impl Who {
+    /// Whether who rides is asked, who rode last asking for their code
+    /// (`coded`) or not.
+    pub fn asks(self, coded: bool) -> bool {
+        match self {
+            Self::Asked => true,
+            Self::Same => false,
+            Self::SameUnlessCoded => coded,
+        }
+    }
+}
+
 /// What the menus remember while the player types.
 #[derive(Default)]
 pub struct Menus {
     /// The player's vault (`sealed.rs`).
     pub sealed: sealed::Sealed,
+    /// The game waits in the notification area: what the server says is
+    /// looked at as it is there (`away.rs`), and nothing is shown.
+    pub away: bool,
+    /// When the game looks at the server again while away.
+    away_looks: away::Looks,
+    /// What waits for an administrator, as the server last said.
+    pub admin_waiting: Option<rustine_net::api::AdminWaiting>,
+    /// The answers that came, counted, of those looked at while away.
+    pub came: away::Came,
     /// The screen that is up.
     pub screen: Screen,
     pub server: String,
@@ -414,11 +452,10 @@ impl Menus {
     }
 
     /// Where the game opens: on who rides, where this computer remembers
-    /// riders and `ask` (not in a preview, nor in a game that takes the
-    /// place of one whose player was in), else on what the remembered
-    /// server allows (see [`Menus::answer`]), or on the choice of a
-    /// server. `asked`: the command line's `--server`, which goes there.
-    pub fn start(&mut self, config: &mut Config, asked: Option<&str>, ask: bool) {
+    /// riders and `who` asks, else on what the remembered server allows
+    /// (see [`Menus::answer`]), or on the choice of a server. `asked`:
+    /// the command line's `--server`, which goes there.
+    pub fn start(&mut self, config: &mut Config, asked: Option<&str>, who: Who) {
         if let Some(server) = asked
             && config.server.as_deref() != Some(server)
         {
@@ -435,8 +472,9 @@ impl Menus {
         self.riders_here(config);
         // A server the command line gave goes on as who rode last, but for
         // one who asks for their code.
-        let asked = asked.filter(|_| !self.riders.pinned(&self.server, &self.username));
-        if ask && asked.is_none() && !self.riders.is_empty() {
+        let coded = self.riders.pinned(&self.server, &self.username);
+        let asked = asked.filter(|_| !coded);
+        if who.asks(coded) && asked.is_none() && !self.riders.is_empty() {
             // Nothing of anyone opens before they are chosen.
             self.screen = Screen::Riders;
             return;
@@ -1333,7 +1371,15 @@ impl Menus {
                 warn!("feed: {}", e.message());
                 self.people.feed_failed = self.people.feed.is_none();
             }
-            Reply::Riding(Ok(riding)) => self.people.riding = riding,
+            Reply::Riding(Ok(riding)) => {
+                self.people.riding = riding;
+                self.came.riding += 1;
+            }
+            Reply::Waiting(Ok(waiting)) => {
+                self.admin_waiting = Some(waiting);
+                self.came.waiting += 1;
+            }
+            Reply::Waiting(Err(e)) => warn!("what waits for the administrators: {}", e.message()),
             // Nobody to list rather than who rode a while ago.
             Reply::Riding(Err(e)) => {
                 warn!("riding: {}", e.message());

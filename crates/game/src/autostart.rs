@@ -60,25 +60,8 @@ pub fn command_line(exe: &Path) -> String {
 const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const VALUE: &str = "Rustine";
-
-/// `reg.exe`, without a console window flashing by.
 #[cfg(windows)]
-fn reg(args: &[&str]) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let status = crate::instance::program("reg")
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("reg: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("reg {}: {status}", args.first().unwrap_or(&"")))
-    }
-}
+use crate::registry::reg;
 
 #[cfg(windows)]
 fn register(exe: &Path) -> Result<(), String> {

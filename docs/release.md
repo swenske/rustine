@@ -84,10 +84,13 @@ out of sight), the installer first asks it to quit (`instance.ask`,
 beside its logs), then waits for it as it waits for older games, which
 do not hear that. The uninstaller also takes away the game's start with
 the computer (the `Rustine` value of the user's `Run` key), which the
-game writes where its settings ask for it (`rustine_game::autostart`).
-`make test-installer` starts the game a second time while it runs,
-sees it write its start with the computer, and uninstalls it while it
-runs.
+game writes where its settings ask for it (`rustine_game::autostart`),
+and the name and picture its notifications go under (the user's
+`Software\Classes\AppUserModelId\Rustine`, which the game writes
+itself, `rustine_game::registry`: Windows shows no notification of a
+program that has not said them). `make test-installer` starts the game
+a second time while it runs, sees it write its start with the computer
+and its notifications' name, and uninstalls it while it runs.
 
 After a change to the updater or to the installer, `make test-self-update`
 plays the whole thing under Wine: an installed game finds the next version,

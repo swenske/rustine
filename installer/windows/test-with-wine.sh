@@ -48,6 +48,7 @@ menu="$profile/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Rustine"
 logs="$profile/AppData/Local/Rustine/data/logs"
 key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustine'
 run_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+app_id_key='HKCU\Software\Classes\AppUserModelId\Rustine'
 
 step "silent install"
 run wine "$installer" /S || fail "the installer exited with $?"
@@ -190,6 +191,15 @@ until run wine reg query "$run_key" /v Rustine 2>/dev/null | tr -d '\r' | grep -
 done
 run wine reg query "$run_key" /v Rustine | tr -d '\r' | grep Rustine
 
+step "the name its notifications go under"
+tries=0
+until run wine reg query "$app_id_key" /v DisplayName 2>/dev/null | tr -d '\r' | grep -q 'Rustine'; do
+    tries=$((tries + 1))
+    [ "$tries" -le 10 ] || fail "the game did not say the name of its notifications"
+    sleep 1
+done
+run wine reg query "$app_id_key" | tr -d '\r' | grep 'REG_SZ'
+
 step "silent uninstall while the game runs"
 # The uninstaller runs from a copy of itself: it is done once the game is gone.
 run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"
@@ -208,6 +218,9 @@ wineserver -k 2>/dev/null || true
 if run wine reg query "$key" >/dev/null 2>&1; then fail "the uninstall entry is still there"; fi
 if run wine reg query "$run_key" /v Rustine >/dev/null 2>&1; then
     fail "the start with the computer is still there"
+fi
+if run wine reg query "$app_id_key" >/dev/null 2>&1; then
+    fail "the name of its notifications is still there"
 fi
 [ -d "$logs" ] || fail "uninstalling must leave the player's logs"
 

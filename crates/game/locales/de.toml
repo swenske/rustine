@@ -73,6 +73,20 @@ wrong = "Das ist nicht der richtige Code."
 wait = "Zu viele Versuche: Versuch es in 30 Sekunden noch einmal."
 forgot = "Code vergessen?"
 
+[away]
+community = "Community"
+notices = { one = "{n} Neuigkeit wartet in der Community auf dich", other = "{n} Neuigkeiten warten in der Community auf dich" }
+riding = "{who} fährt"
+riding_many = { one = "{n} Freund fährt", other = "{n} Freunde fahren" }
+riding_elsewhere = "Auf einer Strecke, die du nicht hast"
+update = "Rustine {version} ist verfügbar"
+update_body = "Öffne Rustine, um es zu installieren."
+accounts = { one = "Ein Konto wartet auf Freigabe", other = "{n} Konten warten auf Freigabe" }
+reports = { one = "Eine Meldung wartet auf Antwort", other = "{n} Meldungen warten auf Antwort" }
+on_website = "Auf der Verwaltungsseite der Website."
+stays = "Rustine bleibt im Infobereich"
+stays_hint = "Ein Klick auf sein Symbol öffnet es wieder; „Rustine beenden“ in seinem Menü schließt es."
+
 [tray]
 open = "Rustine öffnen"
 switch = "Benutzer wechseln"
@@ -85,6 +99,7 @@ window = "Fenster"
 tray_on_close = "Rustine im Infobereich behalten, wenn ich das Fenster schließe oder beende"
 tray_hint = "Dort wartet es, ohne etwas zu zeichnen, die Geräte freigegeben: Ein Klick auf sein Symbol öffnet es wieder. „Rustine beenden“ im Menü seines Symbols schließt es wirklich."
 no_tray = "Dieser Computer zeigt kein Symbol für Rustine: Das Fenster zu schließen beendet das Spiel."
+notify = "Während es dort wartet, mir sagen, was passiert: die Community, Freunde, die fahren, Updates"
 start = "Start"
 at_login = "Rustine mit dem Computer starten, im Infobereich"
 

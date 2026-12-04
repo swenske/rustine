@@ -3229,6 +3229,7 @@ dependencies = [
  "ash",
  "clap",
  "epaint_default_fonts",
+ "futures",
  "glam 0.34.3",
  "godot",
  "ksni",
@@ -3236,9 +3237,11 @@ dependencies = [
  "rustine-net",
  "rustine-workout",
  "rustine-world",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "windows",
+ "zbus",
 ]
 
 [[package]]

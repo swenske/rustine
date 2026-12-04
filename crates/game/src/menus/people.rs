@@ -164,8 +164,17 @@ pub fn feed_brief(ride: &FeedRide) -> String {
 
 /// What the player is told of, in a line: who did what, and when.
 pub fn notice_line(notice: &Notice) -> String {
+    tr!(
+        "people.notice_when",
+        what = notice_what(notice),
+        day = day_of(notice.at, None)
+    )
+}
+
+/// Who did what, of what the player is told of.
+pub fn notice_what(notice: &Notice) -> String {
     let who = named(&notice.rider);
-    let what = match notice.kind {
+    match notice.kind {
         NoticeKind::Asked => tr!("people.notice_asked", who = who),
         NoticeKind::Accepted => tr!("people.notice_accepted", who = who),
         NoticeKind::Bravo => tr!(
@@ -179,12 +188,7 @@ pub fn notice_line(notice: &Notice) -> String {
             route = notice.route.as_deref().unwrap_or_default()
         ),
         NoticeKind::Unknown => who,
-    };
-    tr!(
-        "people.notice_when",
-        what = what,
-        day = day_of(notice.at, None)
-    )
+    }
 }
 
 /// How many bravos a ride has, as its button says it.
@@ -198,6 +202,10 @@ impl Menus {
     /// up; elsewhere, the circle is asked for now and then, for the
     /// requests the bar shows.
     pub fn look_after_people(&mut self, config: &Config, now: f64) {
+        // Away, the game looks as it does there (`look_while_away`).
+        if self.away {
+            return;
+        }
         let up = self.screen == Screen::People;
         // Left, what it marked new is no longer.
         if self.people.up && !up {
@@ -266,7 +274,7 @@ impl Menus {
     }
 
     /// Asks for what the player is told of; `seen`: and says it is seen.
-    fn ask_notices(&mut self, token: String, seen: bool) {
+    pub(super) fn ask_notices(&mut self, token: String, seen: bool) {
         self.people.asked += 1;
         let asked = self.people.asked;
         if seen {
@@ -293,7 +301,10 @@ impl Menus {
         if asked < self.people.seen_asked {
             return;
         }
-        let up = self.screen == Screen::People;
+        self.came.notices += 1;
+        // Away in the notification area, the tab that was up shows
+        // nothing: what came is not seen.
+        let up = self.screen == Screen::People && !self.away;
         let token = config.token.clone().filter(|_| up && notices.unseen > 0);
         if let Some(token) = token {
             for notice in notices.notices.iter_mut().filter(|n| !n.seen) {

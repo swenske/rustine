@@ -3,3 +3,4 @@
 🔐 Ein 4-stelliger Code, auf Wunsch in deinem Profil, verhindert, dass jemand unter deinem Namen hineinkommt.
 ⚙️ Das Kreuz und „Beenden“ legen Rustine in den Infobereich, ohne etwas zu zeichnen oder deinen Rollentrainer zu halten; ein Klick auf sein Symbol öffnet es wieder, sein Menü schließt es.
 ⚙️ Rustine kann mit dem Computer starten, direkt im Infobereich (Einstellungen › Allgemein).
+👥 Im Infobereich sagt dir Rustine, was passiert: eine Folgeanfrage, ein Bravo, ein verlorener erster Platz, ein Freund, der losfährt, ein Update.

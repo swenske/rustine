@@ -249,7 +249,20 @@ minimized at the Core level and goes straight there (on Linux the icon
 waits for a desktop's panel that comes after the game,
 `assume_sni_available`); such a start, while a game runs, ends without
 asking that one to the front. Where no icon is there, the settings'
-General page offers no start with the computer (but to untick it). Debug builds take `--away N`: away N
+General page offers no start with the computer (but to untick it).
+Away, the game tells what happens (`tell_while_away`, what
+`rustine_game::away` words, on the computer's clock: Godot's runs at
+half speed at four frames a second, a frame given no more time than its
+physics' steps) through the system's notifications
+(`notify.rs`, made with the icon, but in a demo or a preview): on
+Windows a toast each (WinRT through the `windows` crate, safe calls,
+under the name the game says in the registry first), on Linux the
+desktop's (`notify/desktop.rs`: freedesktop's Desktop Notifications
+over D-Bus, zbus as ksni's, on a thread with a runtime of its own, each
+with its `default` action), the game's picture written beside its data
+for both (`icon.png`). A click on one is heard while the game runs
+(`Activated`, `ActionInvoked`): the game to the front, on the page it
+is about (`open_on`: Community, or the home page for who rides). Debug builds take `--away N`: away N
 seconds after the start, back N seconds later, where no icon is there
 to click.
 

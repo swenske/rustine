@@ -360,6 +360,14 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                     Change::TrayOnClose,
                 ));
                 muted(b, t("general.tray_hint"));
+                // What it tells while it waits there.
+                b.add_child(&tick(
+                    t("general.notify"),
+                    config.tray.notify,
+                    true,
+                    actions,
+                    Change::Notify,
+                ));
             } else {
                 muted(b, t("general.no_tray"));
             }

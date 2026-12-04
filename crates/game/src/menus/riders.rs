@@ -385,7 +385,7 @@ impl Menus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::menus::Reply;
+    use crate::menus::{Reply, Who};
     use crate::update::Updater;
 
     const SERVER: &str = "https://riders.example.org";
@@ -412,7 +412,7 @@ mod tests {
             ..Config::default()
         };
         let mut m = Menus::default();
-        m.start(&mut config, None, true);
+        m.start(&mut config, None, Who::Asked);
         (m, config)
     }
 
@@ -451,15 +451,31 @@ mod tests {
             ..Config::default()
         };
         let mut m = Menus::default();
-        m.start(&mut config, None, false);
+        m.start(&mut config, None, Who::Same);
         assert_ne!(m.screen, Screen::Riders);
         let mut m = Menus::default();
-        m.start(&mut config, Some("http://localhost:7425"), true);
+        m.start(&mut config, Some("http://localhost:7425"), Who::Asked);
         assert_ne!(m.screen, Screen::Riders);
         // Nobody remembered: nobody to choose.
         let mut m = Menus::default();
-        m.start(&mut Config::first_start(), None, true);
+        m.start(&mut Config::first_start(), None, Who::Asked);
         assert_ne!(m.screen, Screen::Riders);
+    }
+
+    #[test]
+    fn started_with_the_computer_who_rode_last_goes_on_but_for_a_code() {
+        let mut config = Config {
+            server: Some(SERVER.to_string()),
+            username: Some("lea".to_string()),
+            ..Config::default()
+        };
+        let mut m = Menus::default();
+        m.start(&mut config, None, Who::SameUnlessCoded);
+        assert_ne!(m.screen, Screen::Riders);
+        assert!(m.busy(), "her server is asked whether her session is good");
+        // One who asks for their code is asked who rides.
+        assert!(Who::SameUnlessCoded.asks(true));
+        assert!(!Who::Same.asks(true) && Who::Asked.asks(false));
     }
 
     #[test]

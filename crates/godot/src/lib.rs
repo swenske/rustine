@@ -39,6 +39,7 @@ mod log;
 mod menus;
 mod mesh;
 mod night;
+mod notify;
 mod painted;
 mod photo;
 mod rider;

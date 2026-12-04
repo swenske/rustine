@@ -1,3 +1,3 @@
-Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinem Bild und seinen eigenen Einstellungen, und „Benutzer wechseln“ kehrt dorthin zurück, ohne abzumelden.
-Jeder kann einen 4-stelligen Code verlangen, bevor jemand unter seinem Namen hineinkommt.
+Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinem Bild und seinen eigenen Einstellungen, auf Wunsch hinter einem 4-stelligen Code.
 Das Kreuz und „Beenden“ legen Rustine in den Infobereich, wo sein Symbol es wieder öffnet; es kann auch mit dem Computer starten (Einstellungen › Allgemein).
+Von dort sagt dir Rustine, was passiert: Folgeanfragen, Bravos, Freunde, die losfahren, Updates.

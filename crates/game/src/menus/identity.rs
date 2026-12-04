@@ -193,7 +193,7 @@ mod tests {
     use rustine_net::identity::{Entry, Signer};
 
     use super::*;
-    use crate::menus::Reply;
+    use crate::menus::{Reply, Who};
     use crate::recorder::Recorder;
     use crate::update::Updater;
 
@@ -248,7 +248,7 @@ mod tests {
         let (mut m, mut config) = (Menus::default(), Config::default());
         const URL: &str = "https://starting.example.org";
         config.server = Some(URL.into());
-        m.start(&mut config, None, true);
+        m.start(&mut config, None, Who::Asked);
         assert!(m.starting && m.busy());
         // It does not answer: tried again, the choice of a server still
         // waiting for the player.
