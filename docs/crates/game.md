@@ -82,8 +82,11 @@ the cross ends the game where no icon is there, `Here::tray`).
 the uninstaller takes it away), on Linux a desktop entry in the user's
 `autostart` folder (the path quoted as its `Exec` key reads it,
 tested); the tick writes or removes it on a thread, and each start of
-the player's game makes it true again (installed again elsewhere, it
-names the game there). A start with `--tray` while a game runs ends
+the player's game makes it true again: ticked, written again whatever
+was there (moved, or another copy of the game started, it names this
+one: what `reg.exe` says of the value is in the console's code page,
+which a path need not survive, so it is not read back; the Linux entry
+is left alone where it says so already), unticked, taken away. A start with `--tray` while a game runs ends
 without asking that one to the front (`instance::start`).
 
 `reports.rs` keeps the problems the game met (a panic, from the log's

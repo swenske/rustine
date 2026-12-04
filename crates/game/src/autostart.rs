@@ -3,9 +3,11 @@
 //! Windows a value of the user's `Run` key, which `reg.exe` writes (the
 //! uninstaller takes it away); on Linux a desktop entry in the user's
 //! `autostart` folder (freedesktop's Desktop Application Autostart). Both
-//! name the game that was running when the box was ticked. At a start,
-//! what the settings say is made true again: ticked and gone (the game
-//! installed again), it is there again; unticked, it goes.
+//! name the game that last started with the box ticked. At a start,
+//! what the settings say is made true again: ticked, the start is
+//! written again, naming this game (gone, it is there again; written by
+//! a game moved since, or by another copy of it, it names this one);
+//! unticked, it goes.
 
 use std::path::Path;
 #[cfg(not(windows))]
@@ -31,10 +33,22 @@ pub fn set(on: bool) -> Result<(), String> {
 /// At a start: what the settings say made true, on a thread of its own.
 pub fn keep(on: bool) {
     std::thread::spawn(move || {
-        if registered() != on {
+        if let Some(on) = to_keep(on, registered) {
             let _ = set(on);
         }
     });
+}
+
+/// What a start does of the start with the computer: ticked, write it
+/// again, whatever is there (what `reg.exe` says of it is in the
+/// console's code page, which a path need not survive); unticked, take
+/// it away if it is there, else nothing.
+fn to_keep(on: bool, registered: impl FnOnce() -> bool) -> Option<bool> {
+    if on {
+        Some(true)
+    } else {
+        registered().then_some(false)
+    }
 }
 
 /// What the start says, the game's path quoted for whoever reads it.
@@ -98,12 +112,22 @@ fn entry() -> Option<PathBuf> {
 #[cfg(not(windows))]
 fn register(exe: &Path) -> Result<(), String> {
     let path = entry().ok_or("no folder for the session's start")?;
+    write_entry(&path, exe)
+}
+
+/// The desktop entry at `path` made to start `exe`: left alone where it
+/// already says so.
+#[cfg(not(windows))]
+fn write_entry(path: &Path, exe: &Path) -> Result<(), String> {
+    let icon = exe.with_file_name("rustine.png");
+    let text = desktop_entry(exe, icon.exists().then_some(icon.as_path()));
+    if std::fs::read_to_string(path).is_ok_and(|was| was == text) {
+        return Ok(());
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let icon = exe.with_file_name("rustine.png");
-    let text = desktop_entry(exe, icon.exists().then_some(icon.as_path()));
-    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(not(windows))]
@@ -173,6 +197,31 @@ mod tests {
         assert!(entry.contains("\nExec=\"/home/léa/jeux/rustine/rustine\" --tray\n"));
         assert!(entry.contains("\nIcon=/home/léa/jeux/rustine/rustine.png\n"));
         assert!(!desktop_entry(Path::new("/opt/rustine"), None).contains("Icon="));
+    }
+
+    #[test]
+    fn ticked_the_start_names_this_game_whatever_was_there() {
+        // Ticked: written again, without asking what is there (another
+        // copy of the game may have written it).
+        assert_eq!(to_keep(true, || unreachable!()), Some(true));
+        assert_eq!(to_keep(false, || true), Some(false));
+        assert_eq!(to_keep(false, || false), None);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn an_entry_written_by_a_game_moved_since_names_this_one() {
+        let dir = std::env::temp_dir().join(format!("rustine-autostart-{}", std::process::id()));
+        let path = dir.join("autostart").join("rustine.desktop");
+        write_entry(&path, Path::new("/old/place/rustine")).unwrap();
+        write_entry(&path, Path::new("/new/place/rustine")).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\nExec=\"/new/place/rustine\" --tray\n"));
+        assert!(!text.contains("/old/place"));
+        // Said already: left alone.
+        write_entry(&path, Path::new("/new/place/rustine")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
