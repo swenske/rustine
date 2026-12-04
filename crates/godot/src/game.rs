@@ -1074,7 +1074,10 @@ impl INode3D for RustineGame {
                     self.apply(Action::StepAside);
                 }
             }
-            Some(crate::tray::Ask::Quit) => self.quit(),
+            Some(crate::tray::Ask::Quit) => {
+                info!("the game ends: « Quitter Rustine », from its icon");
+                self.quit();
+            }
             Some(crate::tray::Ask::Cross) => self.cross(),
             None => {}
         }
@@ -2726,6 +2729,15 @@ impl RustineGame {
     /// way to a ride, it gives it up.
     fn cross(&mut self) {
         if !self.config.tray.on_close || self.args.demo {
+            // Said, for whoever wonders why it did not stay.
+            info!(
+                "the game ends: {}",
+                if self.args.demo {
+                    "a demo"
+                } else {
+                    "the settings keep it out of the notification area"
+                }
+            );
             self.quit();
             return;
         }
@@ -2749,6 +2761,7 @@ impl RustineGame {
         if self.tray.is_some() {
             self.cross();
         } else {
+            info!("the game ends: « Quitter », with no icon in the notification area");
             self.quit();
         }
     }
