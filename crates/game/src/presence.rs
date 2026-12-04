@@ -1046,7 +1046,9 @@ fn link(
     to_game: &mpsc::Sender<Event>,
 ) {
     // rustls wants its cryptography named once per process (ureq names
-    // its own): ring, as everywhere else in the game.
+    // its own): ring, as everywhere else in the game. rustls 0.23.48
+    // deprecates it (ring has no post-quantum key exchange): kept on purpose.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut wait = RETRY_FIRST;
     loop {
