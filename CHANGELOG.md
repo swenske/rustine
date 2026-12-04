@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.93.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.92.0...v0.93.0) (2026-12-04)
+
+### Features
+
+* a server tells its administrators' games what waits for them ([33a1aff](https://gitlab.sw-servers.net/swenske/rustine/commit/33a1affd6944fd2d5e922440e21bcf2a4ca74cd9))
+* each rider's picture on their card, and a code to ride as them ([036ae63](https://gitlab.sw-servers.net/swenske/rustine/commit/036ae632587a0b7dde8c66152f90f1a3995f60b4))
+* from the notification area, Rustine tells what happens ([dcb79fa](https://gitlab.sw-servers.net/swenske/rustine/commit/dcb79fa149f37ef6f4f07a585d341b8ab38cc54c))
+* several riders on one computer, each with their own settings ([ace410a](https://gitlab.sw-servers.net/swenske/rustine/commit/ace410afa9b4560aac8f4b218174feed9ce0fb0b))
+* the cross puts the game in the notification area, and it can start with the computer ([b8aa184](https://gitlab.sw-servers.net/swenske/rustine/commit/b8aa184314759fe76209e5711da5395685a9aeda))
+* the game's « Quitter » puts it in the notification area, as the cross ([1724148](https://gitlab.sw-servers.net/swenske/rustine/commit/17241489266092ddd8b8b04266c4ff325f0cd2d3))
+* the log says why the game ended at the cross or at « Quitter » ([5140031](https://gitlab.sw-servers.net/swenske/rustine/commit/5140031d39af6814600749656b0fb9e2ab131422))
+* the start with the computer names the game that last started ([c794007](https://gitlab.sw-servers.net/swenske/rustine/commit/c794007227dba3902961d3de24d52e8e215d619e))
+
+### Bug Fixes
+
+* **deps:** update rust crate clap to v4.6.10 ([b064bd3](https://gitlab.sw-servers.net/swenske/rustine/commit/b064bd3ac77c5df5c18cef4fd6ee782c994e5e8a))
+* **deps:** update rust crate lettre to v0.11.25 ([72edfb8](https://gitlab.sw-servers.net/swenske/rustine/commit/72edfb801bdbaae624fb4bda036761e851ec2050))
+* **deps:** update rust crate sha2 to v0.11.3 ([960ad35](https://gitlab.sw-servers.net/swenske/rustine/commit/960ad359a051d6cbd9b1ee915e93d4e301ec5366))
+
 ## [0.92.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.91.0...v0.92.0) (2026-12-03)
 
 ### Features
