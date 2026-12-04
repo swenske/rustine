@@ -3424,6 +3424,28 @@ pub fn list_users(conn: &Connection, state: Option<AccountState>) -> Result<Vec<
     Ok(users)
 }
 
+/// What waits for the administrators: the accounts to approve or
+/// refuse, and the reports nobody has said anything of, each counted
+/// with its newest.
+pub fn waiting(conn: &Connection) -> Result<rustine_net::api::AdminWaiting> {
+    let (accounts, newest_account) = conn.query_row(
+        "SELECT COUNT(*), MAX(id) FROM users WHERE state = ?1",
+        [state_str(AccountState::Pending)],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (reports, newest_report) = conn.query_row(
+        &format!("SELECT COUNT(*), MAX(r.id) FROM reports r WHERE {REPORT_STATUS} = 'received'"),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(rustine_net::api::AdminWaiting {
+        accounts,
+        newest_account,
+        reports,
+        newest_report,
+    })
+}
+
 /// One account as administrators see it.
 pub fn admin_user(conn: &Connection, id: i64) -> Result<Option<AdminUser>> {
     let Some(mut user) = conn

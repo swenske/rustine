@@ -305,6 +305,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/bans", get(admin::bans))
         .route("/admin/bans/{id}", delete(admin::lift_ban))
         .route("/admin/strava", get(admin::strava_capacity))
+        .route("/admin/waiting", get(admin::waiting))
         .route("/admin/mails", get(admin::mails).put(admin::set_mails))
         .fallback(not_found)
 }

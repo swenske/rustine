@@ -168,6 +168,10 @@ pub struct ServerInfo {
     /// (`crate::ride::RoomCount`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub virtual_riders: bool,
+    /// Whether it tells its administrators what waits for them
+    /// (`/admin/waiting`, [`AdminWaiting`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin_waiting: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -425,6 +429,23 @@ pub struct StravaCapacity {
 pub struct AdminMails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub news: Option<bool>,
+}
+
+/// What waits for the administrators, counted: no more, for a game that
+/// tells them while it waits in the notification area. The newest of
+/// each tells a new one from the same count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AdminWaiting {
+    /// The accounts asked for whose address is verified, for an
+    /// administrator to approve or refuse.
+    pub accounts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest_account: Option<i64>,
+    /// The players' reports nobody has said anything of yet
+    /// (`crate::feedback::ReportStatus::Received`).
+    pub reports: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest_report: Option<i64>,
 }
 
 /// Creates the administrator account on a fresh server.

@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use rustine_net::api::{
-    AccountState, AdminMails, AdminUser, Ban, BanRequest, ErrorCode, StravaCapacity,
+    AccountState, AdminMails, AdminUser, AdminWaiting, Ban, BanRequest, ErrorCode, StravaCapacity,
 };
 use rustine_net::rules;
 use rustine_net::security::EventKind;
@@ -268,6 +268,15 @@ pub async fn strava_capacity(
             .as_ref()
             .and_then(|app| app.athletes),
     }))
+}
+
+/// What waits for the administrators, counted (a game in the
+/// notification area tells them).
+pub async fn waiting(
+    State(state): State<AppState>,
+    Admin(_): Admin,
+) -> ApiResult<Json<AdminWaiting>> {
+    Ok(Json(db::waiting(&state.db())?))
 }
 
 /// Of what the administrator is told by mail as one.

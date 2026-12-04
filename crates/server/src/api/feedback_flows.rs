@@ -4,7 +4,7 @@
 //! its sender reads it again.
 
 use axum::http::StatusCode;
-use rustine_net::api::{ErrorCode, ServerInfo};
+use rustine_net::api::{AdminWaiting, ErrorCode, ServerInfo};
 use rustine_net::feedback::{MAX_PICTURE_BYTES, OwnReport, Report, ReportKind, ReportStatus, Sent};
 use serde_json::json;
 
@@ -474,4 +474,80 @@ async fn an_administrator_is_not_mailed_of_their_own_report() {
         .await;
     assert_eq!(status, StatusCode::CREATED);
     assert!(server.new_mails().is_empty());
+}
+
+/// What waits for an administrator, counted.
+async fn waiting(server: &crate::testutil::TestServer, token: &str) -> AdminWaiting {
+    let (status, body) = server
+        .call("GET", "/admin/waiting", Some(token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    parse(body)
+}
+
+#[tokio::test]
+async fn the_administrators_hear_what_waits_for_them() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).admin_waiting);
+    assert_eq!(
+        waiting(&server, &admin.token).await,
+        AdminWaiting::default()
+    );
+    // An administrator's, only.
+    let (status, _) = server
+        .call("GET", "/admin/waiting", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // An account asked for: counted once its address is verified.
+    let (status, _) = server.register("max", "max@example.org").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(waiting(&server, &admin.token).await.accounts, 0);
+    let token = super::flows::token_of(&server.new_mails()[0]);
+    let (status, _) = server
+        .call(
+            "POST",
+            "/email/verify",
+            None,
+            Some(json!({ "token": token })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let max = server.id_of(&admin, "max").await;
+    let now = waiting(&server, &admin.token).await;
+    assert_eq!((now.accounts, now.newest_account), (1, Some(max)));
+
+    // A report: counted until an administrator says something of it.
+    let comment = json!({ "kind": "comment", "text": "Merci !", "version": "0.92.0" });
+    let (status, sent) = server
+        .call("POST", "/feedback", Some(&lea.token), Some(comment))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let report = parse::<Sent>(sent).id;
+    server.new_mails();
+    let now = waiting(&server, &admin.token).await;
+    assert_eq!((now.reports, now.newest_report), (1, Some(report)));
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/feedback/{report}/answer"),
+            Some(&admin.token),
+            Some(json!({ "status": "in_progress" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{max}/approve"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let now = waiting(&server, &admin.token).await;
+    assert_eq!((now.accounts, now.reports), (0, 0));
 }

@@ -56,6 +56,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         training: true,
         follow_back: true,
         virtual_riders: true,
+        admin_waiting: true,
     }))
 }
 

@@ -144,6 +144,14 @@ shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
 read and answer the reports, `extract::FeedbackReader`), worth what
 their maker is.
 
+What waits for the administrators is counted for them, and nothing
+more (`GET /admin/waiting`, `rustine_net::api::AdminWaiting`, a server
+that says `admin_waiting`): the accounts asked for whose address is
+verified, and the reports nobody has said anything of yet, each with
+its newest, so that a game waiting in the notification area tells an
+administrator of a new one (`rustine_game::away`) without listing
+anybody.
+
 `api/feedback.rs` is what players tell the administrators
 (`rustine_net::feedback`): a problem their game met, a comment, or
 something wrong they saw on a route (from the photo mode: what they
