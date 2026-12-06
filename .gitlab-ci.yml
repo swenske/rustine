@@ -50,7 +50,7 @@ include:
     inputs:
       stage: check
       dockerfiles: deploy/ci/Dockerfile deploy/server/Dockerfile
-  - component: gitlab.sw-servers.net/ci-cd/commitlint/commitlint@v1.0.0
+  - component: gitlab.sw-servers.net/ci-cd/commitlint/commitlint@v1.0.2
     inputs:
       stage: check
 
