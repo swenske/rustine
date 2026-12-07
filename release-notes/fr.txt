@@ -1,3 +1,1 @@
-Plusieurs cyclistes sur un même ordinateur : « Qui roule ? » montre chacun avec sa photo et ses réglages, protégés au besoin par un code à 4 chiffres.
-La croix et « Quitter » rangent Rustine dans la zone de notification, d'où son icône le rouvre ; il peut aussi démarrer avec l'ordinateur (Réglages › Général).
-De là, Rustine te prévient : demandes de suivi, bravos, amis qui partent rouler, mises à jour.
+Une version d'entretien : le jeu et le serveur sont reconstruits avec des composants à jour, sans rien changer à ce que tu vois.

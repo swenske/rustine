@@ -1,3 +1,1 @@
-Several riders on one computer: "Who's riding?" shows each of them with their picture and their own settings, kept behind a 4-digit code if they wish.
-The cross and "Quit" put Rustine away in the notification area, where its icon opens it again; it can also start with the computer (Settings › General).
-From there, Rustine tells you what happens: follow requests, bravos, friends who start riding, updates.
+A maintenance release: the game and the server are rebuilt with up-to-date components, with nothing changed in what you see.

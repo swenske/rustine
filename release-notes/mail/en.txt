@@ -1,6 +1,2 @@
-👋 Several riders on one computer: "Who's riding?" shows each of them with their picture, settings, weight, zones and display.
-🔐 "Switch user" goes back to the choice without logging anyone out; "Forget" removes a rider from the computer.
-🔐 A 4-digit code, if you want one on your profile, keeps others from getting in under your name.
-⚙️ The cross and “Quit” put Rustine away in the notification area, drawing nothing and holding no trainer; a click on its icon opens it again, its menu closes it.
-⚙️ Rustine can start with the computer, straight into the notification area (Settings › General).
-👥 Put away in the notification area, Rustine tells you what happens: a follow request, a bravo, a first place lost, a friend who starts riding, an update.
+🛠️ On the server, only its dependencies change, and Rust moves to 1.100.1: take the new image, nothing to edit in the deployment.
+🔧 A maintenance release: the game and the server run on up-to-date components; nothing changes in what you see or do.

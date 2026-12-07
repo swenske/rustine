@@ -1,6 +1,2 @@
-👋 Mehrere Radfahrer an einem Computer: „Wer fährt?“ zeigt jeden mit seinem Bild, seinen Einstellungen, seinem Gewicht, seinen Zonen und seiner Anzeige.
-🔐 „Benutzer wechseln“ kehrt zur Auswahl zurück, ohne jemanden abzumelden; „Vergessen“ entfernt einen Radfahrer vom Computer.
-🔐 Ein 4-stelliger Code, auf Wunsch in deinem Profil, verhindert, dass jemand unter deinem Namen hineinkommt.
-⚙️ Das Kreuz und „Beenden“ legen Rustine in den Infobereich, ohne etwas zu zeichnen oder deinen Rollentrainer zu halten; ein Klick auf sein Symbol öffnet es wieder, sein Menü schließt es.
-⚙️ Rustine kann mit dem Computer starten, direkt im Infobereich (Einstellungen › Allgemein).
-👥 Im Infobereich sagt dir Rustine, was passiert: eine Folgeanfrage, ein Bravo, ein verlorener erster Platz, ein Freund, der losfährt, ein Update.
+🛠️ Am Server ändern sich nur seine Abhängigkeiten, und Rust wechselt auf 1.100.1: das neue Image genügt, am Deployment ist nichts zu ändern.
+🔧 Eine Wartungsversion: Spiel und Server laufen mit aktuellen Bausteinen; an dem, was du siehst und tust, ändert sich nichts.
