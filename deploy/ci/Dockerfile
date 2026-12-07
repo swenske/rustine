@@ -36,7 +36,7 @@ RUN base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION
  && touch _sc_ \
  && rm editor.zip templates.tpz
 
-FROM rust:1.100.0-trixie
+FROM rust:1.100.1-trixie
 
 # cargo-xwin builds for Microsoft's toolchain from Linux; cargo-about lists
 # the licences of what the game is made of (`make notices`).
