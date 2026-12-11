@@ -46,7 +46,7 @@ include:
   # The jobs `hadolint` (the Dockerfiles) and `commitlint` (a merge
   # request's commits and its title, against config-conventional), shared
   # with the other projects of gitlab.sw-servers.net.
-  - component: gitlab.sw-servers.net/ci-cd/hadolint/hadolint@v1.0.0
+  - component: gitlab.sw-servers.net/ci-cd/hadolint/hadolint@v1.0.1
     inputs:
       stage: check
       dockerfiles: deploy/ci/Dockerfile deploy/server/Dockerfile
