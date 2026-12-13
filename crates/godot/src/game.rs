@@ -1483,7 +1483,13 @@ impl INode3D for RustineGame {
         // what changed, and only what the player asked for
         // (`trainer::wish`: never in a demo nor with simulated power).
         let grade = match &route {
-            Some(route) if riding => road_grade(route, self.session.road_m()),
+            // The road as far ahead as the trainer is late in changing
+            // (`trainer::ahead_m`; none at first).
+            Some(route) if riding => road_grade(
+                route,
+                self.session.road_m()
+                    + trainer::ahead_m(&self.config, self.session.motion.speed_mps),
+            ),
             // The track: what the wheels climb up its banking.
             None if riding && self.inspection.is_none() => self.session.grade,
             _ => 0.0,
@@ -1498,14 +1504,42 @@ impl INode3D for RustineGame {
             .and_then(|w| w.hold(cadence, driven, self.seconds));
         // Looking a route over is not riding it: the trainer is left alone
         // as in a demo.
-        self.devices.wish(trainer::wish(
+        let mut wish = trainer::wish(
             &self.config,
             self.args.demo || self.inspection.is_some(),
             self.args.simulate_power,
             grade,
             self.devices.gear,
             erg,
-        ));
+        );
+        // The trainer's delay measured on its page, at the player's word:
+        // while the page is up, the trainer driven by the road (the box
+        // ticked) and not in a demo; let go otherwise.
+        let measuring = self.menus.screen == Screen::Settings
+            && self.menus.settings.tab == Tab::Trainer
+            && !riding
+            && wish.control
+            && driven;
+        // `--preview trainer-measure`: as it shows, without a trainer.
+        #[cfg(debug_assertions)]
+        let measuring = measuring
+            || self
+                .args
+                .preview
+                .as_deref()
+                .is_some_and(|p| p.starts_with("trainer-measure"));
+        if !measuring {
+            self.menus.settings.latency = None;
+        }
+        if let Some(measure) = self.menus.settings.latency.as_mut() {
+            let pedalling = self.devices.power_w(now).is_some_and(|w| w >= 40.0)
+                || self.devices.cadence_rpm(now).is_some_and(|rpm| rpm >= 30.0);
+            measure.step(self.seconds, pedalling);
+            if let Some(felt) = measure.felt_pct() {
+                wish = trainer::measuring(wish, felt);
+            }
+        }
+        self.devices.wish(wish);
         let inspected = self.inspection.as_mut().filter(|_| riding);
         if let Some(look) = inspected {
             // The photo mode holds the rider as it was: riding on, its
@@ -2519,6 +2553,26 @@ impl RustineGame {
                 return true;
             }
             let shown = self.menus.preview(&screen, &mut self.found);
+            // The trainer's delay being measured: a try done, the rider
+            // pedalling; or four, measured.
+            if let Some(tries) = match screen.as_str() {
+                "trainer-measure" => Some(1),
+                "trainer-measured" => Some(rustine_game::latency::TRIES),
+                _ => None,
+            } {
+                let mut measure = rustine_game::latency::Calibration::new(7);
+                let mut now = 0.0;
+                for k in 0..tries {
+                    while measure.felt_pct() == Some(0.0) {
+                        now += 0.1;
+                        measure.step(now, true);
+                    }
+                    now += 1.2 + 0.1 * k as f64;
+                    measure.press(now);
+                }
+                measure.step(now + 0.1, true);
+                self.menus.settings.latency = Some(measure);
+            }
             // A page looked at is that page: a first start's way round
             // does not come up over it (it has its own previews).
             self.config.welcome = false;
@@ -4174,6 +4228,29 @@ impl RustineGame {
             Action::AskForget(index) => m.ask_forget(index),
             Action::ForgetRider => m.forget_rider(&mut self.config),
             Action::StepAside => m.step_aside(&mut self.config, &self.recorder),
+            // Measured at the player's word only (`latency.rs`).
+            Action::Measure(on) => {
+                m.settings.latency = on.then(|| {
+                    let seed = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(1, |d| d.as_nanos() as u64);
+                    info!("trainer: its delay measured");
+                    rustine_game::latency::Calibration::new(seed)
+                });
+            }
+            Action::UseMeasure(ms) => {
+                Change::Anticipation(ms).apply(&mut self.config);
+                let _ = self.config.save();
+                m.settings.latency = None;
+            }
+            Action::Felt => {
+                if let Some(measure) = m.settings.latency.as_mut() {
+                    measure.press(self.seconds);
+                    if let Some(ms) = measure.result_ms() {
+                        info!("trainer: its delay measured, {ms} ms ({:?})", measure.tries);
+                    }
+                }
+            }
             Action::Unlock => m.unlock(&mut self.config),
             Action::CancelPin => m.cancel_pin(),
             Action::ForgotPin => m.forgot_pin(&mut self.config),

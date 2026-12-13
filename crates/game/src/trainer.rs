@@ -76,6 +76,34 @@ pub fn road_grade(route: &Route, distance_m: f64) -> f32 {
     sum / AROUND_M.len() as f32
 }
 
+/// How far ahead of the rider the trainer is asked the road, metres: as
+/// far as the rider goes, at `speed_mps`, in the time the trainer takes
+/// to change (`config::Trainer::anticipation_ms`, measured by
+/// `latency.rs`).
+pub fn ahead_m(config: &Config, speed_mps: f32) -> f64 {
+    let ms = config
+        .trainer
+        .anticipation_ms
+        .min(crate::latency::MOST_MS as u16);
+    f64::from(speed_mps.max(0.0)) * f64::from(ms) / 1000.0
+}
+
+/// What is wanted of the trainer while its delay is measured on its page
+/// (`latency.rs`): the grade the measure says, felt as it is (the
+/// difficulty left out), where the trainer is driven by the road
+/// already (`wish.control`, the settings' box ticked), never holding a
+/// power. Nothing else is written for it: the player asked for it.
+pub fn measuring(wish: Wish, felt_pct: f32) -> Wish {
+    if wish.control && wish.power_w.is_none() {
+        Wish {
+            grade_pct: felt_pct.clamp(STEEPEST_DOWN_PCT, STEEPEST_UP_PCT),
+            ..wish
+        }
+    } else {
+        wish
+    }
+}
+
 /// The bike's share of what the trainer's physics moves, kg: as the
 /// game's own.
 const BIKE_KG: f32 = 8.0;
@@ -188,6 +216,40 @@ mod tests {
         assert!(!erg_offered(false, false, false));
         assert!(!erg_offered(true, true, false));
         assert!(!erg_offered(true, false, true));
+    }
+
+    #[test]
+    fn a_measure_of_the_delay_asks_only_what_the_box_lets_be_asked() {
+        let mut config = Config::default();
+        let asked =
+            |config: &Config, demo, erg| wish(config, demo, false, 0.0, Gear::default(), erg);
+        // Ticked: the measure's grade, felt as it is whatever the
+        // difficulty.
+        let measured = measuring(asked(&config, false, None), crate::latency::STEP_PCT);
+        assert!(measured.control);
+        assert_eq!(measured.grade_pct, crate::latency::STEP_PCT);
+        // Unticked, in a demo, or holding a power: nothing more.
+        config.trainer.resistance = false;
+        let unticked = asked(&config, false, None);
+        assert_eq!(measuring(unticked, 8.0), unticked);
+        config.trainer.resistance = true;
+        let demo = asked(&config, true, None);
+        assert_eq!(measuring(demo, 8.0), demo);
+        let held = asked(&config, false, Some(Hold::Power(200)));
+        assert_eq!(measuring(held, 8.0), held);
+    }
+
+    #[test]
+    fn the_road_is_asked_as_far_ahead_as_the_trainer_is_late() {
+        let mut config = Config::default();
+        // None at first.
+        assert_eq!(ahead_m(&config, 10.0), 0.0);
+        config.trainer.anticipation_ms = 1200;
+        assert!((ahead_m(&config, 10.0) - 12.0).abs() < 1e-9);
+        assert_eq!(ahead_m(&config, -1.0), 0.0);
+        // Never more than the most a measure says.
+        config.trainer.anticipation_ms = 60_000;
+        assert!((ahead_m(&config, 10.0) - 30.0).abs() < 1e-9);
     }
 
     #[test]

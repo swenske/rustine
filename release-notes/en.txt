@@ -1,3 +1,3 @@
-New power achievements: sprint, twenty minutes, the hour, energy made. In inspection, pausing opens the place in OpenStreetMap or Street View.
+The game measures your trainer's delay and sends it the grade ahead of time; new power achievements; in inspection, pausing opens the place in OpenStreetMap or Street View.
 Out of the saddle, the bike rocks under the rider; at the velodrome, the lap counter stands just before the bend.
 Fixed: a first place lost at the velodrome went untold; “Switch user” from the icon reopened the welcome screen full screen.

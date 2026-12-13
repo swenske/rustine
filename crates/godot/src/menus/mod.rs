@@ -186,6 +186,12 @@ pub enum Action {
     ForgetRider,
     /// "Changer d'utilisateur": back to who rides, the session kept.
     StepAside,
+    /// The trainer's delay measured on its page (`latency.rs`), or not
+    /// any more; the rider felt the grade.
+    Measure(bool),
+    Felt,
+    /// What the measure said is taken, milliseconds.
+    UseMeasure(u16),
     /// The code typed of the rider chosen is tried.
     Unlock,
     /// Their code is not typed after all.

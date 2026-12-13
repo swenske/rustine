@@ -309,7 +309,10 @@ stays short (Claude Code warns past 150k characters of instructions).
   the game, while "the trainer follows the grade" is ticked
   (`config::Trainer`: ticked at a first start, at 50 %, as in Zwift, the
   owner's choice of 2026-11-17; never in `--demo` nor with
-  `--simulate-power`; unticked, nothing is written); on the command
+  `--simulate-power`; unticked, nothing is written); on its page of
+  the settings, the measure of its delay, started by the player and
+  only while that box is ticked (`latency.rs`: a flat road, then 8 %
+  at once until the rider presses or for 6 s, four times); on the command
   line, `rustine-hub trainer` (a power to hold, ERG, only with `--power`
   or `p W` typed: FTMS's Set Target Power, or Zwift's
   `HubCommand.PowerTarget`, field 3, both tried on the owner's KICKR

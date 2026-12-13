@@ -297,6 +297,11 @@ pub struct Trainer {
     /// Zwift too shifts virtually only with one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub virtual_gears: Option<bool>,
+    /// How long the trainer takes to change, milliseconds: the grade it
+    /// is asked is the road's that far ahead at the rider's speed
+    /// (`trainer::ahead_m`), measured on its page (`latency.rs`) or set
+    /// by hand. None at first: the road under the rider, as before.
+    pub anticipation_ms: u16,
 }
 
 impl Trainer {
@@ -322,6 +327,7 @@ impl Default for Trainer {
             heart: true,
             trials: false,
             virtual_gears: None,
+            anticipation_ms: 0,
         }
     }
 }
@@ -839,6 +845,14 @@ mod tests {
         assert!(config.trainer.brakes);
         let off: Config = serde_json::from_str(r#"{"trainer":{"brakes":false}}"#).unwrap();
         assert!(!off.trainer.brakes && off.trainer.resistance);
+        // No anticipation, but where a file says it; a file of an older
+        // game keeps the rest.
+        assert_eq!(off.trainer.anticipation_ms, 0);
+        let ahead: Config =
+            serde_json::from_str(r#"{"trainer":{"anticipation_ms":1200,"difficulty_pct":70}}"#)
+                .unwrap();
+        assert_eq!(ahead.trainer.anticipation_ms, 1200);
+        assert_eq!(ahead.trainer.difficulty_pct, 70);
     }
 
     #[test]

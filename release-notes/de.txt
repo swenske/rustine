@@ -1,3 +1,3 @@
-Neue Leistungserfolge: Sprint, zwanzig Minuten, die Stunde, erzeugte Energie. In der Prüfung öffnet die Pause den Ort in OpenStreetMap oder Street View.
+Das Spiel misst die Verzögerung deines Rollentrainers und schickt ihm die Steigung früher; neue Leistungserfolge; in der Prüfung öffnet die Pause den Ort in OpenStreetMap oder Street View.
 Im Wiegetritt schwingt das Rad unter dem Fahrer; im Velodrom steht der Rundenzähler kurz vor der Kurve.
 Behoben: ein verlorener erster Platz im Velodrom wurde nicht gemeldet; „Benutzer wechseln“ über das Symbol öffnete den Start im Vollbild.

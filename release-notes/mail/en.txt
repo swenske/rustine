@@ -1,3 +1,4 @@
+📡 Settings › Trainer: measure your trainer's delay in four tries; it then gets the grade a little ahead, so you feel it in the right place.
 🏅 Four power achievements, on a trainer: a 5-second sprint, 20 minutes, an hour, and the kWh you make.
 🗺️ In inspection, pause: a click opens the place in OpenStreetMap, or in Street View facing along the road.
 🚴 Out of the saddle, your rider stays upright, pulls on the bars with each arm in turn, and the bike rocks under them.

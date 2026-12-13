@@ -4,6 +4,7 @@
 use godot::builtin::Vector2;
 use godot::classes::control::SizeFlags;
 use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxContainer};
+use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, RENDER_SCALES, SeasonChoice, WeatherChoice};
 use rustine_game::gpu::{Driver, DriverChoice, GpuId};
@@ -14,12 +15,12 @@ use rustine_game::menus::settings::{
     weather_name,
 };
 use rustine_game::window::Monitor;
-use rustine_game::{news, tr};
+use rustine_game::{latency, news, tr};
 
 use super::super::Action;
 use super::super::ui::{
-    Actions, INK, PAPER, Panel, SOFT, Shell, TEXT, badge, button, check, keyed, link, paint,
-    pin_badge, primary, rgb, row, strong, text, word,
+    AT_ONCE, Actions, INK, PAPER, Panel, SOFT, Shell, TEXT, badge, button, check, keyed, link,
+    paint, pin_badge, primary, rgb, row, strong, text, word,
 };
 use super::{Context, card, error, heading, muted, spinner};
 
@@ -288,6 +289,104 @@ pub(super) fn strava(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Act
             }
         }
     }
+}
+
+/// Seconds, to the tenth, of so many milliseconds.
+fn seconds(ms: u32) -> String {
+    rustine_game::i18n::number(f64::from(ms) / 1000.0, 1)
+}
+
+/// The trainer's delay measured (`rustine_game::latency`), at the
+/// player's word: the button that starts it, where the trainer follows
+/// the road; the tries as they go, nothing on the page saying when the
+/// grade comes; and what they said, offered.
+fn measure(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let offered =
+        context.config.trainer.resistance && context.devices.control.is_some() && !context.demo;
+    let Some(measure) = &context.menus.settings.latency else {
+        b.add_child(&keyed(
+            button(
+                t("trainer.measure"),
+                offered,
+                actions,
+                Action::Measure(true),
+            ),
+            "measure",
+        ));
+        if !offered {
+            muted(b, t("trainer.measure_needs"));
+        }
+        return;
+    };
+    if let Some(ms) = measure.result_ms() {
+        let tries: Vec<String> = measure.tries.iter().map(|ms| seconds(*ms)).collect();
+        b.add_child(&text(
+            &tr!(
+                "trainer.measure_done",
+                s = seconds(ms),
+                tries = tries.join(" · ")
+            ),
+            18,
+            TEXT,
+        ));
+        let mut r = row();
+        r.add_child(&keyed(
+            primary(
+                &tr!("trainer.measure_use", s = seconds(ms)),
+                true,
+                actions,
+                Action::UseMeasure(ms as u16),
+            ),
+            "measure_use",
+        ));
+        r.add_child(&keyed(
+            button(
+                t("trainer.measure_again"),
+                true,
+                actions,
+                Action::Measure(true),
+            ),
+            "measure_again",
+        ));
+        b.add_child(&r);
+        return;
+    }
+    muted(b, &tr!("trainer.measure_how", n = latency::TRIES));
+    let done = measure.tries.len();
+    b.add_child(&strong(
+        &tr!(
+            "trainer.measure_try",
+            n = (done + 1).min(latency::TRIES),
+            of = latency::TRIES
+        ),
+        18,
+        TEXT,
+    ));
+    let said = match measure.said {
+        _ if !measure.pedalling => t("trainer.measure_pedal").to_string(),
+        latency::Said::Felt(ms) => tr!("trainer.measure_felt", s = seconds(ms)),
+        latency::Said::TooEarly => t("trainer.measure_early").to_string(),
+        latency::Said::Missed => t("trainer.measure_missed").to_string(),
+        latency::Said::Nothing => t("trainer.measure_wait").to_string(),
+    };
+    b.add_child(&text(&said, 18, TEXT));
+    // The button has the keyboard as it comes: Space, Enter or the
+    // controllers press it.
+    let mut r = row();
+    let mut press = primary(t("trainer.measure_press"), true, actions, Action::Felt);
+    press.set_custom_minimum_size(Vector2::new(0.0, 72.0));
+    press.set_meta(AT_ONCE, &true.to_variant());
+    r.add_child(&keyed(press, "measure_press"));
+    r.add_child(&keyed(
+        button(
+            t("trainer.measure_stop"),
+            true,
+            actions,
+            Action::Measure(false),
+        ),
+        "measure_stop",
+    ));
+    b.add_child(&r);
 }
 
 /// The settings of an account, in the frame of the bar.
@@ -735,6 +834,47 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             r.add_child(&said);
             b.add_child(&r);
             muted(b, t("trainer.difficulty_hint"));
+            // How far ahead the road is asked: as long as the trainer
+            // takes to change, set by hand or measured here.
+            title(b, t("trainer.anticipation_title"));
+            let mut r = row();
+            r.add_child(&word(t("trainer.anticipation"), 18, TEXT));
+            let mut slider = HSlider::new_alloc();
+            slider.set_min(0.0);
+            slider.set_max(f64::from(latency::MOST_MS));
+            slider.set_step(100.0);
+            slider.set_value_no_signal(f64::from(trainer.anticipation_ms));
+            slider.set_editable(trainer.resistance);
+            slider.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            let ahead = u32::from(trainer.anticipation_ms);
+            let mut said = word(
+                &tr!("trainer.anticipation_value", s = seconds(ahead)),
+                18,
+                TEXT,
+            );
+            said.set_custom_minimum_size(Vector2::new(60.0, 0.0));
+            let mut follows = said.clone();
+            let moved = actions.clone();
+            slider.signals().value_changed().connect(move |value: f64| {
+                let ms = value.round() as u16;
+                follows.set_text(&tr!(
+                    "trainer.anticipation_value",
+                    s = seconds(u32::from(ms))
+                ));
+                moved
+                    .borrow_mut()
+                    .push(Action::Change(Change::Anticipation(ms)));
+            });
+            r.add_child(&keyed(slider, "anticipation"));
+            r.add_child(&said);
+            if news::is_new(config, news::ANTICIPATION) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
+            muted(b, t("trainer.anticipation_hint"));
+            measure(b, context, actions);
             // Zwift's protocol, where a trainer speaks it: its virtual
             // gears, or the bike's.
             let mut r = row();

@@ -41,6 +41,7 @@ pub mod instance;
 pub mod join;
 pub mod lake;
 pub mod lap_board;
+pub mod latency;
 pub mod lava;
 pub mod life;
 pub mod listenbourg;

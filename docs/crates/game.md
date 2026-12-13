@@ -917,7 +917,22 @@ configuration of a `--demo --screenshot` run.
 feed writes only what changed): the road's grade around the rider times
 the difficulty, flat outside a ride, and the virtual gear, which
 `devices.rs` counts from the Ride's shifters; the gear is shown where the
-trainer has them (Zwift's protocol). The game's speed comes from the
+trainer has them (Zwift's protocol). The road's grade is read as far
+ahead as the trainer is late in changing (`trainer::ahead_m`, at the
+rider's speed: `config::Trainer::anticipation_ms`, none at first), so
+that a slope is felt where it is; the HUD's grade stays the one under
+the rider. That delay is set by hand on the trainer's page, or measured
+there at the player's word (`latency.rs`, « Mesurer le retard », only
+while the trainer follows the grade, is driven and the page is up): the
+rider pedals on a flat road, the trainer is asked 8 % at once at a
+moment drawn between four and nine seconds of pedalling, the rider
+presses (the button, which has the keyboard: Space, Enter, the
+controllers, or a click) as soon as they feel it; pressed too early the
+wait is drawn again, nothing pressed within six seconds is no try; four
+tries, their median less a rider's reaction (0.25 s) offered, never
+taken by itself, to the tenth of a second, at most 3 s; nothing the page
+shows changes as the grade comes (the owner's wish of 2026-12-13). The
+game's speed comes from the
 power as ever, never from the trainer's. On trial
 (`config::Trainer::trials`), a trainer that measures no power (an
 exercise bike: its cadence has come for five seconds and no

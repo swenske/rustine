@@ -4,7 +4,9 @@
 //! window and what the picture is made with (`config::Video`), kept on
 //! this computer and followed at once. "Home-trainer": whether its
 //! resistance follows the road, how much of the grade it makes felt, and
-//! whether the paddles brake (`config::Trainer`). The last two are reached from the foot of every
+//! whether the paddles brake (`config::Trainer`), and how far ahead it
+//! is asked the road, which the page measures (`latency.rs`) at the
+//! player's word. The last two are reached from the foot of every
 //! menu, account or not. "Confidentialité": what the game may tell the
 //! server (`privacy.rs`); it takes an account. "HUD": what the HUD
 //! shows, where and how (`hud_layout.rs`), each element in one of three
@@ -97,6 +99,8 @@ pub struct Settings {
     next_look: f64,
     /// The HUD's page.
     pub hud: HudPage,
+    /// The trainer's delay being measured, on its page (`latency.rs`).
+    pub latency: Option<crate::latency::Calibration>,
 }
 
 impl Settings {
@@ -255,6 +259,9 @@ pub enum Change {
     Trials(bool),
     /// Zwift's protocol and its virtual gears, where a trainer speaks it.
     VirtualGears(bool),
+    /// How long the trainer takes to change, milliseconds: the road asked
+    /// that far ahead.
+    Anticipation(u16),
     /// The sound on or off, and how loud: everything, the bike, the world
     /// (percent).
     SoundOn(bool),
@@ -387,6 +394,9 @@ impl Change {
             Self::HeartMonitor(on) => config.trainer.heart = on,
             Self::Trials(on) => config.trainer.trials = on,
             Self::VirtualGears(on) => config.trainer.virtual_gears = Some(on),
+            Self::Anticipation(ms) => {
+                config.trainer.anticipation_ms = ms.min(crate::latency::MOST_MS as u16)
+            }
             Self::SoundOn(on) => config.sound.on = on,
             Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
@@ -420,6 +430,7 @@ impl Change {
                 | Self::HeartMonitor(_)
                 | Self::Trials(_)
                 | Self::VirtualGears(_)
+                | Self::Anticipation(_)
                 | Self::SoundOn(_)
                 | Self::Volume(_)
                 | Self::BikeVolume(_)
@@ -611,7 +622,12 @@ mod tests {
         Change::Weather(WeatherChoice::Rain).apply(&mut config);
         Change::Season(SeasonChoice::Autumn).apply(&mut config);
         Change::Fps(true).apply(&mut config);
+        Change::Anticipation(9000).apply(&mut config);
         assert!(!config.trainer.resistance && config.low_graphics);
+        // How far ahead the road is asked: within what a measure says,
+        // and nothing of the picture.
+        assert_eq!(config.trainer.anticipation_ms, 3000);
+        assert!(!Change::Anticipation(0).video());
         // The frames counted and the card change nothing of the picture
         // now.
         assert!(config.video.fps && !Change::Fps(false).video());

@@ -1492,7 +1492,8 @@ impl Menus {
 
 /// Screens that otherwise take a server and an account in the right
 /// state to reach, to look at them (`--preview`, development builds):
-/// `locker`, `people`, `routes`, `video`, `trainer`, `home` (or `rides`), `ride-end`,
+/// `locker`, `people`, `routes`, `video`, `trainer` (`trainer-measure`, its
+/// delay being measured, `trainer-measured`, measured), `home` (or `rides`), `ride-end`,
 /// `rides-list`, `activity`, `settings`, `settings-new`,
 /// `settings-video`, `directory`, `register`, `unverified`, `pending`,
 /// `feedback` (a comment written), `report` (a problem offered, what goes
@@ -1670,11 +1671,12 @@ impl Menus {
                     self.ride_done(recap);
                 }
             }
-            "video" | "video-screens" | "video-hdr" | "trainer" | "sound" | "hud" => {
+            "video" | "video-screens" | "video-hdr" | "trainer" | "trainer-measure"
+            | "trainer-measured" | "sound" | "hud" => {
                 // As from the foot of the first screen: no account.
                 self.settings.tab = match screen {
                     "video" | "video-screens" | "video-hdr" => settings::Tab::Video,
-                    "trainer" => settings::Tab::Trainer,
+                    "trainer" | "trainer-measure" | "trainer-measured" => settings::Tab::Trainer,
                     "hud" => settings::Tab::Hud,
                     _ => settings::Tab::Sound,
                 };

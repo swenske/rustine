@@ -274,6 +274,9 @@ impl Context<'_> {
             s += &format!("|{:?}|{:?}", self.config.hud, s2.hud);
             // The brakes, greyed without the virtual gears.
             s += &format!("|{}", self.config.trainer.virtual_gears());
+            // The trainer's delay measured: what the page shows of it,
+            // the same while the grade comes as before it.
+            s += &format!("|{:?}", s2.latency.as_ref().map(|m| m.shown()));
             // The screens, which come and go, and the one the window is
             // on: the sizes it may have and the screens to choose from.
             s += &format!("|{:?}", self.display);

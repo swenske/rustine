@@ -231,6 +231,14 @@ pub const TRAY: New = New {
     tab: Some(Tab::General),
 };
 
+/// How far ahead the trainer is asked the road, and the measure of its
+/// delay, on the trainer's page (0.94).
+pub const ANTICIPATION: New = New {
+    key: "anticipation",
+    screen: Screen::Settings,
+    tab: Some(Tab::Trainer),
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -250,7 +258,7 @@ pub struct Here {
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 28] = [
+pub const NEWS: [New; 29] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -279,6 +287,7 @@ pub const NEWS: [New; 28] = [
     VIRTUAL_RIDERS,
     PIN,
     TRAY,
+    ANTICIPATION,
 ];
 
 /// Whether something is not to be seen here: on this system, which never
