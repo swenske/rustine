@@ -558,7 +558,9 @@ of its own), glowing by night as by day, the banner's box
 (`banner_box`) lit from inside as it gets dark, as a sign with neon in
 it (the owner's wish of 2026-12-02; the big screens' banners too); at
 the velodrome, the same panel and banner on two legs at the edge of
-the infield after the finish line, and under the laps a second panel,
+the infield at the end of the home straight, 3 m before the bend (a
+lap's time in sight the seconds it is held; the owner's wish of
+2026-12-13), and under the laps a second panel,
 the lap going on to the hundredth, which holds a lap's time three
 seconds once its line is passed (`chrono_dots`,
 `big_screen::chrono_text`, `CHRONO_HOLD_S`; the owner's wish of

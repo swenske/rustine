@@ -1,4 +1,5 @@
 🚴 Out of the saddle, your rider stays upright, pulls on the bars with each arm in turn, and the bike rocks under them.
+🏆 At the velodrome, the lap counter stands at the end of the straight: time enough to read your lap's time.
 🔧 Fixed: when someone took your first place at the velodrome, neither the game nor a mail told you.
 🔧 Fixed: “Switch user” from the notification area's icon reopened the welcome screen full screen.
 🔧 The game and the server run on up-to-date components.

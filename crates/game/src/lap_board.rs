@@ -43,6 +43,8 @@ const BOARD_WIDE_M: f32 = 4.0;
 const BOARD_HIGH_M: f32 = 0.75;
 const BOARD_AT_M: f32 = 1.45;
 const BOARD_GAP_M: f32 = 0.2;
+/// How far before the bend at the end of the home straight it stands.
+const BOARD_BEFORE_BEND_M: f32 = 3.0;
 const BOARD_BANNER_M: f32 = 0.5;
 /// How many lights the panel has across at least, and up (seven for a
 /// letter, one above and one under).
@@ -403,14 +405,18 @@ impl LapBoard {
         })
     }
 
-    /// The velodrome's lap counter: at the edge of the infield a little
-    /// after the finish line, clear of the blue band, low, facing the
-    /// riders who come along the home straight.
+    /// The velodrome's lap counter: at the edge of the infield at the end
+    /// of the home straight, just before the bend, clear of the blue band,
+    /// low, facing the riders who come along it: the time of the lap just
+    /// done in sight for the seconds it stays.
     pub fn velodrome() -> Self {
         // The finish line is in the middle of the home straight (x = 0),
         // which is ridden towards -x along z = -RADIUS_M.
+        let x = -(crate::velodrome::straight_m() / 2.0 - BOARD_BEFORE_BEND_M);
         Self {
-            foot: Vec3::new(-6.0, 0.0, -RADIUS_M + 1.4 + BOARD_WIDE_M / 2.0),
+            // 2 m in from the track's edge: the cameras that go by the
+            // infield (« Côté », the orbit) keep it out of their sight.
+            foot: Vec3::new(x, 0.0, -RADIUS_M + 2.0 + BOARD_WIDE_M / 2.0),
             turn: facing(Vec2::new(-1.0, 0.0)),
             kind: Kind::Scoreboard,
         }
@@ -693,6 +699,14 @@ mod tests {
         let (words_at, letter) = board.banner();
         assert!((words_at.y - middle.y).abs() < 1e-4 && words_at.z > box_half.z);
         assert!(letter < 2.0 * box_half.y);
+        // At the end of the home straight, before the bend, in the infield.
+        let end = crate::velodrome::straight_m() / 2.0;
+        assert!(
+            board.foot.x < -0.8 * end && board.foot.x > -end,
+            "{}",
+            board.foot
+        );
+        assert!(board.foot.z - BOARD_WIDE_M / 2.0 > -RADIUS_M + 1.0);
         // Where it stands, as a camera keeps out of it.
         let placed = board.placed_mesh();
         assert!(placed.corners().all(|p| (p - board.foot).length() < 6.0));

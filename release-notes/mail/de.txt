@@ -1,4 +1,5 @@
 🚴 Im Wiegetritt bleibt dein Fahrer aufrecht, zieht abwechselnd am Lenker, und das Rad schwingt unter ihm.
+🏆 Im Velodrom steht der Rundenzähler am Ende der Geraden: Zeit genug, deine Rundenzeit zu lesen.
 🔧 Behoben: Nahm dir jemand im Velodrom den ersten Platz, sagten es dir weder das Spiel noch eine Mail.
 🔧 Behoben: „Benutzer wechseln“ über das Symbol im Infobereich öffnete den Start im Vollbild.
 🔧 Spiel und Server laufen mit aktuellen Bausteinen.

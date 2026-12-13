@@ -1,3 +1,3 @@
-Out of the saddle, the rider no longer swings like a metronome: the bike rocks under them.
+Out of the saddle, the rider no longer swings like a metronome: the bike rocks under them. At the velodrome, the lap counter stands at the end of the straight, just before the bend.
 Fixed: a first place lost at the velodrome went untold; “Switch user” from the icon reopened the welcome screen full screen.
 The game and the server also run on up-to-date components.
