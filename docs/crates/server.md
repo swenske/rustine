@@ -385,7 +385,9 @@ their profile), all for them alone (whole journeys in
 Listenbourg's own roads ridden whole among them, their rooms from
 `rustine_world::corridor::roads` and the col's, a
 secret one kept so until reached) from what the server keeps (what
-rides add up to, their bests against the FTP of their day, the
+rides add up to, their bests against the FTP of their day, the best
+watts held 5 s, 20 minutes and an hour and the kilowatt-hours made,
+on a trainer only (the owner's wish of 2026-12-13), the
 catalogue's sessions as it judged them, their efforts at the FTP or
 above counted where ridden at the FTP of their day, the boards,
 bravos, proposals, fitness marks), never from what a game

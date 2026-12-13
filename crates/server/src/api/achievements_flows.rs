@@ -74,7 +74,8 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     assert!(!none.progress.iter().any(|p| p.key == Key::Everesting));
     assert_eq!(none.audience, Audience::Followers);
 
-    // A hundred kilometres, a thousand metres up: four reached at once.
+    // A hundred kilometres, a thousand metres up, three hours at 200 W:
+    // six reached at once.
     let (status, _) = server
         .call(
             "POST",
@@ -91,9 +92,13 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
         Key::Kilometres,
         Key::Century,
         Key::VerticalKm,
+        Key::TwentyMinutes,
+        Key::HourPower,
     ] {
         assert!(keys.contains(&key), "{key:?} in {keys:?}");
     }
+    // Not 500 W for five seconds, nor a kilowatt-hour: 0.6.
+    assert!(!keys.contains(&Key::Sprint) && !keys.contains(&Key::Energy));
     assert!(!keys.contains(&Key::Everest));
     let km = mine
         .progress
@@ -141,7 +146,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     assert_eq!(seen.all, None);
     // She lets every member see them: all of them.
     choose(vec![Key::Century], Audience::Everyone).await;
-    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 4);
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 6);
     // Back to her followers: Tom follows her, she says yes.
     choose(vec![Key::Century], Audience::Followers).await;
     assert_eq!(server.shown(&tom, "lea").await.all, None);
@@ -161,7 +166,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
             Some(json!({})),
         )
         .await;
-    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 4);
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 6);
 
     // Nobody of that name.
     let (status, _) = server
@@ -315,4 +320,50 @@ async fn listenbourg_s_own_roads_ridden_whole_are_counted() {
     assert_eq!(roads_done.map(|p| p.value), Some(1.0));
     let got = mine.got.iter().find(|g| g.key == Key::Listenbourg);
     assert_eq!(got.map(|g| g.tier), Some(1));
+}
+
+#[tokio::test]
+async fn the_power_held_and_the_energy_made_on_a_trainer_are_counted() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    // Three hours at 200 W, with a sprint of 5 s at 800 W and twenty
+    // minutes at 260 W; the same ride without them; and at the keys,
+    // a power made up that counts for nothing.
+    let mut strong = a_long_climb(1, crate::db::now() - 200_000);
+    strong.samples.power_w[100..105].fill(800);
+    strong.samples.power_w[5000..6200].fill(260);
+    let keys = NewActivity {
+        source: Source::Keyboard,
+        samples: Samples {
+            power_w: vec![1400; 10_800],
+            ..a_long_climb(3, 0).samples
+        },
+        ..a_long_climb(3, crate::db::now() - 50_000)
+    };
+    for ride in [strong, a_long_climb(2, crate::db::now() - 100_000), keys] {
+        let (status, _) = server
+            .call(
+                "POST",
+                "/activities",
+                Some(&lea.token),
+                Some(serde_json::to_value(ride).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let mine = server.mine(&lea).await;
+    let value = |key: Key| mine.progress.iter().find(|p| p.key == key).map(|p| p.value);
+    let tier = |key: Key| mine.got.iter().find(|g| g.key == key).map(|g| g.tier);
+    assert_eq!(value(Key::Sprint), Some(800.0));
+    assert_eq!(tier(Key::Sprint), Some(2));
+    assert_eq!(value(Key::TwentyMinutes), Some(260.0));
+    assert_eq!(tier(Key::TwentyMinutes), Some(2));
+    // The best hour holds the twenty minutes: 220 W.
+    assert_eq!(value(Key::HourPower), Some(220.0));
+    assert_eq!(tier(Key::HourPower), Some(2));
+    // 2 235 kJ and 2 160 kJ: 1.22 kWh, the first tier.
+    let kwh = value(Key::Energy).unwrap();
+    assert!((1.2..1.25).contains(&kwh), "{kwh}");
+    assert_eq!(tier(Key::Energy), Some(1));
 }

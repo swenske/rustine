@@ -182,6 +182,9 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         .windows(2)
         .any(|w| w[1].2 == "rides" && w[1].1 > w[0].1);
     let mut red_zone = 0.0;
+    // The best watts held 5 s, 20 minutes and an hour: a trainer's alone
+    // (`Bests`).
+    let (mut sprint, mut twenty, mut hour) = (0u16, 0u16, 0u16);
     let mut query = conn.prepare(
         "SELECT started_at, bests FROM activities WHERE user_id = ?1 AND bests IS NOT NULL",
     )?;
@@ -189,18 +192,24 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
     })? {
         let (at, bests) = row?;
-        let Some(five) = serde_json::from_str::<Bests>(&bests)
-            .ok()
-            .and_then(|b| b.power_over(300))
-        else {
+        let Ok(bests) = serde_json::from_str::<Bests>(&bests) else {
+            continue;
+        };
+        sprint = sprint.max(bests.power_over(5).unwrap_or(0));
+        twenty = twenty.max(bests.power_over(1200).unwrap_or(0));
+        hour = hour.max(bests.power_over(3600).unwrap_or(0));
+        let Some(five) = bests.power_over(300) else {
             continue;
         };
         let ftp = ftps.iter().rev().find(|(when, ..)| *when <= at);
         if ftp.is_some_and(|(_, ftp, _)| f64::from(five) >= 1.2 * *ftp as f64) {
             red_zone = 1.0;
-            break;
         }
     }
+    // What the trainer was turned with, kilowatt-hours.
+    let kwh = one(
+        "SELECT SUM(energy_kj) / 3600.0 FROM activities WHERE user_id = ?1 AND source = 'trainer'",
+    )?;
     // The catalogue's sessions, as the server judged them (one of the
     // rider's own may ask anything).
     let sessions: f64 = conn.query_row(
@@ -317,6 +326,10 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::Test, test.min(1.0)),
         (Key::RedZone, red_zone),
         (Key::Rise, if rise { 1.0 } else { 0.0 }),
+        (Key::Sprint, f64::from(sprint)),
+        (Key::TwentyMinutes, f64::from(twenty)),
+        (Key::HourPower, f64::from(hour)),
+        (Key::Energy, kwh),
         (Key::Sessions, sessions),
         (Key::OnTarget, on_target.min(1.0)),
         (Key::HardMinutes, (hard_s / 60) as f64),

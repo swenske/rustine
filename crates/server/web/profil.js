@@ -390,6 +390,7 @@ const GLYPHS = {
   everest: "8849", everest_month: "8849", everesting: "8849", lurenberg: "1616",
   listenbourg: "L", track_laps: "250", explorer: "◎", pioneer: "#1", first: "#1",
   climber: "⛰", builder: "GPX", regular: "52", test: "FTP", red_zone: "Z6", rise: "+W",
+  sprint: "5 s", twenty_minutes: "20'", hour_power: "60'", energy: "kWh",
   sessions: "4×8", on_target: "95%", hard_minutes: "Z5", plan_done: "✓",
   supporter: "×", popular: "×",
   rainbow: "🌈", shooting_star: "☄", storm: "⚡", snowfall: "❄", night_ride: "🌙",
@@ -397,7 +398,7 @@ const GLYPHS = {
 // Those whose way to the next tier is counted: `now / of`.
 const COUNTED = new Set([
   "kilometres", "track_laps", "everest", "everest_month", "regular", "supporter", "popular",
-  "hard_minutes", "listenbourg",
+  "hard_minutes", "listenbourg", "sprint", "twenty_minutes", "hour_power", "energy",
 ]);
 
 // A hexagon, its glyph in its middle.

@@ -1,3 +1,3 @@
-En inspection, la pause ouvre l'endroit dans OpenStreetMap ou Street View.
+Nouveaux hauts faits de puissance : sprint, vingt minutes, l'heure, énergie produite. En inspection, la pause ouvre l'endroit dans OpenStreetMap ou Street View.
 En danseuse, c'est le vélo qui bascule sous le cycliste ; au vélodrome, le compteur de tours est juste avant le virage.
 Corrigé : une première place perdue au vélodrome n'était pas annoncée ; « Changer d'utilisateur » depuis l'icône rouvrait l'accueil en plein écran.

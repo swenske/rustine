@@ -232,6 +232,10 @@ pub fn name(key: Key) -> &'static str {
         Key::Test => "achievements.test",
         Key::RedZone => "achievements.red_zone",
         Key::Rise => "achievements.rise",
+        Key::Sprint => "achievements.sprint",
+        Key::TwentyMinutes => "achievements.twenty_minutes",
+        Key::HourPower => "achievements.hour_power",
+        Key::Energy => "achievements.energy",
         Key::Sessions => "achievements.sessions",
         Key::OnTarget => "achievements.on_target",
         Key::HardMinutes => "achievements.hard_minutes",
@@ -277,6 +281,10 @@ pub fn takes(key: Key, tier: u8) -> String {
         Key::Test => t("achievements.test_takes").to_string(),
         Key::RedZone => t("achievements.red_zone_takes").to_string(),
         Key::Rise => t("achievements.rise_takes").to_string(),
+        Key::Sprint => tr!("achievements.sprint_takes", n = n),
+        Key::TwentyMinutes => tr!("achievements.twenty_minutes_takes", n = n),
+        Key::HourPower => tr!("achievements.hour_power_takes", n = n),
+        Key::Energy => tr!("achievements.energy_takes", n = n),
         Key::Sessions => trn!("achievements.sessions_takes", at as u64),
         Key::OnTarget => t("achievements.on_target_takes").to_string(),
         Key::HardMinutes => tr!("achievements.hard_minutes_takes", n = n),
@@ -297,7 +305,7 @@ pub fn takes(key: Key, tier: u8) -> String {
 }
 
 /// How far along the next tier one is, when it is counted (kilometres,
-/// metres, weeks, bravos): `now / of`.
+/// metres, weeks, bravos, the best watts, kilowatt-hours): `now / of`.
 pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
     let counted = matches!(
         key,
@@ -310,6 +318,10 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             | Key::Popular
             | Key::HardMinutes
             | Key::Listenbourg
+            | Key::Sprint
+            | Key::TwentyMinutes
+            | Key::HourPower
+            | Key::Energy
     ) || (matches!(key, Key::Sessions) && next_tier > 1)
         || (key.souvenir().is_some() && next_tier > 1);
     let of = key
