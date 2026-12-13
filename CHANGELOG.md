@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.94.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.93.0...v0.94.0) (2026-12-13)
+
+### Features
+
+* a paused inspection opens the place on OpenStreetMap or Street View ([6b430b9](https://gitlab.sw-servers.net/swenske/rustine/commit/6b430b9c2af94f6f27ff32f721799e161cdf227b))
+* achievements of power: the sprint, twenty minutes, the hour, the energy ([67eb16d](https://gitlab.sw-servers.net/swenske/rustine/commit/67eb16defe33b7c31695a2c4b5c9c5edcc99ef24))
+* out of the saddle, the bike rocks under a rider who stays still ([0cbdf6e](https://gitlab.sw-servers.net/swenske/rustine/commit/0cbdf6eb54a67ab44c35d8fadb13d58f5ae917f8))
+* the trainer's delay measured, and the road asked that far ahead ([5735d8a](https://gitlab.sw-servers.net/swenske/rustine/commit/5735d8af1b62c043399c92f0266889a7434ccc29))
+* the velodrome's lap counter stands just before the bend ([501bbc4](https://gitlab.sw-servers.net/swenske/rustine/commit/501bbc4c79ce25860210ef7ab593ad503391dd91))
+
+### Bug Fixes
+
+* « Changer d'utilisateur » from the icon opens the Accueil's window ([cf82189](https://gitlab.sw-servers.net/swenske/rustine/commit/cf82189b5d2a0a46d56725f2821cb0e560c24932))
+* **deps:** keep ring as rustls' provider despite its deprecation ([2ced97f](https://gitlab.sw-servers.net/swenske/rustine/commit/2ced97fa713ba64e9f36e7d0d5554ea37e520fe7))
+* **deps:** update rust crate chrono to v0.4.46 ([55ca797](https://gitlab.sw-servers.net/swenske/rustine/commit/55ca79761259a95c449fa0aa28de9cf462001767))
+* **deps:** update rust crate dbus-secret-service-keyring-store to v1.1.0 ([627b4a9](https://gitlab.sw-servers.net/swenske/rustine/commit/627b4a9147b679ca459529c4fc813081af1d8923))
+* **deps:** update rust crate getrandom to v0.4.4 ([f09b168](https://gitlab.sw-servers.net/swenske/rustine/commit/f09b168b2733fa003522cddb9209d676c3ac053a))
+* **deps:** update rust crate ksni to v0.3.9 ([a2cc28e](https://gitlab.sw-servers.net/swenske/rustine/commit/a2cc28edd7fc8ad11b35e042c13d31c6a6c67bc7))
+* **deps:** update rust crate lettre to v0.11.26 [security] ([65d518b](https://gitlab.sw-servers.net/swenske/rustine/commit/65d518b7d6217d34b6a0828273aace34c4296ea2))
+* **deps:** update rust crate minisign-verify to v0.3.2 ([06fb7da](https://gitlab.sw-servers.net/swenske/rustine/commit/06fb7da2bffb663d587059853013da5165fa8eed))
+* **deps:** update rust crate roxmltree to v0.21.3 ([35d7dc8](https://gitlab.sw-servers.net/swenske/rustine/commit/35d7dc8784075c363f3df3351dcc1b449c8bbeb6))
+* **deps:** update rust crate rustls to v0.23.48 ([d3fd43f](https://gitlab.sw-servers.net/swenske/rustine/commit/d3fd43f4881a390d344df069b59e054d4742d417))
+* **deps:** update rust crate rustls to v0.23.49 ([9abfe0a](https://gitlab.sw-servers.net/swenske/rustine/commit/9abfe0af30a878096169ec6db8219fdb0ab69060))
+* **deps:** update rust crate serde to v1.0.230 ([f68a0cb](https://gitlab.sw-servers.net/swenske/rustine/commit/f68a0cbd78e8b358bbd19fd5fce997fbf7acc1ab))
+* **deps:** update rust crate serde_json to v1.0.156 ([9e81c42](https://gitlab.sw-servers.net/swenske/rustine/commit/9e81c426c8de3f80f3d4e40c06949ff546c63f86))
+* **deps:** update rust crate serde_json to v1.0.157 [security] ([966905d](https://gitlab.sw-servers.net/swenske/rustine/commit/966905d05209c69f03981fe07ffc979a90435e25))
+* **deps:** update rust crate sysinfo to v0.40.5 ([b273288](https://gitlab.sw-servers.net/swenske/rustine/commit/b27328816c8708c757d49296e65aa3c8584a2155))
+* **deps:** update rust crate toml to v1.2.3 ([69ec5c6](https://gitlab.sw-servers.net/swenske/rustine/commit/69ec5c64282e6ac6950aba8c74871b25d8ffe8fe))
+* **deps:** update rust crate wasmi to v2.0.5 ([3293084](https://gitlab.sw-servers.net/swenske/rustine/commit/32930844cefcf1b897f4bbc60e2ba636443eec0b))
+* **deps:** update rust docker tag to v1.100.1 ([4099589](https://gitlab.sw-servers.net/swenske/rustine/commit/409958953a4b418c680d748924aafe8696dbe401))
+* **server:** a first place taken at the velodrome is told ([3142536](https://gitlab.sw-servers.net/swenske/rustine/commit/3142536c3ea84c139d574df36b8dfcc940bb9197))
+
 ## [0.93.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.92.0...v0.93.0) (2026-12-04)
 
 ### Features
