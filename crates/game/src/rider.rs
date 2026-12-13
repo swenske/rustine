@@ -50,8 +50,12 @@ const FOREARM: f32 = 0.31;
 /// of the hips of a rider standing there, the knees a little bent.
 const ANKLE_UP: f32 = 0.07;
 const STANDING_PELVIS: f32 = 1.03;
-/// How far the bike rocks under a rider out of the saddle, either way.
-const DANCE_LEAN: f32 = 9.0 * std::f32::consts::PI / 180.0;
+/// How far the bike rocks under a rider out of the saddle, either way;
+/// how far the hips go over the leg that pushes, and how much they sink
+/// as a pedal goes down, metres.
+const DANCE_LEAN: f32 = 7.0 * std::f32::consts::PI / 180.0;
+const DANCE_OVER: f32 = 0.025;
+const DANCE_SINK: f32 = 0.04;
 /// How far a rider standing beside the bike leans over it.
 const BESIDE_LEAN: f32 = 26.0 * std::f32::consts::PI / 180.0;
 
@@ -396,15 +400,24 @@ fn joints(stance: Stance, crank_angle: f32, stand: f32) -> Joints {
             }
         }
         Stance::Dancing => {
-            // The bike leans away from the pedal pushed down, so that the
-            // leg pushing it stands straight over it; the shoulders go
-            // with the bars most of the way, the hips over the cranks.
-            let rocking = DANCE_LEAN * crank_angle.cos();
-            let lean = Quat::from_rotation_z(rocking);
-            let pelvis = Vec3::new(0.0, 1.12, -0.02);
-            let tilt = 52f32.to_radians();
-            let shoulders = Quat::from_rotation_z(0.7 * rocking)
-                * (pelvis + Vec3::new(0.0, tilt.cos(), -tilt.sin()) * torso);
+            // The bike rocks under the rider, away from the pedal pushed
+            // down, so that the leg pushing it stands straight over it;
+            // the rider does not rock with it. The hips stay over the
+            // cranks, a little over the leg that pushes, and sink as each
+            // pedal goes down (twice a turn); the shoulders stay over the
+            // bars and sink half as much, the head with them, still: the
+            // arms bend and stretch in turn as the bars go from side to
+            // side, as a rider pulls on them.
+            let push = crank_angle.cos();
+            let lean = Quat::from_rotation_z(DANCE_LEAN * push);
+            let sink = DANCE_SINK * crank_angle.sin().powi(2);
+            let pelvis = Vec3::new(DANCE_OVER * push, 1.12 - sink, -0.02);
+            let tilt = 56f32.to_radians();
+            let shoulders = Vec3::new(
+                DANCE_OVER * 0.5 * push,
+                1.12 - 0.5 * sink + tilt.cos() * torso,
+                -0.02 - tilt.sin() * torso,
+            );
             Joints {
                 bike: (Vec3::ZERO, lean),
                 crank_angle,
@@ -414,7 +427,8 @@ fn joints(stance: Stance, crank_angle: f32, stand: f32) -> Joints {
                 head: (shoulders + NECK, Quat::IDENTITY),
                 feet: [-1.0, 1.0].map(|side| lean * on_pedal(crank_angle, side)),
                 hands: mirrored(HOOD).map(|hand| lean * hand),
-                elbows: Elbows::Bend(Vec3::new(1.0, 0.0, 0.3)),
+                // Back and a little out, as they pull on the bars.
+                elbows: Elbows::Bend(Vec3::new(0.5, 0.0, 0.85)),
             }
         }
         Stance::Beside => {
@@ -1273,6 +1287,36 @@ mod tests {
         );
         assert!(p.hips.0.y - 0.09 > 1.0, "{}", p.hips.0);
         assert!(p.hips.0.y > posed(Stance::Seated, 0.0, 0.0, 0.0).hips.0.y + 0.1);
+        // Over a turn, the bike rocks and the rider does not: the head and
+        // the shoulders stay over it within a few centimetres (they swung
+        // like a metronome, the owner's word of 2026-12-04); the hips sink
+        // as each pedal goes down; the arms bend and stretch in turn,
+        // never stretched to the end.
+        let mut sideways = (0.0f32, 0.0f32);
+        let mut heights = Vec::new();
+        for k in 0..32 {
+            let crank = k as f32 / 32.0 * std::f32::consts::TAU;
+            let p = posed(Stance::Dancing, crank, 0.0, 0.0);
+            sideways.0 = sideways.0.max(p.head.0.x.abs());
+            sideways.1 = sideways.1.max((p.bike.1 * Vec3::Y).x.abs());
+            heights.push(p.hips.0.y);
+            for arm in [0, 2] {
+                let (shoulder, upper) = (p.arms[arm].0, p.arms[arm].2.y);
+                let hand = p.hands[arm / 2].0;
+                assert!(
+                    shoulder.distance(hand) < upper + p.arms[arm + 1].2.y - 0.02,
+                    "{crank}"
+                );
+            }
+        }
+        assert!(sideways.0 < 0.03, "the head swings {}", sideways.0);
+        assert!(sideways.1 > 0.1, "the bike rocks {}", sideways.1);
+        let (low, high) = heights
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+        assert!((0.03..0.06).contains(&(high - low)), "{low} {high}");
+        // Lowest with a crank down, highest with the cranks level.
+        assert!(heights[8] < heights[0] && heights[24] < heights[16]);
     }
 
     #[test]

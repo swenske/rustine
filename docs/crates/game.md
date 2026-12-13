@@ -18,7 +18,11 @@ then, every 100 kJ or so of work and when the riding is easy, it
 bends down to the bottle in its cage on the down tube and drinks, the
 head turned to the right and the elbow raised, the bottle's bottom high
 over the helmet so that it is seen from behind (`--drink`: as soon as
-the ride lets it); out of the saddle, its bike rocking under it, once
+the ride lets it); out of the saddle, its bike rocking under it 7°
+either way while the rider does not (the hips over the leg that pushes
+and sinking as each pedal goes down, the shoulders and the head still
+over the bars, the arms bending in turn; it swung like a metronome
+before, the owner's word of 2026-12-04), once
 it has pushed hard for a second, 1.2 times its FTP (3 W/kg where none
 is known) at a low cadence and under 30 km/h, up a climb or setting
 off, or 1.9 times it in a sprint, and back on it two seconds after

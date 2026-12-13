@@ -1,2 +1,3 @@
+Out of the saddle, the rider no longer swings like a metronome: the bike rocks under them.
 Fixed: a first place lost at the velodrome went untold; “Switch user” from the icon reopened the welcome screen full screen.
 The game and the server also run on up-to-date components.

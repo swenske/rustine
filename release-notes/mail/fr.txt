@@ -1,3 +1,4 @@
+🚴 En danseuse, ton cycliste reste droit, les bras tirent tour à tour sur le cintre, et c'est le vélo qui bascule sous lui.
 🔧 Corrigé : quand quelqu'un te prenait la première place au vélodrome, ni le jeu ni un mail ne te le disaient.
 🔧 Corrigé : « Changer d'utilisateur » depuis l'icône de la zone de notification rouvrait l'accueil en plein écran.
 🔧 Le jeu et le serveur reposent sur des composants à jour.

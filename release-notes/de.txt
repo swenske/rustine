@@ -1,2 +1,3 @@
+Im Wiegetritt pendelt der Fahrer nicht mehr wie ein Metronom: das Rad schwingt unter ihm.
 Behoben: ein verlorener erster Platz im Velodrom wurde nicht gemeldet; „Benutzer wechseln“ über das Symbol öffnete den Start im Vollbild.
 Spiel und Server laufen außerdem mit aktuellen Bausteinen.
