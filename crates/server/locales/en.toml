@@ -997,6 +997,7 @@ declined = "declined"
 [mail.common]
 open = "Open the page"
 stop = "To stop these mails: in the game, Community tab, “Tell me by mail”."
+velodrome = "Lurenberg velodrome"
 
 [mail.follow_asked]
 subject = "{instance}: {who} wants to follow you"

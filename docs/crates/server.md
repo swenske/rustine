@@ -323,7 +323,9 @@ them.
 A rider is told (`notices`, `/social/notices`) of who asks to follow
 them, who said yes, who gave a bravo, who took their first place on a
 route's board (over 90 days or since the beginning: `firsts_lost`, a
-table beside `notices`, whose numbers it gives below zero): once each,
+table beside `notices`, whose numbers it gives below zero; the
+velodrome's track, which has no route, under `ride::TRACK_ROUTE`,
+which the mail and the game word in their language): once each,
 no longer once taken
 back (done again, it is the same notice, seen and mailed as it was),
 and by mail unless they turned that kind off (`/me/mails`) or saw it

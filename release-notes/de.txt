@@ -1,1 +1,2 @@
-Eine Wartungsversion: Spiel und Server werden mit aktuellen Bausteinen neu gebaut, ohne dass sich für dich etwas ändert.
+Behoben: ein verlorener erster Platz im Velodrom wurde nicht gemeldet.
+Spiel und Server laufen außerdem mit aktuellen Bausteinen.

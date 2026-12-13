@@ -71,6 +71,11 @@ pub fn route_room(name: &str, length_m: f32) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The velodrome's track where a route's name goes (a first place taken
+/// there, `crate::social::NoticeKind::FirstLost`): what reads it words it
+/// in its language; a game up to 0.93 shows it as it is.
+pub const TRACK_ROUTE: &str = "V\u{e9}lodrome de Lurenberg";
+
 /// The room of the velodrome's track: its laps' best times are kept under
 /// it as a route's are (`rustine_net::routes::Board`), the rides without
 /// a route timed from its finish line. A name no route file holds.

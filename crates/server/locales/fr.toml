@@ -1003,6 +1003,7 @@ declined = "refusée"
 [mail.common]
 open = "Ouvrir la page"
 stop = "Pour ne plus recevoir ces mails : dans le jeu, onglet Communauté, « Me prévenir par mail »."
+velodrome = "Vélodrome de Lurenberg"
 
 [mail.follow_asked]
 subject = "{instance} : {who} veut te suivre"

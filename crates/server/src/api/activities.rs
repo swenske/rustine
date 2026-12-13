@@ -36,7 +36,7 @@ use rustine_net::activity::{
     fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
-use rustine_net::ride::{route_room, track_room};
+use rustine_net::ride::{TRACK_ROUTE, route_room, track_room};
 use rustine_net::routes::{LapTrace, Untraced};
 use serde::Deserialize;
 
@@ -623,7 +623,10 @@ pub async fn create(
             &judged.result,
         )?;
     }
-    if let (Some(before), Some(room), Some(route)) = (held, &lapped.room, ride.route.as_deref()) {
+    // A ride on the velodrome has no route: its track's name stands for
+    // one (up to 0.93 its first places were taken unsaid).
+    let route = ride.route.as_deref().unwrap_or(TRACK_ROUTE);
+    if let (Some(before), Some(room)) = (held, &lapped.room) {
         let after = db::leaders(&conn, room, db::now())?;
         for lost in firsts_taken(before, after, auth.user.id) {
             db::first_lost(&conn, lost, auth.user.id, kept.id, route, db::now())?;

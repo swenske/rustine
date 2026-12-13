@@ -997,6 +997,7 @@ declined = "abgelehnt"
 [mail.common]
 open = "Seite öffnen"
 stop = "Um diese Mails nicht mehr zu erhalten: im Spiel, Reiter Community, „Per Mail benachrichtigen“."
+velodrome = "Velodrom von Lurenberg"
 
 [mail.follow_asked]
 subject = "{instance}: {who} möchte dir folgen"

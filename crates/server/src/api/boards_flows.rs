@@ -5,7 +5,7 @@
 use axum::http::StatusCode;
 use rustine_net::activity::{NewActivity, Samples, Source};
 use rustine_net::api::{ErrorCode, ServerInfo, ServerStats, Session};
-use rustine_net::ride::{route_room, track_room};
+use rustine_net::ride::{TRACK_ROUTE, route_room, track_room};
 use rustine_net::routes::{Board, Rating};
 use rustine_net::social::{NoticeKind, Notices};
 use serde_json::json;
@@ -289,6 +289,32 @@ async fn the_velodrome_has_its_board_timed_from_the_line_to_the_hundredth() {
     assert_eq!(board.mine_ever.as_ref().map(|t| t.rank), Some(2));
     // No route's board takes them.
     assert!(server.board(&lea).await.ever.is_empty());
+    // Tom took Léa's first place: she is told, the track named (it was
+    // unsaid up to 0.93, a ride on it having no route).
+    let (status, told) = server
+        .call("GET", "/social/notices", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let told = parse::<Notices>(told);
+    assert_eq!(told.unseen, 1);
+    assert_eq!(told.notices[0].kind, NoticeKind::FirstLost);
+    assert_eq!(told.notices[0].route.as_deref(), Some(TRACK_ROUTE));
+    assert_eq!(told.notices[0].rider.username, "tom");
+    assert_eq!(
+        crate::notices::run(&server.state, db::now() + 600).unwrap(),
+        1
+    );
+    let mail = server
+        .new_mails()
+        .into_iter()
+        .find(|mail| mail.to == "lea@example.org")
+        .unwrap();
+    assert!(
+        mail.subject
+            .contains("première place sur « Vélodrome de Lurenberg »"),
+        "{}",
+        mail.subject
+    );
 
     // A ride on the track kept before it had a board goes on it, timed
     // from the line where the games of then set off.

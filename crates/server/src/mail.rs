@@ -898,7 +898,7 @@ impl Texts<'_> {
             Notice::FirstLost { who, route } => i18n::format(
                 self.lang,
                 "mail.digest.first_lost",
-                &[value("who", &who), value("route", &route)],
+                &[value("who", &who), value("route", &self.route_name(route))],
             ),
         };
         let lines = told.iter().map(line).collect::<Vec<_>>().join("\n");
@@ -989,9 +989,19 @@ impl Texts<'_> {
             &[
                 value("name", &name),
                 value("who", &who),
-                value("route", &route),
+                value("route", &self.route_name(route)),
             ],
         )
+    }
+
+    /// A route's name as a mail says it: the velodrome's track in the
+    /// reader's language.
+    fn route_name(&self, route: &str) -> String {
+        if route == rustine_net::ride::TRACK_ROUTE {
+            i18n::format(self.lang, "mail.common.velodrome", &[])
+        } else {
+            route.to_string()
+        }
     }
 
     /// To a rider: their plan suggests a session today.

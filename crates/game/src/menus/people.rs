@@ -185,7 +185,10 @@ pub fn notice_what(notice: &Notice) -> String {
         NoticeKind::FirstLost => tr!(
             "people.notice_first_lost",
             who = who,
-            route = notice.route.as_deref().unwrap_or_default()
+            route = match notice.route.as_deref().unwrap_or_default() {
+                rustine_net::ride::TRACK_ROUTE => i18n::t("routes.velodrome").to_string(),
+                route => route.to_string(),
+            }
         ),
         NoticeKind::Unknown => who,
     }
@@ -592,6 +595,9 @@ mod tests {
             "{}",
             notice_line(&first)
         );
+        // The velodrome's track, which has no route of its own, named.
+        first.route = Some(rustine_net::ride::TRACK_ROUTE.to_string());
+        assert!(notice_line(&first).contains("première place sur « Vélodrome de Lurenberg »"));
         let line = notice_line(&notice(NoticeKind::Asked, None));
         assert!(
             line.starts_with("TOM (Belgique) veut te suivre · "),

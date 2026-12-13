@@ -1,2 +1,3 @@
-🛠️ Côté serveur, seules ses dépendances changent, et Rust passe en 1.100.1 : il suffit de prendre la nouvelle image, rien à modifier dans le déploiement.
-🔧 Une version d'entretien : le jeu et le serveur reposent sur des composants à jour ; rien ne change dans ce que tu vois ni dans ce que tu fais.
+🔧 Corrigé : quand quelqu'un te prenait la première place au vélodrome, ni le jeu ni un mail ne te le disaient.
+🔧 Le jeu et le serveur reposent sur des composants à jour.
+🛠️ Côté serveur, ses dépendances changent, et Rust passe en 1.100.1 : il suffit de prendre la nouvelle image, rien à modifier dans le déploiement.

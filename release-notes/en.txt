@@ -1,1 +1,2 @@
-A maintenance release: the game and the server are rebuilt with up-to-date components, with nothing changed in what you see.
+Fixed: a first place lost at the velodrome went untold.
+The game and the server also run on up-to-date components.

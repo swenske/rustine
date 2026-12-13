@@ -1,1 +1,2 @@
-Une version d'entretien : le jeu et le serveur sont reconstruits avec des composants à jour, sans rien changer à ce que tu vois.
+Corrigé : une première place perdue au vélodrome n'était pas annoncée.
+Le jeu et le serveur reposent aussi sur des composants à jour.
