@@ -1,2 +1,2 @@
-Behoben: ein verlorener erster Platz im Velodrom wurde nicht gemeldet.
+Behoben: ein verlorener erster Platz im Velodrom wurde nicht gemeldet; „Benutzer wechseln“ über das Symbol öffnete den Start im Vollbild.
 Spiel und Server laufen außerdem mit aktuellen Bausteinen.

@@ -132,6 +132,10 @@ const POINTER_HIDES_AFTER_S: f32 = 3.0;
 /// ends, seconds: its last beep, and the strip saying it is over.
 const SESSION_ENDS_AFTER_S: f64 = 5.0;
 
+/// How many frames a window back from the taskbar is given before it is
+/// asked its mode (`window_settles`).
+const WINDOW_SETTLES: u64 = 5;
+
 #[derive(GodotClass)]
 #[class(base = Node3D)]
 pub struct RustineGame {
@@ -309,6 +313,11 @@ pub struct RustineGame {
     /// Whether the window is the Accueil's, a window whatever the
     /// settings say for the game: while there is no world, but in a demo.
     accueil_window: bool,
+    /// Back from the notification area: the frame from which the window
+    /// takes the mode it is to have, once it is out of the taskbar (the
+    /// window manager's, a few frames), and how many times it was looked
+    /// at still minimized.
+    window_due: Option<(u64, u32)>,
     /// The game's icon in the notification area (`tray.rs`).
     tray: Option<crate::tray::Tray>,
     /// On its way to the notification area (`rustine_game::tray`), and
@@ -494,6 +503,7 @@ impl INode3D for RustineGame {
             home_shots: HomeShots::none(),
             hello: None,
             accueil_window: false,
+            window_due: None,
             tray: None,
             going: rustine_game::tray::Going::Here,
             going_word: None,
@@ -1069,6 +1079,7 @@ impl INode3D for RustineGame {
             * 1000.0;
         let dt = (delta as f32).min(0.1);
         self.seconds += delta;
+        self.window_settles();
         #[cfg(debug_assertions)]
         self.rebuild_world_on();
         #[cfg(debug_assertions)]
@@ -1106,13 +1117,15 @@ impl INode3D for RustineGame {
         match self.tray.as_mut().and_then(crate::tray::Tray::take) {
             Some(crate::tray::Ask::Show) => self.bring_to_front(),
             Some(crate::tray::Ask::Switch) => {
-                self.bring_to_front();
-                // Not in a ride: who rides is asked once it is over.
+                // Not in a ride: who rides is asked once it is over. Asked
+                // before the window comes back, which then comes as the
+                // Accueil's.
                 if self.menus.user.is_some()
                     && !matches!(self.menus.screen, Screen::Ride | Screen::Loading)
                 {
                     self.apply(Action::StepAside);
                 }
+                self.bring_to_front();
             }
             Some(crate::tray::Ask::Quit) => {
                 info!("the game ends: « Quitter Rustine », from its icon");
@@ -2760,14 +2773,46 @@ impl RustineGame {
         // vault, a second factor) leaves it.
         if on_splash && self.menus.user.is_none() && self.scenery.is_some() {
             self.free_world();
-            self.window_follows_world();
         }
+        // The window as the world is now, whatever let it go (« Changer
+        // d'utilisateur » from the icon's menu finds it gone already).
+        self.window_follows_world();
     }
 
     /// Whether the game is on the Accueil: no world yet, nor any to come
     /// at once (a demo has none).
     fn on_accueil(&self) -> bool {
         self.scenery.is_none() && !self.args.demo
+    }
+
+    /// Back from the notification area, once the window is out of the
+    /// taskbar: the mode it is to have, the Accueil's or the world's (on
+    /// the whole screen where the settings say). Looked at again a few
+    /// frames later while it is still minimized, for a second at most.
+    fn window_settles(&mut self) {
+        use godot::classes::window::Mode;
+        let Some((due, tries)) = self.window_due else {
+            return;
+        };
+        let frame = Engine::singleton().get_process_frames();
+        if frame < due {
+            return;
+        }
+        let Some(mut window) = self.base().get_window() else {
+            self.window_due = None;
+            return;
+        };
+        if window.get_mode() == Mode::MINIMIZED && tries < 12 {
+            self.window_due = Some((frame + WINDOW_SETTLES, tries + 1));
+            return;
+        }
+        self.window_due = None;
+        self.accueil_window = self.on_accueil();
+        self.smooth_accueil();
+        if self.config.video.fullscreen && !self.going.going() {
+            let asked = self.asked_size();
+            crate::video::window(&mut window, &self.config.video, asked, self.accueil_window);
+        }
     }
 
     /// The window's cross (Alt+F4 on the whole screen), heard where the
@@ -2995,12 +3040,23 @@ impl RustineGame {
             RenderingServer::singleton().set_render_loop_enabled(true);
             godot::classes::DisplayServer::singleton()
                 .window_set_flag(WindowFlags::NO_FOCUS, false);
-            // What the window is to be: the world may have been made
-            // meanwhile.
+            // Out of the taskbar as it went, then, once it is, as it is to
+            // be (`window_settles`): the Accueil's if the page up wants no
+            // world, else as the settings say. Godot changes a window's
+            // mode from the one it knows, and the mode asked of a window
+            // still minimized kept the whole screen it went away with.
             let asked = self.asked_size();
-            if let Some(mut window) = self.base().get_window() {
-                crate::video::window(&mut window, &self.config.video, asked, self.accueil_window);
+            let was_whole = self.config.video.fullscreen && !self.accueil_window && asked.is_none();
+            if let Some(mut window) = self.base().get_window()
+                && window.get_mode() == Mode::MINIMIZED
+            {
+                window.set_mode(if was_whole {
+                    Mode::FULLSCREEN
+                } else {
+                    Mode::WINDOWED
+                });
             }
+            self.window_due = Some((Engine::singleton().get_process_frames() + WINDOW_SETTLES, 0));
             info!("notification area: the game is back");
         }
         if let_go {
@@ -3068,8 +3124,8 @@ impl RustineGame {
         self.accueil_window = accueil;
         self.smooth_accueil();
         // Away, or on its way, the window stays as it is: it is made as it
-        // is to be when the game comes back.
-        if !self.config.video.fullscreen || self.going.going() {
+        // is to be when the game comes back (and once it is back).
+        if !self.config.video.fullscreen || self.going.going() || self.window_due.is_some() {
             return;
         }
         let asked = self.asked_size();

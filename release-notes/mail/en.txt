@@ -1,3 +1,4 @@
 🔧 Fixed: when someone took your first place at the velodrome, neither the game nor a mail told you.
+🔧 Fixed: “Switch user” from the notification area's icon reopened the welcome screen full screen.
 🔧 The game and the server run on up-to-date components.
 🛠️ On the server, its dependencies change, and Rust moves to 1.100.1: take the new image, nothing to edit in the deployment.

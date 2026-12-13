@@ -213,13 +213,17 @@ its own, what it is asked passed as plain data), which Cinnamon, KDE,
 Xfce, MATE and GNOME with its AppIndicator extension show; where no
 desktop shows one, there is none (`Here::tray` false: the settings say
 the cross ends the game). A left click brings the game to the front
-(`bring_to_front`: back from the taskbar as it was), a right click
+(`bring_to_front`: back from the taskbar as it went, then, a few
+frames later once the window manager has it out, `window_settles`, in
+the mode the page up wants: Godot changes a window's mode from the one
+it knows, and asked of a window still minimized, it kept the whole
+screen), a right click
 opens a menu (open, switch user, quit; on Windows the system's, placed
 for its foot to be at the pointer, as Godot opens it downwards; the
 indicator has no menu of its own, which Godot would open at any click,
-under the flyout of the hidden icons). « Changer d'utilisateur » brings
-the game to the front and steps aside (`StepAside`), but in a ride or
-on its way to one. What the icon asks is noted, and done in the game's
+under the flyout of the hidden icons). « Changer d'utilisateur » steps
+aside (`StepAside`), but in a ride or on its way to one, and brings
+the game to the front, on the Accueil's window. What the icon asks is noted, and done in the game's
 frame (`Tray::take`). With the icon, the window's cross is heard
 rather than obeyed (`close_requested`, Godot's quitting by itself
 turned off): the game goes to the notification area where the settings

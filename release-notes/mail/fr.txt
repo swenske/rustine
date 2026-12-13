@@ -1,3 +1,4 @@
 🔧 Corrigé : quand quelqu'un te prenait la première place au vélodrome, ni le jeu ni un mail ne te le disaient.
+🔧 Corrigé : « Changer d'utilisateur » depuis l'icône de la zone de notification rouvrait l'accueil en plein écran.
 🔧 Le jeu et le serveur reposent sur des composants à jour.
 🛠️ Côté serveur, ses dépendances changent, et Rust passe en 1.100.1 : il suffit de prendre la nouvelle image, rien à modifier dans le déploiement.

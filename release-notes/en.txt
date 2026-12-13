@@ -1,2 +1,2 @@
-Fixed: a first place lost at the velodrome went untold.
+Fixed: a first place lost at the velodrome went untold; “Switch user” from the icon reopened the welcome screen full screen.
 The game and the server also run on up-to-date components.

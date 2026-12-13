@@ -1,2 +1,2 @@
-Corrigé : une première place perdue au vélodrome n'était pas annoncée.
+Corrigé : une première place perdue au vélodrome n'était pas annoncée ; « Changer d'utilisateur » depuis l'icône rouvrait l'accueil en plein écran.
 Le jeu et le serveur reposent aussi sur des composants à jour.
