@@ -1,3 +1,4 @@
+🗺️ In inspection, pause: a click opens the place in OpenStreetMap, or in Street View facing along the road.
 🚴 Out of the saddle, your rider stays upright, pulls on the bars with each arm in turn, and the bike rocks under them.
 🏆 At the velodrome, the lap counter stands at the end of the straight: time enough to read your lap's time.
 🔧 Fixed: when someone took your first place at the velodrome, neither the game nor a mail told you.

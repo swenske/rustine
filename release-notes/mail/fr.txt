@@ -1,3 +1,4 @@
+🗺️ En inspection, mets en pause : un clic ouvre l'endroit dans OpenStreetMap, ou dans Street View face à la route.
 🚴 En danseuse, ton cycliste reste droit, les bras tirent tour à tour sur le cintre, et c'est le vélo qui bascule sous lui.
 🏆 Au vélodrome, le compteur de tours est au bout de la ligne droite : tu as le temps de lire le temps de ton tour.
 🔧 Corrigé : quand quelqu'un te prenait la première place au vélodrome, ni le jeu ni un mail ne te le disaient.

@@ -1524,6 +1524,18 @@ impl INode3D for RustineGame {
                     });
                 let mut at = self.session.road_m();
                 for ask in std::mem::take(&mut self.inspect_asks) {
+                    // A map of the world where the rider is: the browser's,
+                    // at an address the game makes from the route's file.
+                    if let Ask::Map(map) = ask {
+                        if let Some(place) = route
+                            .as_deref()
+                            .and_then(|route| rustine_game::inspect::Place::on(route, at))
+                        {
+                            info!("inspection: a map of the world opened ({map:?})");
+                            open_page(&place.url(map));
+                        }
+                        continue;
+                    }
                     at = look.ask(ask, at, length, closed);
                 }
                 at = look.advance(at, length, closed, dt);
@@ -2234,7 +2246,11 @@ impl INode3D for RustineGame {
         }
         hud.join = self.join.as_ref().map(|join| join.words());
         if let Some(look) = &self.inspection {
-            hud.inspecting(look, self.session.road_m());
+            let road_m = self.session.road_m();
+            let somewhere = route
+                .as_deref()
+                .is_some_and(|route| rustine_game::inspect::Place::on(route, road_m).is_some());
+            hud.inspecting(look, road_m, somewhere);
         }
         // How warm it is there, now.
         if let (Some(route), Some(month)) = (route.as_deref(), self.ride_month)
@@ -5778,8 +5794,12 @@ fn open_page(url: &str) {
     let url = url.to_string();
     Os::singleton().run_deferred_gd(move |mut os| {
         if os.shell_open(&url) != Error::OK {
-            // Never its fragment: a token may be there.
-            warn!("cannot open {}", url.split('#').next().unwrap_or_default());
+            // Never its fragment nor its query: a token may be there, or
+            // where a route goes.
+            warn!(
+                "cannot open {}",
+                url.split(['#', '?']).next().unwrap_or_default()
+            );
         }
     });
 }

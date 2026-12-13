@@ -6,6 +6,8 @@
 //! is crossed going on, one less going back. Nothing of it is kept, nobody
 //! is met, and the trainer is left alone (`trainer::wish`, as in a demo).
 
+use rustine_world::Route;
+
 use crate::tr;
 
 /// The paces it can play at: so many times [`ONE_X_KMH`].
@@ -29,6 +31,75 @@ pub enum Ask {
     By(f64),
     /// To that share of the road, from 0 to 1.
     To(f64),
+    /// A map of the world opened where the rider is (the game's to do:
+    /// nothing moves).
+    Map(Map),
+}
+
+/// A map of the world, opened in the browser where the rider is paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Map {
+    OpenStreetMap,
+    /// Google's Street View, looking along the road where it has one
+    /// (its map there where it has none).
+    StreetView,
+}
+
+/// Where the rider is on Earth, and which way the road goes there: what
+/// opens a map of the world at the place looked at. The game makes the
+/// address itself from the route's file; nothing goes to the server.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub lat: f64,
+    pub lon: f64,
+    /// Clockwise from the north, degrees.
+    pub heading_deg: f64,
+}
+
+/// How far along the road its direction is read, metres.
+const HEADING_OVER_M: f64 = 8.0;
+
+impl Place {
+    /// Where `at` metres along `route` is, on a road that is somewhere
+    /// on Earth: none of Listenbourg's (the country on no map, its places
+    /// made up), and none where its file does not say.
+    pub fn on(route: &Route, at: f64) -> Option<Self> {
+        if route.country.as_deref() == Some(rustine_world::LISTENBOURG) {
+            return None;
+        }
+        let length = f64::from(route.length);
+        let (from, to) = if route.closed || at + HEADING_OVER_M <= length {
+            (at, at + HEADING_OVER_M)
+        } else {
+            (at - HEADING_OVER_M, at)
+        };
+        let (lat, lon) = route.position(at)?;
+        let (a, b) = (route.position(from)?, route.position(to)?);
+        // On so short a stretch, the Earth is flat.
+        let north = b.0 - a.0;
+        let east = (b.1 - a.1) * lat.to_radians().cos();
+        let heading_deg = east.atan2(north).to_degrees().rem_euclid(360.0);
+        Some(Self {
+            lat,
+            lon,
+            heading_deg,
+        })
+    }
+
+    /// The address of `map` there.
+    pub fn url(&self, map: Map) -> String {
+        let (lat, lon) = (self.lat, self.lon);
+        match map {
+            Map::OpenStreetMap => format!(
+                "https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=18/{lat:.6}/{lon:.6}"
+            ),
+            // Google's documented address for a panorama (Maps URLs).
+            Map::StreetView => format!(
+                "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat:.6},{lon:.6}&heading={:.0}",
+                self.heading_deg
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -95,6 +166,7 @@ impl Inspection {
             }
             Ask::By(by) => return self.going(at + by, length, closed),
             Ask::To(share) => return on_the_road(share.clamp(0.0, 1.0) * length, length, closed),
+            Ask::Map(_) => {}
         }
         at
     }
@@ -121,6 +193,56 @@ pub fn pace_words(pace: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_opens_where_the_rider_is_on_a_road_somewhere_on_earth() {
+        // A road going north, then one going east.
+        let road = |geo: &str| {
+            Route::parse(&format!(
+                r#"{{"format":1,"name":"Tout droit","country":"FR","closed":false,"length":100,"climb":0,"base":0,
+                    "line":[[0,0,0],[0,0,-100]],"geo":{geo},
+                    "grid":{{"x0":0,"z0":0,"cell":4,"nx":1,"nz":1,"heights":"AAAAAAAAAAA=","cover":"AA==","detail":"AA=="}}}}"#
+            ))
+            .unwrap()
+        };
+        let north = road("[[48.5,2.25],[48.5009,2.25]]");
+        let place = Place::on(&north, 50.0).unwrap();
+        assert!((place.lat - 48.50045).abs() < 1e-7 && (place.lon - 2.25).abs() < 1e-9);
+        assert!(place.heading_deg.abs() < 0.5 || place.heading_deg > 359.5);
+        // At its very end, its direction is read behind.
+        let east = road("[[48.5,2.25],[48.5,2.2514]]");
+        let at_end = Place::on(&east, 99.9).unwrap();
+        assert!(
+            (at_end.heading_deg - 90.0).abs() < 0.5,
+            "{}",
+            at_end.heading_deg
+        );
+        assert_eq!(
+            place.url(Map::OpenStreetMap),
+            "https://www.openstreetmap.org/?mlat=48.500450&mlon=2.250000#map=18/48.500450/2.250000"
+        );
+        assert_eq!(
+            at_end.url(Map::StreetView),
+            "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=48.500000,2.251399&heading=90"
+        );
+        // A real route the importer wrote: somewhere in France.
+        let village =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let place = Place::on(&village, 300.0).unwrap();
+        assert!((41.0..51.5).contains(&place.lat) && (-5.5..10.0).contains(&place.lon));
+        // None in Listenbourg, the country on no map, whose places are
+        // made up.
+        let col = Route::parse(&rustine_world::listenbourg::col_du_lurenberg()).unwrap();
+        assert!(col.position(100.0).is_some());
+        assert_eq!(Place::on(&col, 100.0), None);
+        // A map asked moves nothing.
+        let mut look = Inspection::default();
+        assert_eq!(
+            look.ask(Ask::Map(Map::StreetView), 42.0, 100.0, false),
+            42.0
+        );
+        assert!(!look.playing);
+    }
 
     #[test]
     fn it_plays_at_its_pace_and_stops_at_the_end_of_a_road() {

@@ -174,6 +174,9 @@ pub struct InspectBar {
     pub paces: Vec<String>,
     pub pace: usize,
     pub figures: Vec<Figure>,
+    /// Paused on a road somewhere on Earth: maps of the world to open
+    /// there (`inspect::Place`).
+    pub maps: bool,
 }
 
 /// The band at the top of the picture: the power in the middle, large,
@@ -385,8 +388,10 @@ impl Hud {
     }
 
     /// Looking the route over rather than riding it: its bar, with the
-    /// distance in metres, and the keys for it.
-    pub fn inspecting(&mut self, inspection: &Inspection, road_m: f64) {
+    /// distance in metres, and the keys for it; `somewhere`, the road is
+    /// on a map of the world (`inspect::Place`), which the bar opens once
+    /// paused.
+    pub fn inspecting(&mut self, inspection: &Inspection, road_m: f64, somewhere: bool) {
         let name = t("hud.distance");
         if let Some(distance) = self.band.line.iter_mut().find(|f| f.name == name) {
             distance.value = number(road_m, 0);
@@ -414,6 +419,7 @@ impl Hud {
             paces: (0..PACES.len()).map(pace_words).collect(),
             pace: inspection.pace(),
             figures,
+            maps: somewhere && !inspection.playing,
         });
         self.bottom = Some(t("hud.hint_inspect").to_string());
     }
@@ -968,7 +974,7 @@ mod tests {
             Zones::default(),
             USES,
         );
-        hud.inspecting(&Inspection::default(), 432.6);
+        hud.inspecting(&Inspection::default(), 432.6, true);
         let distance = &hud.band.line[0];
         assert_eq!(
             (distance.value.as_str(), distance.unit.as_str()),
@@ -982,6 +988,14 @@ mod tests {
         let names: Vec<&str> = bar.figures.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["PENTE", "DISTANCE", "ALTITUDE"]);
         assert_eq!(bar.figures[1].value, "433");
+        // Paused somewhere on Earth: its maps; playing, none.
+        assert!(bar.maps);
+        let mut playing = Inspection::default();
+        playing.ask(crate::inspect::Ask::Toggle, 0.0, 100.0, false);
+        hud.inspecting(&playing, 432.6, true);
+        assert!(!hud.inspect.as_ref().unwrap().maps);
+        hud.inspecting(&Inspection::default(), 432.6, false);
+        assert!(!hud.inspect.as_ref().unwrap().maps);
         // Whose data the route is made of: all of them.
         let source = hud
             .profile

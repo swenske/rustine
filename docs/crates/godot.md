@@ -61,7 +61,8 @@ over what stands at the bottom, the brakes, a warm-up's laps, who is
 joined and for how long still, the place just entered and, without a
 trainer, where the power comes from; looking a route over, only its
 bar, `hud_inspect.rs`, at the top in the middle, or at the bottom where
-something stands there, its buttons taking the mouse, the map and the
+something stands there, its buttons taking the mouse (paused somewhere
+on Earth, a line more: the maps of the world), the map and the
 profile; while the mouse's pointer shows, « Terminer » in the first
 corner free, which asks whether the ride is to end, `hud_end.rs`), and
 the menus (`menus/`, built in code from

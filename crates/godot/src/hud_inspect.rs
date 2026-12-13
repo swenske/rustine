@@ -1,8 +1,10 @@
 //! Looking a route over: the bar that stands for the ride's figures
 //! (`rustine_game::hud::InspectBar`): play or pause and the paces, 1× to
 //! 5×, each a click away, then the road's slope (on the track, the laps),
-//! the distance in metres and the height. At the top in the middle, or at
-//! the bottom where the map or the profile stands there.
+//! the distance in metres and the height; paused on a road somewhere on
+//! Earth, under it, maps of the world to open where the rider is
+//! (OpenStreetMap, Street View). At the top in the middle, or at the
+//! bottom where the map or the profile stands there.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,10 +19,10 @@ use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::hud::InspectBar;
 use rustine_game::hud_layout::{Frame, MARGIN_Y};
 use rustine_game::i18n::t;
-use rustine_game::inspect::Ask;
+use rustine_game::inspect::{Ask, Map};
 
 use crate::hud_kit::{
-    ON_COLOUR, PANEL_ALPHA, Slot, caption, centred, label, panel, row, rule, tint,
+    ON_COLOUR, PANEL_ALPHA, Slot, caption, centred, column, label, panel, row, rule, tint,
 };
 use crate::menus::ui::{ACCENT, QUIET, TEXT, rgb};
 
@@ -85,6 +87,8 @@ pub struct InspectView {
     paces: Vec<Button>,
     figures: Gd<HBoxContainer>,
     slots: Vec<Slot>,
+    /// Paused somewhere on Earth: the maps of the world.
+    maps: Gd<HBoxContainer>,
     clicked: Rc<Cell<Option<Ask>>>,
     /// The widest it has been since shown: figures whose digits change
     /// do not move it.
@@ -114,7 +118,23 @@ impl InspectView {
         line.add_child(&rule(true));
         let figures = row(28);
         line.add_child(&figures);
-        root.add_child(&line);
+        let mut both = column(10);
+        both.add_child(&line);
+        let mut maps = centred(row(10));
+        let mut see = caption(t("hud.inspect_maps"), 13);
+        see.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
+        maps.add_child(&see);
+        for (map, words) in [
+            (Map::OpenStreetMap, t("hud.inspect_osm")),
+            (Map::StreetView, t("hud.inspect_street_view")),
+        ] {
+            let mut button = Button::new(16, &clicked, Ask::Map(map));
+            button.show(words, false);
+            maps.add_child(&button.root);
+        }
+        maps.set_visible(false);
+        both.add_child(&maps);
+        root.add_child(&both);
         root.set_visible(false);
         parent.add_child(&root);
         Self {
@@ -123,6 +143,7 @@ impl InspectView {
             paces,
             figures,
             slots: Vec::new(),
+            maps,
             clicked,
             widest: 0.0,
         }
@@ -159,6 +180,9 @@ impl InspectView {
             if let Some(figure) = figure {
                 slot.show(figure);
             }
+        }
+        if self.maps.is_visible() != bar.maps {
+            self.maps.set_visible(bar.maps);
         }
         let mut wanted = self.root.get_combined_minimum_size();
         self.widest = self.widest.max(wanted.x);

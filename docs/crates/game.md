@@ -511,7 +511,12 @@ or a hundred metres by the arrows or to any place by a click on the
 HUD's profile, the distance in metres, round a loop its laps (one
 more over its line going on, one less going back); nothing kept,
 nobody met, the
-trainer left alone as in a demo. `--demo --route F --inspect` shows
+trainer left alone as in a demo. Paused on a road somewhere on Earth,
+the bar opens the place in the browser, on OpenStreetMap or Street
+View looking along the road (`inspect::Place`, an address the game
+makes from the route's file at the player's click, nothing through
+the server; none in Listenbourg, whose places are made up; the
+owner's wish of 2026-12-13). `--demo --route F --inspect` shows
 it. P opens its photo mode, paused (`photo.rs`, `crates/godot`'s
 `photo.rs`): no HUD but its panel (H hides it, G draws the thirds),
 the camera free round a point (the right button held turns it, the
