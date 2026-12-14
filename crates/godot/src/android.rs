@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use godot::classes::{Engine, Input, InputEventKey, Node, Object, Time};
 use godot::global::Key;
+use godot::meta::ToGodot;
 use godot::obj::{Gd, NewGd, Singleton};
 use tracing::{info, warn};
 
@@ -119,6 +120,42 @@ pub fn fix_bluetooth() {
     }
     // Asked again at the next frame, and every second after.
     LACKED.set(None);
+}
+
+/// A copy of the game's `file` in the tablet's downloads: the folder's
+/// name as the tablet's files show it, else why not.
+pub fn to_downloads(file: &std::path::Path) -> Result<String, String> {
+    let said = call_java("toDownloads", &[file.display().to_string().to_variant()])?;
+    info!("android: {} copied to {said}", file.display());
+    Ok(said)
+}
+
+/// A copy, among the game's own files, of the document the system's window
+/// chose (`uri`, "content://…").
+pub fn copy_chosen(uri: &str) -> Result<std::path::PathBuf, String> {
+    let said = call_java("copyChosen", &[uri.to_variant()])?;
+    info!("android: a document chosen, copied to {said}");
+    Ok(std::path::PathBuf::from(said))
+}
+
+/// Writes `text` into the document the system's window made (`uri`,
+/// "content://…").
+pub fn write_chosen(uri: &str, text: &str) -> Result<(), String> {
+    call_java("writeChosen", &[uri.to_variant(), text.to_variant()]).map(drop)
+}
+
+/// What the game's Java says to `method`: its words, or why not where
+/// they start with "!".
+fn call_java(method: &str, args: &[godot::builtin::Variant]) -> Result<String, String> {
+    let mut java = plugin().ok_or("the game's Java is not there")?;
+    let said = java
+        .call(method, args)
+        .try_to::<String>()
+        .map_err(|e| e.to_string())?;
+    match said.strip_prefix('!') {
+        Some(why) => Err(why.to_string()),
+        None => Ok(said),
+    }
 }
 
 fn plugin() -> Option<Gd<Object>> {

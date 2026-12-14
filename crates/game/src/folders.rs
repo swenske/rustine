@@ -56,9 +56,74 @@ pub fn cache() -> Option<PathBuf> {
     }
 }
 
+/// A file's place as its player reads it. On Android the system's window
+/// gives a document's address (`content://…/document/primary%3ADocuments%2Fkey.txt`):
+/// its folder and name, as the tablet's files show them
+/// (`Documents/key.txt`).
+pub fn shown(path: &std::path::Path) -> String {
+    let whole = path.display().to_string();
+    let Some(document) = whole
+        .strip_prefix("content://")
+        .and_then(|rest| rest.rsplit('/').next())
+    else {
+        return whole;
+    };
+    let decoded = percent_decoded(document);
+    match decoded.split_once(':') {
+        Some((_, place)) if !place.is_empty() => place.to_string(),
+        _ => decoded,
+    }
+}
+
+/// `%XX` made the byte it stands for, as UTF-8.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = bytes
+            .get(at + 1..at + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match (bytes[at], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_is_shown_as_its_folder_and_name() {
+        let path = std::path::Path::new(
+            "content://com.android.externalstorage.documents/document/primary%3ADocuments%2Frustine-recovery-key%20(1).txt",
+        );
+        assert_eq!(shown(path), "Documents/rustine-recovery-key (1).txt");
+        assert_eq!(
+            shown(std::path::Path::new("/home/léa/Documents/clé.txt")),
+            "/home/léa/Documents/clé.txt"
+        );
+        assert_eq!(
+            shown(std::path::Path::new(
+                "content://downloads/document/caf%C3%A9.txt"
+            )),
+            "café.txt"
+        );
+        assert_eq!(
+            shown(std::path::Path::new("content://x/document/50%")),
+            "50%"
+        );
+    }
 
     /// The game's tests run with the system's folders: none is given
     /// there, and they are the usual ones.

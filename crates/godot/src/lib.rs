@@ -31,6 +31,7 @@ mod hud_inspect;
 mod hud_kit;
 mod hud_map;
 mod hud_menu;
+mod hud_power;
 mod hud_riders;
 mod hud_session;
 mod lake;

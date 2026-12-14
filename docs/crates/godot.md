@@ -353,8 +353,17 @@ Escape (`set_quit_on_go_back(false)`, the window's
 `go_back_requested`). The game is played by touch there
 (`rustine_game::TOUCH`: Godot makes a tap a click): no "Général" page
 of the settings, nor window, size or screen; no folder to open (the
-routes', the log's); the texts that name keys have their `_touch`
-words. Godot's export for Android asks for the ETC2/ASTC textures
+routes', the log's); a text that says a key, a click or "this
+computer" has its own there, its key with `_touch` after, which
+`t`, `tr!` and `trn!` take by themselves (`rustine_game::i18n`, with
+the same values: tested); without a trainer, "−" and "+" either side
+of the line at the bottom set the power, 25 W a tap (`hud_power.rs`,
+`Hud::by_hand`). A file the system's window chooses is a document's
+address there (`content://…`), which only the system opens: the plugin
+copies one to open among the game's own files (`copyChosen`), and
+writes one to save (`writeChosen`: the recovery key); a ride's .fit
+goes to the tablet's downloads (`toDownloads`, through Android's
+`MediaStore`), which the ride's page says. Godot's export for Android asks for the ETC2/ASTC textures
 (`project.godot`). There `start.rs` gives `rustine_game::folders` the
 folders Android gives the game (Godot's user and cache folders: there
 is no `HOME` there) and leaves the card, the driver and the one game

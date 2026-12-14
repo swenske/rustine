@@ -230,6 +230,9 @@ pub struct Hud {
     /// At the bottom: without a trainer, where the power comes from;
     /// looking a route over, what the keys do.
     pub bottom: Option<String>,
+    /// The power is the player's to set, by touch (`crate::TOUCH`): no
+    /// trainer gives it, and no keys are there to.
+    pub by_hand: bool,
 }
 
 /// Where another rider is, in words.
@@ -343,6 +346,11 @@ impl Hud {
             PowerSource::Simulated => Some(t("hud.source_simulated").to_string()),
             PowerSource::Keyboard => Some(t("hud.source_keyboard").to_string()),
         };
+        let by_hand = crate::TOUCH
+            && matches!(
+                session.source,
+                PowerSource::Simulated | PowerSource::Keyboard
+            );
         Self {
             dark: session.dark.clamp(0.0, 1.0),
             band: Band {
@@ -364,6 +372,7 @@ impl Hud {
             profile: route.map(|route| profile(route, session, &all)),
             map: route.and_then(|route| map(route, session, &all)),
             bottom,
+            by_hand,
         }
     }
 }
@@ -429,14 +438,9 @@ impl Hud {
                 .filter(|_| !inspection.playing)
                 .map(Place::coordinates),
         });
-        self.bottom = Some(
-            t(if crate::TOUCH {
-                "hud.hint_inspect_touch"
-            } else {
-                "hud.hint_inspect"
-            })
-            .to_string(),
-        );
+        self.bottom = Some(t("hud.hint_inspect").to_string());
+        // Looking over a route is no riding: no power to set.
+        self.by_hand = false;
     }
 }
 

@@ -16,7 +16,7 @@
 //! dark at the end of a road. Read from three metres away, on a bike. In
 //! the menus' look (`menus::ui`).
 
-use godot::builtin::{Color, Side, Vector2};
+use godot::builtin::{Color, Rect2, Side, Vector2};
 use godot::classes::control::LayoutPreset;
 use godot::classes::text_server::AutowrapMode;
 use godot::classes::{CanvasLayer, ColorRect, Control, Label, PanelContainer, StyleBoxFlat};
@@ -35,6 +35,7 @@ use crate::hud_inspect::InspectView;
 use crate::hud_kit::{label, panel, quiet};
 use crate::hud_map::{MapView, ProfileView};
 use crate::hud_menu::{MenuView, RING_CENTRE};
+use crate::hud_power::PowerView;
 use crate::hud_riders::RidersView;
 use crate::hud_session::SessionView;
 pub use crate::hud_session::blocks_drawn;
@@ -291,6 +292,8 @@ pub struct HudView {
     inspect: InspectView,
     /// "Terminer", while the mouse's pointer shows.
     end: EndView,
+    /// "−" and "+", for the power by touch.
+    power: PowerView,
     /// The mouse's pointer shows: the ride can be ended with it.
     pub pointer: bool,
     /// Where the words at the top start, and those at the bottom end, in
@@ -332,6 +335,7 @@ impl HudView {
         let session = SessionView::new(&mut root);
         let inspect = InspectView::new(&mut root);
         let end = EndView::new(&mut root);
+        let power = PowerView::new(&mut root);
         Self {
             layer,
             dark,
@@ -343,6 +347,7 @@ impl HudView {
             session,
             inspect,
             end,
+            power,
             pointer: false,
             middle: (0.0, 0.0),
             corner: 0.0,
@@ -452,11 +457,22 @@ impl HudView {
             self.bottom.panel.set_visible(true);
             self.bottom.text.set_text(text);
             let wanted = self.bottom.panel.get_combined_minimum_size();
-            floor -= wanted.y;
-            self.bottom.show(Some(text), size.x, floor);
+            // Room for "−" and "+" either side, a finger's size.
+            let least = 56.0 * scale.max(1.0);
+            let high = if hud.by_hand {
+                wanted.y.max(least)
+            } else {
+                wanted.y
+            };
+            floor -= high;
+            let y = floor + (high - wanted.y) / 2.0;
+            self.bottom.show(Some(text), size.x, y);
+            let line = Rect2::new(Vector2::new((size.x - wanted.x) / 2.0, y), wanted);
+            self.power.show(hud.by_hand, line, least);
             floor -= 10.0;
         } else {
             self.bottom.show(None, size.x, 0.0);
+            self.power.show(false, Rect2::default(), 0.0);
         }
         self.middle = (y, floor);
         self.corner = frames
@@ -475,6 +491,11 @@ impl HudView {
     /// last time.
     pub fn take_inspect_click(&mut self) -> Option<rustine_game::inspect::Ask> {
         self.inspect.take_click()
+    }
+
+    /// The taps on "+" less those on "−", since the last time.
+    pub fn take_power_taps(&mut self) -> i32 {
+        self.power.take_taps()
     }
 
     /// Whether "Terminer" was clicked, since the last time.

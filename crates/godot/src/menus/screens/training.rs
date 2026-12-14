@@ -519,14 +519,7 @@ pub fn training(context: &Context, actions: &Actions) -> Shell {
     } else {
         muted(d, t("training.trainer_hint"));
     }
-    muted(
-        d,
-        t(if rustine_game::TOUCH {
-            "training.skip_hint_touch"
-        } else {
-            "training.skip_hint"
-        }),
-    );
+    muted(d, t("training.skip_hint"));
     columns.add_child(&panel);
     shell.body.add_child(&columns);
     shell

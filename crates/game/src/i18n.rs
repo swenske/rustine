@@ -2,6 +2,11 @@
 //! player chose in the menus, else the computer's own language, else
 //! English. The texts are in `locales/`, one catalogue per language, and
 //! are asked for with [`t`], [`tr!`](crate::tr) and [`trn!`](crate::trn).
+//! On a touch screen ([`crate::TOUCH`]: Android), a text that says it
+//! otherwise there has its own, its key with `_touch` after
+//! (`home.ride_hint_touch`: "this tablet", not "this computer"; a tap,
+//! not a key), with the same values; the three ask for it by the key
+//! they always ask for.
 
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -52,19 +57,34 @@ pub fn start(chosen: Option<&str>) -> Lang {
     lang
 }
 
+/// What a text is asked for by: on a touch screen, its own there where it
+/// has one.
+fn keyed(key: &str) -> std::borrow::Cow<'_, str> {
+    if crate::TOUCH {
+        let touch = format!("{key}{TOUCH}");
+        if CATALOGUE.has(&touch) {
+            return touch.into();
+        }
+    }
+    key.into()
+}
+
+/// What the key of a text's own on a touch screen ends with.
+const TOUCH: &str = "_touch";
+
 /// A text that takes no value. A key the catalogues lack shows as itself.
 pub fn t(key: &'static str) -> &'static str {
-    CATALOGUE.get(language(), key).unwrap_or(key)
+    CATALOGUE.get(language(), &keyed(key)).unwrap_or(key)
 }
 
 /// A text with its values: see [`tr`].
 pub fn format(key: &str, values: &[Value<'_>]) -> String {
-    CATALOGUE.format(language(), key, values)
+    CATALOGUE.format(language(), &keyed(key), values)
 }
 
 /// A text about a number of things: see [`trn`].
 pub fn count(key: &str, n: u64, values: &[Value<'_>]) -> String {
-    CATALOGUE.count(language(), key, n, values)
+    CATALOGUE.count(language(), &keyed(key), n, values)
 }
 
 /// A number as the language writes it: `17,6` in French and German.
@@ -193,10 +213,46 @@ mod tests {
             asked > 100,
             "only {asked} keys found: the markers no longer match"
         );
-        // A text nobody asks for is one nobody will think of updating.
+        // A text nobody asks for is one nobody will think of updating;
+        // a touch screen's own is asked for by its text's key.
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
-            assert!(sources.contains(&format!("\"{key}\"")), "{key} is not used");
+            let asked = key.strip_suffix(TOUCH).unwrap_or(key);
+            assert!(
+                sources.contains(&format!("\"{asked}\"")),
+                "{key} is not used"
+            );
         }
+    }
+
+    /// A touch screen's own text takes the values of the one it stands
+    /// for.
+    #[test]
+    fn a_touch_screens_text_takes_what_its_text_takes() {
+        let values = |text: &str| {
+            let mut names: Vec<String> = text
+                .split('{')
+                .skip(1)
+                .filter_map(|rest| rest.split_once('}').map(|(name, _)| name.to_string()))
+                .collect();
+            names.sort();
+            names
+        };
+        let mut touch = 0;
+        for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
+            let Some(base) = key.strip_suffix(TOUCH) else {
+                continue;
+            };
+            touch += 1;
+            assert!(CATALOGUE.has(base), "{key} stands for no text");
+            for lang in Lang::ALL {
+                let (Some(own), Some(text)) = (CATALOGUE.get(lang, key), CATALOGUE.get(lang, base))
+                else {
+                    panic!("{key} or {base} lacks in {lang:?}");
+                };
+                assert_eq!(values(own), values(text), "{key} in {lang:?}");
+            }
+        }
+        assert!(touch > 10, "only {touch} texts of a touch screen");
     }
 
     #[test]

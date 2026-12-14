@@ -125,6 +125,9 @@ const LOADING_FRAME: Duration = Duration::from_millis(12);
 const WARM_UP_FRAME: Duration = Duration::from_millis(4);
 /// How often the log says what the devices read, seconds.
 const READINGS_EVERY_S: f32 = 10.0;
+/// A tap on "+" or "−", by touch where no trainer gives the power, W.
+const TAP_W: f32 = 25.0;
+
 /// How long the mouse's pointer stays shown once the mouse stops, seconds:
 /// a player on the bike rides with the Ride's buttons, not the mouse.
 const POINTER_HIDES_AFTER_S: f32 = 3.0;
@@ -1415,11 +1418,13 @@ impl INode3D for RustineGame {
             }
         }
 
-        // Up and Down set the simulated power, ten watts a press. Paddles:
+        // Up and Down set the simulated power, ten watts a press; by
+        // touch, "+" and "−", a step of `TAP_W` a tap. Paddles:
         // pushed in, they brake (so does Space); pulled out, they move the
         // rider's line: left paddle (or the Left key) down towards the
         // inside, right paddle (or Right) up the banking.
-        let up_down = 10.0 * (pressed(0) - pressed(1));
+        let taps = self.scenery.as_mut().map_or(0, |s| s.hud.take_power_taps());
+        let up_down = 10.0 * (pressed(0) - pressed(1)) + TAP_W * taps as f32;
         let paddles = self.devices.paddles();
         // Unless the player turned the brakes off, or the virtual gears.
         let brake = if !self.config.trainer.brakes_on() {
@@ -4011,15 +4016,17 @@ impl RustineGame {
                             server = rustine_game::api::normalize_server(&m.server),
                             key = shown.0.as_str()
                         );
-                        std::fs::write(&path, words.as_bytes()).map_err(|e| e.to_string())
+                        write_chosen(&path, &words)
                     }
                     _ => Err("nothing to save".to_string()),
                 };
                 match saved {
                     Ok(()) => {
                         m.error = None;
-                        m.notice =
-                            Some(rustine_game::tr!("vault.key_saved", path = path.display()));
+                        m.notice = Some(rustine_game::tr!(
+                            "vault.key_saved",
+                            path = rustine_game::folders::shown(&path)
+                        ));
                     }
                     Err(e) => {
                         warn!("vault: the recovery key not saved ({e})");
@@ -4554,12 +4561,12 @@ impl RustineGame {
             }
             Action::SaveRide => {
                 if let Some(file) = m.save_ride() {
-                    logfile::point_at(&file);
+                    keep_file(m, &file, false);
                 }
             }
             Action::ToGarmin => {
                 if let Some(file) = m.ride_to_garmin() {
-                    logfile::point_at(&file);
+                    keep_file(m, &file, true);
                     open_page(GARMIN_IMPORT);
                 }
             }
@@ -5520,7 +5527,7 @@ impl RustineGame {
             .connect(move |path: GString| {
                 actions
                     .borrow_mut()
-                    .push(Action::AvatarFile(PathBuf::from(path.to_string())));
+                    .push(Action::AvatarFile(chosen_file(&path)));
                 chosen.queue_free();
             });
         let mut left = dialog.clone();
@@ -5599,7 +5606,7 @@ impl RustineGame {
             .connect(move |path: GString| {
                 actions
                     .borrow_mut()
-                    .push(Action::ZwoFile(PathBuf::from(path.to_string())));
+                    .push(Action::ZwoFile(chosen_file(&path)));
                 chosen.queue_free();
             });
         let mut left = dialog.clone();
@@ -5637,7 +5644,7 @@ impl RustineGame {
             .connect(move |path: GString| {
                 actions
                     .borrow_mut()
-                    .push(Action::ProposeFile(PathBuf::from(path.to_string())));
+                    .push(Action::ProposeFile(chosen_file(&path)));
                 chosen.queue_free();
             });
         let mut left = dialog.clone();
@@ -5892,6 +5899,45 @@ fn open_page(url: &str) {
             );
         }
     });
+}
+
+/// The file the system's window chose: on Android, where it is a
+/// document's address ("content://…") that only the system opens, a copy
+/// of it among the game's own files; a file to write there stays its
+/// address (`write_chosen`).
+fn chosen_file(path: &GString) -> PathBuf {
+    let path = path.to_string();
+    #[cfg(target_os = "android")]
+    if path.starts_with("content://") {
+        match crate::android::copy_chosen(&path) {
+            Ok(copy) => return copy,
+            Err(why) => warn!("a document chosen does not open: {why}"),
+        }
+    }
+    PathBuf::from(path)
+}
+
+/// Writes `text` where the system's window said: a file, or on Android a
+/// document's address.
+fn write_chosen(path: &std::path::Path, text: &str) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if let Some(uri) = path.to_str().filter(|p| p.starts_with("content://")) {
+        return crate::android::write_chosen(uri, text);
+    }
+    std::fs::write(path, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// A ride's file written (`for_garmin`: for Garmin Connect's import page):
+/// shown in its folder; on Android, whose game's files are its own, handed
+/// to the tablet's downloads.
+fn keep_file(m: &mut Menus, file: &std::path::Path, for_garmin: bool) {
+    #[cfg(target_os = "android")]
+    m.ride_handed(file, crate::android::to_downloads(file), for_garmin);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (m, for_garmin);
+        logfile::point_at(file);
+    }
 }
 
 /// Whether this is an exported game, whose executable is the game's

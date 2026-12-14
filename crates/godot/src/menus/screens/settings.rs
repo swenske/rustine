@@ -169,8 +169,6 @@ fn subtitle(context: &Context) -> &'static str {
     match context.menus.settings_tab() {
         Tab::General => t("general.subtitle"),
         Tab::Rides => t("settings.subtitle"),
-        // No window on Android.
-        Tab::Video if rustine_game::TOUCH => t("video.subtitle_touch"),
         Tab::Video => t("video.subtitle"),
         Tab::Trainer => t("trainer.subtitle"),
         Tab::Privacy => t("privacy.subtitle"),
@@ -353,12 +351,7 @@ fn measure(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         b.add_child(&r);
         return;
     }
-    let how = if rustine_game::TOUCH {
-        tr!("trainer.measure_how_touch", n = latency::TRIES)
-    } else {
-        tr!("trainer.measure_how", n = latency::TRIES)
-    };
-    muted(b, &how);
+    muted(b, &tr!("trainer.measure_how", n = latency::TRIES));
     let done = measure.tries.len();
     b.add_child(&strong(
         &tr!(
@@ -910,14 +903,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
-            muted(
-                b,
-                t(if android {
-                    "trainer.virtual_gears_hint_touch"
-                } else {
-                    "trainer.virtual_gears_hint"
-                }),
-            );
+            muted(b, t("trainer.virtual_gears_hint"));
             title(b, t("trainer.brakes_title"));
             let mut r = row();
             // Greyed without the virtual gears, what it says kept.
@@ -937,12 +923,10 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             b.add_child(&r);
             muted(
                 b,
-                t(if !gears {
-                    "trainer.brakes_gears"
-                } else if android {
-                    "trainer.brakes_hint_touch"
-                } else {
+                t(if gears {
                     "trainer.brakes_hint"
+                } else {
+                    "trainer.brakes_gears"
                 }),
             );
             // What the rider rides with besides the trainer: what the
@@ -986,14 +970,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 TEXT,
             ));
             if context.devices.gears() {
-                muted(
-                    b,
-                    t(if android {
-                        "trainer.gears_hint_touch"
-                    } else {
-                        "trainer.gears_hint"
-                    }),
-                );
+                muted(b, t("trainer.gears_hint"));
             }
         }
         Tab::Hud => super::hud_settings::fill(b, context, actions),

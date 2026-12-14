@@ -565,6 +565,33 @@ impl Menus {
         self.write_ride(true)
     }
 
+    /// By touch (Android), the file written was handed to the tablet's
+    /// downloads (`to`: their folder's name, else why not): what the ride's
+    /// screen says in place of where the game wrote it.
+    pub fn ride_handed(&mut self, file: &Path, to: Result<String, String>, for_garmin: bool) {
+        let name = file.file_name().map_or_else(
+            || file.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        match to {
+            Ok(folder) => {
+                if let Some(shown) = &mut self.rides.shown {
+                    shown.notice = Some(if for_garmin {
+                        tr!("activity.garmin_handed", file = name, folder = folder)
+                    } else {
+                        tr!("activity.handed", file = name, folder = folder)
+                    });
+                }
+            }
+            Err(why) => {
+                if let Some(shown) = &mut self.rides.shown {
+                    shown.notice = None;
+                }
+                self.error = Some(tr!("activity.save_failed", detail = why));
+            }
+        }
+    }
+
     fn write_ride(&mut self, for_garmin: bool) -> Option<PathBuf> {
         let position = self.settings.with_position();
         let saved = self

@@ -10,10 +10,16 @@ import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.View;
 
@@ -21,6 +27,11 @@ import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -124,6 +135,130 @@ public class RustineAndroid extends GodotPlugin {
                 activity.startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
             }
         });
+    }
+
+    /**
+     * A copy of the game's file `path` (a ride's .fit) in the tablet's
+     * downloads, where the player and a browser's page find it (Android
+     * 10 and later; before, the game's own downloads, which need no
+     * permission): the folder's name as the tablet's files show it, else
+     * "!" and why not.
+     */
+    @UsedByGodot
+    public String toDownloads(String path) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            return "!no activity";
+        }
+        File file = new File(path);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver resolver = activity.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    return "!the downloads took no file";
+                }
+                try (InputStream in = new FileInputStream(file);
+                        OutputStream out = resolver.openOutputStream(uri)) {
+                    copy(in, out);
+                }
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                resolver.update(uri, values, null, null);
+                return Environment.DIRECTORY_DOWNLOADS;
+            }
+            File dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null || !(dir.isDirectory() || dir.mkdirs())) {
+                return "!no downloads";
+            }
+            try (InputStream in = new FileInputStream(file);
+                    OutputStream out = new FileOutputStream(new File(dir, file.getName()))) {
+                copy(in, out);
+            }
+            return "Android/data/" + activity.getPackageName() + "/files/" + Environment.DIRECTORY_DOWNLOADS;
+        } catch (Exception e) {
+            return "!" + e;
+        }
+    }
+
+    /**
+     * A copy, among the game's own files, of the document the system's
+     * window chose (`uri`, "content://…"), under the name the document
+     * says: its path, else "!" and why not.
+     */
+    @UsedByGodot
+    public String copyChosen(String uri) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            return "!no activity";
+        }
+        try {
+            Uri document = Uri.parse(uri);
+            ContentResolver resolver = activity.getContentResolver();
+            String name = null;
+            try (Cursor cursor = resolver.query(document,
+                    new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    name = cursor.getString(0);
+                }
+            }
+            if (name == null || name.isEmpty()) {
+                name = "chosen";
+            }
+            // Nothing of the name climbs out of the folder.
+            name = new File(name).getName();
+            File dir = new File(activity.getCacheDir(), "chosen");
+            if (!(dir.isDirectory() || dir.mkdirs())) {
+                return "!no folder for it";
+            }
+            File copy = new File(dir, name);
+            try (InputStream in = resolver.openInputStream(document);
+                    OutputStream out = new FileOutputStream(copy)) {
+                if (in == null) {
+                    return "!the document does not open";
+                }
+                copy(in, out);
+            }
+            return copy.getAbsolutePath();
+        } catch (Exception e) {
+            return "!" + e;
+        }
+    }
+
+    /**
+     * Writes `text` into the document the system's window made (`uri`,
+     * "content://…"), in place of what it held: "" once done, else "!"
+     * and why not.
+     */
+    @UsedByGodot
+    public String writeChosen(String uri, String text) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            return "!no activity";
+        }
+        try (OutputStream out = activity.getContentResolver().openOutputStream(Uri.parse(uri), "wt")) {
+            if (out == null) {
+                return "!the document does not open";
+            }
+            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "";
+        } catch (Exception e) {
+            return "!" + e;
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws java.io.IOException {
+        if (out == null) {
+            throw new java.io.IOException("nowhere to write");
+        }
+        byte[] buffer = new byte[64 * 1024];
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            out.write(buffer, 0, n);
+        }
     }
 
     /**
