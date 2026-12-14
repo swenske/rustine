@@ -1,1 +1,2 @@
 In der Inspektion zeigt die Pause auch die Koordinaten des Orts, zum Kopieren, und öffnet ihn in Google Maps oder auf der Karte des IGN.
+Behoben: Der Rahmen um die gewählte Schaltfläche wird nicht mehr abgeschnitten, und der Anmeldebildschirm bietet Video und Rollentrainer nicht mehr an.

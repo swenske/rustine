@@ -92,7 +92,8 @@ bar has no room for "Se déconnecter" beside it, which is on the rider's
 own page, `rider_profile.rs`, or in the bar where the server keeps no
 profiles),
 signing in, making an account, what a server asks then, and the
-settings without an account;
+settings without an account; their last line has no way to the video
+and trainer settings, even over the world;
 in a window, and before the world: what a server asks of someone in
 once it is made is the game's page over it; a column of cream with
 the logo, the game's line and the screen's panel as it is, made on

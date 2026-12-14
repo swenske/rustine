@@ -1,1 +1,2 @@
 🗺️ In inspection, a pause shows the place's GPS coordinates ("Copy" to paste them elsewhere) and also opens it in Google Maps, or in France and Spain on the IGN's map.
+🔧 Fixed: the orange outline of the chosen button is no longer cut off; the sign-in screen no longer offers the video and trainer settings.

@@ -1,1 +1,2 @@
 🗺️ En inspection, la pause montre les coordonnées GPS de l'endroit (« Copier » pour les coller ailleurs) et l'ouvre aussi dans Google Maps, ou en France et en Espagne sur la carte de l'IGN.
+🔧 Corrigé : le contour orange du bouton choisi n'est plus coupé ; l'écran de connexion ne propose plus les réglages de la vidéo et du home-trainer.

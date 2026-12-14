@@ -793,9 +793,12 @@ fn bar(
 }
 
 /// The last line of every page: the version, the logs, the video and
-/// trainer settings where the bar does not lead to them (and not where one
-/// already is), and the languages.
-fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_bar: bool) {
+/// trainer settings where `settings` asks for them (not where the bar
+/// leads to them), but on the screens of the Accueil, where one connects
+/// and chooses who rides, even over the world (the owner's wish of
+/// 2026-12-14), and not where one already is, and the languages.
+fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings: bool) {
+    let settings = settings && !on_splash(context.menus, context.demo);
     let small = 13;
     let f = frame.footer();
     f.add_child(&word(
@@ -805,7 +808,7 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_b
     ));
     f.add_child(&link(t("footer.logs"), small, actions, Action::Logs));
     let on = |tab| context.menus.screen == Screen::Settings && context.menus.settings_tab() == tab;
-    if !settings_in_bar && !on(Tab::Video) {
+    if settings && !on(Tab::Video) {
         let mut l = link(
             t("footer.video"),
             small,
@@ -818,7 +821,7 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_b
         }
         f.add_child(&l);
     }
-    if !settings_in_bar && !on(Tab::Trainer) {
+    if settings && !on(Tab::Trainer) {
         let mut l = link(
             t("footer.trainer"),
             small,
@@ -908,14 +911,14 @@ fn built(context: &Context, actions: &Actions) -> Frame {
     // during a ride.
     if let Some(panel) = update::update(context, actions) {
         let mut frame = Frame::Panel(panel);
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         return frame;
     }
     // What the player tells the administrators, over any page but a
     // ride's.
     if let Some(panel) = feedback::feedback(context, actions) {
         let mut frame = Frame::Panel(panel);
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         return frame;
     }
     // A rider's card, over any page but a ride's.
@@ -923,7 +926,7 @@ fn built(context: &Context, actions: &Actions) -> Frame {
         && let Some(panel) = rider_profile::rider_card(context, actions)
     {
         let mut frame = Frame::Panel(panel);
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         return frame;
     }
     // What the rides offer, once a ride ended, over any page but a
@@ -932,7 +935,7 @@ fn built(context: &Context, actions: &Actions) -> Frame {
         && let Some(panel) = fitness::offered(context, actions)
     {
         let mut frame = Frame::Panel(panel);
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         return frame;
     }
     let m = context.menus;
@@ -955,14 +958,14 @@ fn built(context: &Context, actions: &Actions) -> Frame {
         };
         bar::fill(&mut shell, context, actions);
         let mut frame = Frame::Shell(shell);
-        footer(&mut frame, context, actions, account);
+        footer(&mut frame, context, actions, !account);
         controller_hints(&mut frame, context);
         return frame;
     }
     // A route on its way: its poster.
     if m.screen == Screen::Loading {
         let mut frame = Frame::Poster(Box::new(loading::Poster::new(context, actions)));
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         controller_hints(&mut frame, context);
         return frame;
     }
@@ -997,7 +1000,7 @@ fn built(context: &Context, actions: &Actions) -> Frame {
     let mut frame = Frame::Panel(panel);
     // The question in a ride is only that.
     if m.screen != Screen::Ride {
-        footer(&mut frame, context, actions, false);
+        footer(&mut frame, context, actions, true);
         controller_hints(&mut frame, context);
     }
     frame
