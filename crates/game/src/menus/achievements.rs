@@ -213,8 +213,29 @@ impl Menus {
     }
 }
 
-/// What one is called.
-pub fn name(key: Key) -> &'static str {
+/// What the tiers of the peak of power are called, a machine that draws
+/// as much each (the owner's wish, his page « Idées »).
+const PEAK_NAMES: [&str; 8] = [
+    "achievements.peak_1",
+    "achievements.peak_2",
+    "achievements.peak_3",
+    "achievements.peak_4",
+    "achievements.peak_5",
+    "achievements.peak_6",
+    "achievements.peak_7",
+    "achievements.peak_8",
+];
+
+/// What one is called at its tier `tier` (0 before the first): the same
+/// at every tier, but the peak of power's.
+pub fn name(key: Key, tier: u8) -> &'static str {
+    if key == Key::Peak
+        && let Some(name) = usize::from(tier)
+            .checked_sub(1)
+            .and_then(|k| PEAK_NAMES.get(k))
+    {
+        return t(name);
+    }
     t(match key {
         Key::FirstRide => "achievements.first_ride",
         Key::Kilometres => "achievements.kilometres",
@@ -232,7 +253,7 @@ pub fn name(key: Key) -> &'static str {
         Key::Test => "achievements.test",
         Key::RedZone => "achievements.red_zone",
         Key::Rise => "achievements.rise",
-        Key::Sprint => "achievements.sprint",
+        Key::Peak => "achievements.peak",
         Key::TwentyMinutes => "achievements.twenty_minutes",
         Key::HourPower => "achievements.hour_power",
         Key::Energy => "achievements.energy",
@@ -281,7 +302,7 @@ pub fn takes(key: Key, tier: u8) -> String {
         Key::Test => t("achievements.test_takes").to_string(),
         Key::RedZone => t("achievements.red_zone_takes").to_string(),
         Key::Rise => t("achievements.rise_takes").to_string(),
-        Key::Sprint => tr!("achievements.sprint_takes", n = n),
+        Key::Peak => tr!("achievements.peak_takes", n = n),
         Key::TwentyMinutes => tr!("achievements.twenty_minutes_takes", n = n),
         Key::HourPower => tr!("achievements.hour_power_takes", n = n),
         Key::Energy => tr!("achievements.energy_takes", n = n),
@@ -318,7 +339,7 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             | Key::Popular
             | Key::HardMinutes
             | Key::Listenbourg
-            | Key::Sprint
+            | Key::Peak
             | Key::TwentyMinutes
             | Key::HourPower
             | Key::Energy

@@ -105,7 +105,7 @@ pub fn section(b: &mut Gd<VBoxContainer>, context: &Context, recap: &Recap, head
                 one.add_theme_constant_override("separation", 12);
                 one.add_child(&super::achievements::badge(key, true, false, 54.0));
                 let mut said = column(2);
-                said.add_child(&strong(name(key), 17, TEXT));
+                said.add_child(&strong(name(key, tier), 17, TEXT));
                 let tiers = key.def().map_or(1, |def| def.tiers.len());
                 if tiers > 1 {
                     said.add_child(&word(

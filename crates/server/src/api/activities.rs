@@ -483,6 +483,35 @@ pub fn count_old_turns(state: &AppState) -> anyhow::Result<usize> {
     Ok(counted)
 }
 
+/// The trainer's rides kept before the server worked out their peak of
+/// power (`Samples::peak_w`) get it, a few at a time, where it still reads
+/// their seconds; the others, sealed since, are told by the five seconds
+/// of their bests. Says how many.
+pub fn peak_old_rides(state: &AppState) -> anyhow::Result<usize> {
+    const AT_ONCE: i64 = 100;
+    let mut peaked = 0;
+    loop {
+        let waiting = db::unpeaked_rides(&state.db(), AT_ONCE)?;
+        if waiting.is_empty() {
+            break;
+        }
+        for (id, data) in waiting {
+            // Samples that do not read are not read again.
+            let peak = expand(db::SAMPLES_ZLIB_JSON, &data)
+                .map(|samples| samples.peak_w(Source::Trainer))
+                .inspect_err(|e| tracing::warn!(id, "a ride's samples do not read: {e:#}"))
+                .ok()
+                .flatten();
+            db::set_peak(&state.db(), id, peak)?;
+            peaked += 1;
+        }
+    }
+    if peaked > 0 {
+        tracing::info!(peaked, "the peaks of power of older rides worked out");
+    }
+    Ok(peaked)
+}
+
 /// Who lost a first place to `rider`: whoever held one (over 90 days,
 /// since the beginning) that `rider` holds now; each once.
 fn firsts_taken(before: [Option<i64>; 2], after: [Option<i64>; 2], rider: i64) -> Vec<i64> {

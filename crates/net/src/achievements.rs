@@ -68,9 +68,12 @@ pub enum Key {
     RedZone,
     /// An FTP that went up, as the rides said.
     Rise,
-    /// So many watts held five seconds, on a trainer (the ride's
-    /// [`crate::fitness::Bests`]).
-    Sprint,
+    /// So many watts held three seconds, on a trainer
+    /// ([`crate::fitness::PEAK_S`]): each tier named after a machine that
+    /// draws as much, a mixer to a nuclear power station (the owner's
+    /// wish, his page « Idées »). It took the place of the five seconds'
+    /// `sprint` of 0.94.0, which a server now lets go.
+    Peak,
     /// So many watts held twenty minutes, on a trainer.
     TwentyMinutes,
     /// So many watts held an hour, on a trainer.
@@ -163,7 +166,10 @@ pub const CATALOGUE: [Def; 34] = [
     def(Key::Test, &[1.0]),
     def(Key::RedZone, &[1.0]),
     def(Key::Rise, &[1.0]),
-    def(Key::Sprint, &[500.0, 750.0, 1000.0, 1250.0]),
+    def(
+        Key::Peak,
+        &[300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0, 1000.0],
+    ),
     def(Key::TwentyMinutes, &[200.0, 250.0, 300.0, 350.0]),
     def(Key::HourPower, &[150.0, 200.0, 250.0, 300.0]),
     def(Key::Energy, &[1.0, 10.0, 50.0]),

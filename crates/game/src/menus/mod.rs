@@ -1536,6 +1536,7 @@ impl Menus {
                         got(Key::Lurenberg, 1),
                         got(Key::TrackLaps, 1),
                         got(Key::Supporter, 1),
+                        got(Key::Peak, 6),
                         got(Key::Rainbow, 1),
                         got(Key::NightRide, 2),
                     ],
@@ -1547,8 +1548,10 @@ impl Menus {
                         along(Key::Regular, 3.0),
                         along(Key::Supporter, 14.0),
                         along(Key::Popular, 21.0),
+                        along(Key::Peak, 850.0),
+                        along(Key::Energy, 0.4),
                     ],
-                    showcase: vec![Key::Century, Key::Lurenberg],
+                    showcase: vec![Key::Century, Key::Lurenberg, Key::Peak],
                     audience: Audience::Followers,
                 });
                 self.screen = Screen::Achievements;

@@ -1,2 +1,3 @@
 🗺️ In der Inspektion zeigt die Pause die GPS-Koordinaten des Orts („Kopieren“, um sie anderswo einzufügen) und öffnet ihn auch in Google Maps oder, in Frankreich und Spanien, auf der Karte des IGN.
+🏅 „Stromstoß“ ersetzt „Sprinter“: 3 Sekunden von 300 bis 1.000 W, ein Gerät pro Stufe, vom Standmixer bis zum Atomkraftwerk, deine älteren Fahrten eingeschlossen; aus „Kraftwerk“ wird „Dynamo“.
 🔧 Behoben: Der orange Rahmen um die gewählte Schaltfläche wird nicht mehr abgeschnitten; der Anmeldebildschirm bietet die Video- und Rollentrainer-Einstellungen nicht mehr an.

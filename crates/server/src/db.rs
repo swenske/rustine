@@ -754,6 +754,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN mail_admin_news INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE users ADD COLUMN admin_news_until INTEGER;
 ",
+    // The best power a ride held three seconds, on a trainer
+    // (`Samples::peak_w`, the achievement `peak`): NULL until worked out,
+    // and for good where its seconds are sealed (the five seconds of its
+    // bests stand for it), 0 where they do not read.
+    r"
+    ALTER TABLE activities ADD COLUMN peak_w INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1922,6 +1929,34 @@ pub fn uncounted_turns(conn: &Connection, limit: i64) -> Result<Vec<(i64, Vec<u8
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The trainer's rides whose peak of power is not worked out yet and
+/// whose seconds the server still reads (kept as they came, or sealed with
+/// a copy still waiting for Strava): their samples, compressed.
+pub fn unpeaked_rides(conn: &Connection, limit: i64) -> Result<Vec<(i64, Vec<u8>)>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, CASE WHEN s.format = ?1 THEN s.data ELSE c.data END \
+         FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id \
+         LEFT JOIN clear_samples c ON c.activity_id = a.id \
+         WHERE a.peak_w IS NULL AND a.source = 'trainer' AND (s.format = ?1 OR c.data IS NOT NULL) \
+         ORDER BY a.id LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![SAMPLES_ZLIB_JSON, limit], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps a ride's peak of power; 0 for one without, or whose seconds do
+/// not read: not read again.
+pub fn set_peak(conn: &Connection, id: i64, peak_w: Option<u16>) -> Result<()> {
+    conn.execute(
+        "UPDATE activities SET peak_w = ?2 WHERE id = ?1",
+        params![id, peak_w.unwrap_or(0)],
+    )?;
+    Ok(())
+}
+
 /// Keeps the turns of the pedals counted in a ride; `None` for one whose
 /// seconds do not read: what its mean cadence says, and not read again.
 pub fn set_pedal_turns(conn: &Connection, id: i64, turns: Option<u32>) -> Result<()> {
@@ -2351,9 +2386,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests, souvenirs, pedal_turns, best_ds, best_cs, route_from_m) \
+         room, best_s, bests, souvenirs, pedal_turns, best_ds, best_cs, route_from_m, peak_w) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2393,6 +2428,9 @@ pub fn keep_activity(
             lapped.best_ds,
             lapped.best_cs,
             ride.route_from_m,
+            // Worked out for a trainer's ride only, as kept for good: 0
+            // without power.
+            (ride.source == Source::Trainer).then(|| ride.samples.peak_w(ride.source).unwrap_or(0)),
         ],
     )?;
     let id = tx.last_insert_rowid();

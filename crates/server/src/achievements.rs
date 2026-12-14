@@ -182,20 +182,27 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         .windows(2)
         .any(|w| w[1].2 == "rides" && w[1].1 > w[0].1);
     let mut red_zone = 0.0;
-    // The best watts held 5 s, 20 minutes and an hour: a trainer's alone
-    // (`Bests`).
-    let (mut sprint, mut twenty, mut hour) = (0u16, 0u16, 0u16);
+    // The best watts held 3 s (`peak_w`; where a ride's seconds are
+    // sealed, its 5 s, which it held at least), 20 minutes and an hour: a
+    // trainer's alone (`Bests`).
+    let (mut peak, mut twenty, mut hour) = (0u16, 0u16, 0u16);
     let mut query = conn.prepare(
-        "SELECT started_at, bests FROM activities WHERE user_id = ?1 AND bests IS NOT NULL",
+        "SELECT started_at, bests, peak_w FROM activities \
+         WHERE user_id = ?1 AND bests IS NOT NULL",
     )?;
     for row in query.query_map([user], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<i64>>(2)?,
+        ))
     })? {
-        let (at, bests) = row?;
+        let (at, bests, peak_w) = row?;
         let Ok(bests) = serde_json::from_str::<Bests>(&bests) else {
             continue;
         };
-        sprint = sprint.max(bests.power_over(5).unwrap_or(0));
+        let peak_w = peak_w.map_or(0, |w| w.clamp(0, i64::from(u16::MAX)) as u16);
+        peak = peak.max(peak_w).max(bests.power_over(5).unwrap_or(0));
         twenty = twenty.max(bests.power_over(1200).unwrap_or(0));
         hour = hour.max(bests.power_over(3600).unwrap_or(0));
         let Some(five) = bests.power_over(300) else {
@@ -326,7 +333,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::Test, test.min(1.0)),
         (Key::RedZone, red_zone),
         (Key::Rise, if rise { 1.0 } else { 0.0 }),
-        (Key::Sprint, f64::from(sprint)),
+        (Key::Peak, f64::from(peak)),
         (Key::TwentyMinutes, f64::from(twenty)),
         (Key::HourPower, f64::from(hour)),
         (Key::Energy, kwh),

@@ -32,6 +32,10 @@ use crate::activity::{Samples, Source};
 
 /// The efforts a ride's best power is kept over, seconds.
 pub const DURATIONS_S: [u32; 11] = [5, 60, 300, 480, 600, 720, 900, 1200, 1800, 2400, 3600];
+/// A peak of power, seconds: what the achievement of the machines a rider
+/// could run takes (`crate::achievements::Key::Peak`), kept apart from
+/// the bests.
+pub const PEAK_S: usize = 3;
 /// The shortest and the longest effort that says an FTP, seconds.
 pub const FTP_FROM_S: u32 = 480;
 pub const FTP_UNTIL_S: u32 = 3600;
@@ -115,6 +119,20 @@ pub fn ftp_of(effort: Effort) -> u16 {
 }
 
 impl Samples {
+    /// The best power the ride held [`PEAK_S`] seconds, its power from
+    /// `source`: a trainer's alone.
+    pub fn peak_w(&self, source: Source) -> Option<u16> {
+        if source != Source::Trainer {
+            return None;
+        }
+        self.power_w
+            .windows(PEAK_S)
+            .map(|held| held.iter().map(|w| u32::from(*w)).sum::<u32>())
+            .max()
+            .map(|sum| (f64::from(sum) / PEAK_S as f64).round() as u16)
+            .filter(|w| *w > 0)
+    }
+
     /// What the ride says of its rider, its power from `source`.
     pub fn bests(&self, source: Source) -> Bests {
         Bests {
@@ -590,6 +608,20 @@ mod tests {
         );
         assert_eq!(bests.ftp(), None);
         assert_eq!(bests.heart_bpm, None);
+    }
+
+    #[test]
+    fn a_peak_is_three_seconds_on_a_trainer() {
+        // Four seconds of a sprint, the second of them higher still: three
+        // of them count, more than five do.
+        let mut ride = steady(60, 150, 0);
+        ride.power_w[20..24].copy_from_slice(&[900, 1100, 1000, 700]);
+        assert_eq!(ride.peak_w(Source::Trainer), Some(1000));
+        assert_eq!(ride.bests(Source::Trainer).power_over(5), Some(770));
+        // The keys say nothing of the legs, nor does a ride without power.
+        assert_eq!(ride.peak_w(Source::Keyboard), None);
+        assert_eq!(steady(60, 0, 0).peak_w(Source::Trainer), None);
+        assert_eq!(steady(2, 500, 0).peak_w(Source::Trainer), None);
     }
 
     #[test]

@@ -386,8 +386,14 @@ Listenbourg's own roads ridden whole among them, their rooms from
 `rustine_world::corridor::roads` and the col's, a
 secret one kept so until reached) from what the server keeps (what
 rides add up to, their bests against the FTP of their day, the best
-watts held 5 s, 20 minutes and an hour and the kilowatt-hours made,
-on a trainer only (the owner's wish of 2026-12-13), the
+watts held 3 s, 20 minutes and an hour and the kilowatt-hours made,
+on a trainer only (the owner's wish of 2026-12-13; the 3 s, `peak`, a
+ride's `peak_w`, worked out when it comes and for older rides by the
+hour's work where the server still reads their seconds, those sealed
+since told by the 5 s of their bests; each of its tiers named after a
+machine that draws as much, a mixer to a nuclear power station, the
+owner's wish on his page « Idées »; it took the place of 0.94.0's 5 s,
+`sprint`, which the server lets go), the
 catalogue's sessions as it judged them, their efforts at the FTP or
 above counted where ridden at the FTP of their day, the boards,
 bravos, proposals, fitness marks), never from what a game

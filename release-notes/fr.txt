@@ -1,2 +1,3 @@
 En inspection, la pause montre aussi les coordonnées de l'endroit, à copier, et l'ouvre dans Google Maps ou sur la carte de l'IGN.
+Le haut fait « Coup de jus » remplace « Sprinteur » : 3 secondes de 300 à 1 000 W, du mixeur à la centrale nucléaire ; « Centrale » devient « Dynamo ».
 Corrigé : le contour du bouton choisi n'est plus coupé, et l'écran de connexion ne propose plus la vidéo ni le home-trainer.

@@ -69,7 +69,7 @@ fn glyph(key: Key) -> &'static str {
         Key::Test => "FTP",
         Key::RedZone => "Z6",
         Key::Rise => "+W",
-        Key::Sprint => "5 s",
+        Key::Peak => "3 s",
         Key::TwentyMinutes => "20'",
         Key::HourPower => "60'",
         Key::Energy => "kWh",
@@ -138,7 +138,7 @@ fn cell(context: &Context, actions: &Actions, one: &Shown1) -> Gd<Control> {
     let title = if one.secret {
         t("achievements.secret")
     } else {
-        name(one.key)
+        name(one.key, one.got.map_or(0, |g| g.tier))
     };
     said.add_child(&strong(title, 18, if reached { TEXT } else { SOFT }));
     let tier = one.got.map_or(0, |g| g.tier);
@@ -210,9 +210,9 @@ pub fn achievements(context: &Context, actions: &Actions) -> Shell {
             .map(|(key, tier)| {
                 let tiers = key.def().map_or(1, |def| def.tiers.len());
                 if tiers > 1 {
-                    tr!("achievements.new_tier", name = name(*key), n = tier)
+                    tr!("achievements.new_tier", name = name(*key, *tier), n = tier)
                 } else {
-                    name(*key).to_string()
+                    name(*key, *tier).to_string()
                 }
             })
             .collect();
@@ -298,7 +298,7 @@ pub fn on_card(showcase: &[Got], all: Option<&[Got]>) -> Option<Gd<Control>> {
     for got in &shown {
         let mut one = column(2);
         one.add_child(&badge(got.key, true, false, 54.0));
-        let mut said = word(name(got.key), 13, SOFT);
+        let mut said = word(name(got.key, got.tier), 13, SOFT);
         said.set_horizontal_alignment(HorizontalAlignment::CENTER);
         one.add_child(&said);
         badges.add_child(&one);

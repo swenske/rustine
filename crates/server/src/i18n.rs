@@ -403,6 +403,17 @@ mod tests {
         }
         // What a tier words otherwise, and a secret one before it is
         // reached.
+        for k in 1..=rustine_net::achievements::Key::Peak
+            .def()
+            .unwrap()
+            .tiers
+            .len()
+        {
+            assert!(
+                CATALOGUE.has(&format!("js.achievement.peak_{k}")),
+                "peak_{k}"
+            );
+        }
         for other in [
             "lurenberg_hour",
             "explorer_all",
@@ -420,7 +431,16 @@ mod tests {
                 rustine_net::achievements::Key::from_text(name)
                     != rustine_net::achievements::Key::Unknown
             };
-            of("") || of("_takes") || of("_hour") || of("_all") || word.starts_with("secret")
+            // The peak of power's tiers have their own names.
+            let tier_named = word
+                .strip_prefix("peak_")
+                .is_some_and(|n| n.parse::<u8>().is_ok());
+            of("")
+                || of("_takes")
+                || of("_hour")
+                || of("_all")
+                || word.starts_with("secret")
+                || tier_named
         };
         for (key, _) in CATALOGUE.entries(Lang::Fr, "js.achievement.") {
             assert!(known(key), "{key} is no achievement's");

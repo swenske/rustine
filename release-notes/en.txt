@@ -1,2 +1,3 @@
 In inspection, a pause also shows the place's coordinates, to copy, and opens it in Google Maps or on the IGN's map.
+The "Power surge" achievement replaces "Sprinter": 3 seconds from 300 to 1,000 W, from a blender to a nuclear power station; "Power plant" becomes "Dynamo".
 Fixed: the outline of the chosen button is no longer cut off, and the sign-in screen no longer offers the video and trainer settings.

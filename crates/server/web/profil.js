@@ -390,7 +390,7 @@ const GLYPHS = {
   everest: "8849", everest_month: "8849", everesting: "8849", lurenberg: "1616",
   listenbourg: "L", track_laps: "250", explorer: "◎", pioneer: "#1", first: "#1",
   climber: "⛰", builder: "GPX", regular: "52", test: "FTP", red_zone: "Z6", rise: "+W",
-  sprint: "5 s", twenty_minutes: "20'", hour_power: "60'", energy: "kWh",
+  peak: "3 s", twenty_minutes: "20'", hour_power: "60'", energy: "kWh",
   sessions: "4×8", on_target: "95%", hard_minutes: "Z5", plan_done: "✓",
   supporter: "×", popular: "×",
   rainbow: "🌈", shooting_star: "☄", storm: "⚡", snowfall: "❄", night_ride: "🌙",
@@ -398,7 +398,7 @@ const GLYPHS = {
 // Those whose way to the next tier is counted: `now / of`.
 const COUNTED = new Set([
   "kilometres", "track_laps", "everest", "everest_month", "regular", "supporter", "popular",
-  "hard_minutes", "listenbourg", "sprint", "twenty_minutes", "hour_power", "energy",
+  "hard_minutes", "listenbourg", "peak", "twenty_minutes", "hour_power", "energy",
 ]);
 
 // A hexagon, its glyph in its middle.
@@ -409,8 +409,11 @@ function badge(key, reached, secret) {
   return node;
 }
 
-// What one is called.
-function named(key) {
+// What one is called at its tier `tier` (0 before the first): the same at
+// every tier, but the peak of power's, a machine that draws as much each.
+function named(key, tier) {
+  const own = "achievement." + key + "_" + tier;
+  if (key === "peak" && tier > 0 && known(own)) return t(own);
   const name = "achievement." + key;
   return known(name) ? t(name) : key;
 }
@@ -461,7 +464,7 @@ function cell(def) {
   const item = element("li", got ? "reached" : null);
   item.append(badge(def.key, Boolean(got), secret));
   const said = element("div", "said");
-  said.append(element("p", "who", secret ? t("achievement.secret") : named(def.key)));
+  said.append(element("p", "who", secret ? t("achievement.secret") : named(def.key, tier)));
   // What it took; else what it takes, and how far along.
   const next = tier >= tiers ? tier : tier + 1;
   said.append(element("p", "meta", secret ? t("achievement.secret_takes") : takes(def, Math.max(next, 1))));
@@ -499,7 +502,8 @@ function showAchievements(told) {
   // On the card, at the top of the page.
   section("showcase").replaceChildren(...mine.showcase.map((key) => {
     const item = element("li", "reached");
-    item.append(badge(key, true, false), element("span", "who", named(key)));
+    const got = mine.got.find((g) => g.key === key);
+    item.append(badge(key, true, false), element("span", "who", named(key, got ? got.tier : 0)));
     return item;
   }));
   return null;

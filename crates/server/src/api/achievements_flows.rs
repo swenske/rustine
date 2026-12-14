@@ -97,8 +97,8 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     ] {
         assert!(keys.contains(&key), "{key:?} in {keys:?}");
     }
-    // Not 500 W for five seconds, nor a kilowatt-hour: 0.6.
-    assert!(!keys.contains(&Key::Sprint) && !keys.contains(&Key::Energy));
+    // Not 300 W for three seconds, nor a kilowatt-hour: 0.6.
+    assert!(!keys.contains(&Key::Peak) && !keys.contains(&Key::Energy));
     assert!(!keys.contains(&Key::Everest));
     let km = mine
         .progress
@@ -327,11 +327,11 @@ async fn the_power_held_and_the_energy_made_on_a_trainer_are_counted() {
     let server = open_server();
     let admin = server.admin().await;
     let lea = server.player(&admin, "lea").await;
-    // Three hours at 200 W, with a sprint of 5 s at 800 W and twenty
+    // Three hours at 200 W, with a sprint of 3 s at 850 W and twenty
     // minutes at 260 W; the same ride without them; and at the keys,
     // a power made up that counts for nothing.
     let mut strong = a_long_climb(1, crate::db::now() - 200_000);
-    strong.samples.power_w[100..105].fill(800);
+    strong.samples.power_w[100..103].fill(850);
     strong.samples.power_w[5000..6200].fill(260);
     let keys = NewActivity {
         source: Source::Keyboard,
@@ -355,8 +355,9 @@ async fn the_power_held_and_the_energy_made_on_a_trainer_are_counted() {
     let mine = server.mine(&lea).await;
     let value = |key: Key| mine.progress.iter().find(|p| p.key == key).map(|p| p.value);
     let tier = |key: Key| mine.got.iter().find(|g| g.key == key).map(|g| g.tier);
-    assert_eq!(value(Key::Sprint), Some(800.0));
-    assert_eq!(tier(Key::Sprint), Some(2));
+    // A toaster's 800 W: the sixth tier.
+    assert_eq!(value(Key::Peak), Some(850.0));
+    assert_eq!(tier(Key::Peak), Some(6));
     assert_eq!(value(Key::TwentyMinutes), Some(260.0));
     assert_eq!(tier(Key::TwentyMinutes), Some(2));
     // The best hour holds the twenty minutes: 220 W.
@@ -366,4 +367,42 @@ async fn the_power_held_and_the_energy_made_on_a_trainer_are_counted() {
     let kwh = value(Key::Energy).unwrap();
     assert!((1.2..1.25).contains(&kwh), "{kwh}");
     assert_eq!(tier(Key::Energy), Some(1));
+
+    // Rides kept before their peak was worked out get it, where the
+    // server reads their seconds (the trainer's two)…
+    let peak = |db: &rusqlite::Connection| -> f64 {
+        let id = crate::db::active_user_id(db, "lea").unwrap().unwrap();
+        crate::achievements::measure(db, id)
+            .unwrap()
+            .into_iter()
+            .find(|(key, _)| *key == Key::Peak)
+            .unwrap()
+            .1
+    };
+    let forget = "UPDATE activities SET peak_w = NULL";
+    server.state.db().execute(forget, []).unwrap();
+    assert_eq!(crate::api::peak_old_rides(&server.state).unwrap(), 2);
+    assert_eq!(crate::api::peak_old_rides(&server.state).unwrap(), 0);
+    assert_eq!(peak(&server.state.db()), 850.0);
+    // …and where it no longer does, sealed since, the five seconds of
+    // their bests stand for it: 590 W.
+    server.state.db().execute(forget, []).unwrap();
+    server
+        .state
+        .db()
+        .execute("UPDATE activity_samples SET format = 99", [])
+        .unwrap();
+    assert_eq!(crate::api::peak_old_rides(&server.state).unwrap(), 0);
+    assert_eq!(peak(&server.state.db()), 590.0);
+    // A tier reached is not lost.
+    assert_eq!(
+        server
+            .mine(&lea)
+            .await
+            .got
+            .iter()
+            .find(|g| g.key == Key::Peak)
+            .map(|g| g.tier),
+        Some(6)
+    );
 }
