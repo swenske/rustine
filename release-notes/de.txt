@@ -1,1 +1,1 @@
-Behoben: Die Mail über ein neues vertrauenswürdiges Gerät zeigt keinen leeren Namen mehr.
+Behoben: Auf einem 16:10-Bildschirm liegt das Band mit den Zahlen nicht mehr unter der Karte oder der Fahrerliste; die Mail über ein neues vertrauenswürdiges Gerät zeigt keinen leeren Namen mehr.

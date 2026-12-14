@@ -5,8 +5,8 @@
 //! menu), each shown or not, in one of the looks the three first drafts
 //! had (A, the band at the top, is the game's own; B, the cockpit; C, the
 //! dial) and in a size, put anywhere on the screen (in the HUD's own units,
-//! 1080 high at least, `window::ui_scale` makes them pixels; 1920 wide at
-//! 16:9, wider at 21:9), which the layout keeps: on a screen of another
+//! 1080 high and 1920 wide at least, `window::ui_scale` makes them pixels;
+//! wider at 21:9, higher at 16:10), which the layout keeps: on a screen of another
 //! shape, what stood by a side or a middle keeps to it. Moved, an
 //! element sticks to what is near (`Layout::snap`): the screen's edges
 //! and middle, the others' edges and middles, a gap from them. Four
@@ -23,10 +23,13 @@ pub const HEIGHT: f32 = 1080.0;
 
 /// The screen the HUD is shown on, in its units, for a picture `width` ×
 /// `height` big as the menus count (the window's pixels over
-/// `window::ui_scale`): never less than [`HEIGHT`] high, a lower one
-/// drawing the HUD smaller.
+/// `window::ui_scale`): never less than [`HEIGHT`] high nor [`WIDTH`]
+/// wide, a lower or narrower one drawing the HUD smaller. A 16:10 screen
+/// (a tablet's, many a laptop's) is so 1920 × 1200, where what stands at
+/// the top keeps the room it has at 16:9: 1728 wide, the band of figures
+/// in the middle ran over who rides here and the map.
 pub fn screen_of(width: f32, height: f32) -> (f32, f32) {
-    let scale = (height / HEIGHT).clamp(0.1, 1.0);
+    let scale = (height / HEIGHT).min(width / WIDTH).clamp(0.1, 1.0);
     (width / scale, height / scale)
 }
 /// How far from the screen's sides and its top and bottom an element
@@ -1225,6 +1228,44 @@ mod tests {
         // Lower: the HUD drawn smaller, its screen as high as its own.
         assert_eq!(screen_of(1600.0, 900.0), (1920.0, 1080.0));
         assert_eq!(screen_of(2646.0, 1108.0), (2646.0, 1108.0));
+        // Narrower: as wide as a 16:9 one, higher. A tablet of 2560 × 1600
+        // (its menus 1765 × 1103), a laptop of 1920 × 1200.
+        let (w, h) = screen_of(1765.0, 1103.0);
+        assert_eq!((w.round(), h.round()), (1920.0, 1200.0));
+        let (w, h) = screen_of(1745.0, 1090.0);
+        assert_eq!((w.round(), h.round()), (1920.0, 1199.0));
+    }
+
+    /// What stands apart at 16:9 stands apart at 16:10 and at 4:3.
+    #[test]
+    fn the_layouts_ready_made_keep_apart_on_a_narrower_screen() {
+        for preset in Preset::ALL {
+            let shown = |layout: &Layout| -> Vec<(Element, Frame)> {
+                Element::ALL
+                    .into_iter()
+                    .filter(|element| layout.place(*element).on)
+                    .map(|element| (element, layout.frame(element)))
+                    .collect()
+            };
+            let made = Layout::preset(preset);
+            let apart = |frames: &[(Element, Frame)]| -> Vec<(Element, Element)> {
+                let mut over = Vec::new();
+                for (i, (a, fa)) in frames.iter().enumerate() {
+                    for (b, fb) in &frames[i + 1..] {
+                        if fa.overlaps(fb) {
+                            over.push((*a, *b));
+                        }
+                    }
+                }
+                over
+            };
+            let wide = apart(&shown(&made));
+            for (width, height) in [(1765.0, 1103.0), (1440.0, 1080.0)] {
+                let (w, h) = screen_of(width, height);
+                let laid = made.laid_on(w, h);
+                assert_eq!(apart(&shown(&laid)), wide, "{preset:?} on {w} × {h}");
+            }
+        }
     }
 
     #[test]

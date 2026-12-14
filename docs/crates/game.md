@@ -287,7 +287,9 @@ map, the profile, the last minutes' power and heart, the reminder of
 the icons' menu, the sign of the devices), each shown or not, in one of the three first
 drafts' looks (A, a band at the top, the game's own; B, the cockpit;
 C, the dial) and a size, anywhere on the screen, in its own units
-(1080 high at least, 1920 wide at 16:9, `hud_layout::screen_of`): the
+(1080 high and 1920 wide at least, `hud_layout::screen_of`: wider at
+21:9, higher at 16:10, 1920 × 1200, where the ready-made layouts keep
+apart as at 16:9, tested): the
 layout keeps the screen it was laid out on (`Layout::screen`, 1920 ×
 1080 where a file does not say); moved, an element sticks to the screen's edges and middle
 and to the others' (`Layout::snap`: dragged on a picture of the screen

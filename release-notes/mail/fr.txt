@@ -1,1 +1,2 @@
+🔧 Corrigé : sur un écran 16:10, le bandeau des chiffres ne passe plus sous la carte ni sous la liste des coureurs.
 🔧 Corrigé : le mail qui annonce un nouvel appareil de confiance ne montre plus « » quand l'appareil ne dit pas son nom.
