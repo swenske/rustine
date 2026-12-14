@@ -337,7 +337,24 @@ library before Godot does, so that Java hands it its machine
 (`lib.rs`'s `JNI_OnLoad`, beside `entry`), with which `android.rs`
 starts btleplug and says it is ready (`rustine_hub::ble::ready`), and
 asks for the permissions at the first start: until they are given, a
-scan fails and the feed tries again a second later. Godot's export for Android asks for the ETC2/ASTC textures
+scan fails and the feed tries again a second later. Once the game is
+there (`android::ready`), it asks the plugin through Godot
+(`Engine.get_singleton("RustineAndroid")`, its `@UsedByGodot`
+methods): the tablet's name (`deviceName`: its owner's name for it,
+else its maker's and its model's), which names it among the account's
+trusted devices (`rustine_game::menus::mfa::tablet_named`), and, once a
+second while the devices are looked for, what the Bluetooth lacks
+(`bluetooth`: none, not allowed, turned off), which the equipment box
+says in place of the status, with the button that asks for it
+(`fixBluetooth`: the permissions again, the game's page of the
+system's settings once Android asks no more, the system's question to
+turn it on); the system's gesture back, which would end the game, is
+Escape (`set_quit_on_go_back(false)`, the window's
+`go_back_requested`). The game is played by touch there
+(`rustine_game::TOUCH`: Godot makes a tap a click): no "Général" page
+of the settings, nor window, size or screen; no folder to open (the
+routes', the log's); the texts that name keys have their `_touch`
+words. Godot's export for Android asks for the ETC2/ASTC textures
 (`project.godot`). There `start.rs` gives `rustine_game::folders` the
 folders Android gives the game (Godot's user and cache folders: there
 is no `HOME` there) and leaves the card, the driver and the one game

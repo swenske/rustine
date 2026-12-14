@@ -806,7 +806,11 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings: boo
         small,
         SOFT,
     ));
-    f.add_child(&link(t("footer.logs"), small, actions, Action::Logs));
+    // The log's folder, which Android keeps for the game alone: a
+    // report carries the log there.
+    if !rustine_game::TOUCH {
+        f.add_child(&link(t("footer.logs"), small, actions, Action::Logs));
+    }
     let on = |tab| context.menus.screen == Screen::Settings && context.menus.settings_tab() == tab;
     if settings && !on(Tab::Video) {
         let mut l = link(

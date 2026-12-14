@@ -459,13 +459,15 @@ impl Menus {
     }
 
     /// The page to show: "Sorties" takes an account on a server that
-    /// keeps rides.
+    /// keeps rides; Android has no "Général" (no window to close to an
+    /// icon, no start with the system).
     pub fn settings_tab(&self) -> Tab {
         let rides = self.user.is_some() && self.keeps_rides();
         let privacy = self.user.is_some() && self.takes_telemetry();
         match self.settings.tab {
             Tab::Rides if !rides => Tab::Video,
             Tab::Privacy if !privacy => Tab::Video,
+            Tab::General if crate::TOUCH => Tab::Video,
             tab => tab,
         }
     }

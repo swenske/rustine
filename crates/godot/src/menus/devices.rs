@@ -2,20 +2,53 @@
 //! kinds the rider rides with are found (the trainer, and as the
 //! settings say the controllers and a heart rate monitor), and which.
 //! Changed in place every frame, never a reason to build a page again.
+//! On Android, what the Bluetooth lacks there, said in place of the
+//! status, with the button that asks for it.
 
 use godot::builtin::{Rect2, Side, Vector2};
-use godot::classes::control::MouseFilter;
-use godot::classes::{Label, PanelContainer, VBoxContainer};
+use godot::classes::control::{MouseFilter, SizeFlags};
+use godot::classes::text_server::AutowrapMode;
+use godot::classes::{Button, Label, PanelContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::devices::{Devices, Uses};
 use rustine_game::i18n::t;
 
-use super::ui::{ACCENT, FOUND, INK, SOFT, TEXT, column, rgb, rgba, row, strong, style, word};
+use super::ui::{
+    ACCENT, FOUND, INK, QUIET, QUIET_HOVER, SOFT, TEXT, column, paint, rgb, rgba, row, strong,
+    style, word,
+};
 
 /// What the corner was last told to show: how many kinds are found,
 /// their names, the status, a silent heart rate monitor, what the rider
-/// rides with.
-type Shown = (usize, [Option<String>; 3], String, bool, Uses);
+/// rides with, what the Bluetooth lacks.
+type Shown = (usize, [Option<String>; 3], String, bool, Uses, Option<Lack>);
+
+/// A status longer than this, in characters, goes on several lines (what
+/// the Bluetooth lacks, a silent heart rate monitor), at least this wide,
+/// within the box's place; a short one on its line, as it always was.
+const LONG_STATUS: usize = 60;
+const STATUS_MIN_W: f32 = 320.0;
+
+/// What the Bluetooth lacks on Android (`crate::android`), which the
+/// player can give but the game cannot. Never lacking elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "android"), expect(dead_code))]
+pub enum Lack {
+    /// The tablet has none.
+    Adapter,
+    /// The player did not allow the game to look for nearby devices.
+    Permission,
+    /// It is turned off.
+    Off,
+}
+
+/// What the Bluetooth lacks here: nothing but on Android.
+fn lack() -> Option<Lack> {
+    #[cfg(target_os = "android")]
+    return crate::android::lack();
+    #[cfg(not(target_os = "android"))]
+    None
+}
 
 pub struct DevicesView {
     pub root: Gd<PanelContainer>,
@@ -23,6 +56,8 @@ pub struct DevicesView {
     ring: Gd<PanelContainer>,
     lines: [Gd<Label>; 3],
     status: Gd<Label>,
+    /// What gives the Bluetooth what it lacks.
+    fix: Gd<Button>,
     shown: Option<Shown>,
 }
 
@@ -51,7 +86,18 @@ impl DevicesView {
             text.add_child(line);
         }
         let status = word("", 12, SOFT);
+        text.set_h_size_flags(SizeFlags::EXPAND_FILL);
         text.add_child(&status);
+        let mut fix = Button::new_alloc();
+        fix.add_theme_font_size_override("font_size", 14);
+        paint(&mut fix, QUIET, QUIET_HOVER, rgb(TEXT));
+        fix.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
+        fix.set_visible(false);
+        #[cfg(target_os = "android")]
+        fix.signals()
+            .pressed()
+            .connect(crate::android::fix_bluetooth);
+        text.add_child(&fix);
         inside.add_child(&text);
         root.add_child(&inside);
         Self {
@@ -60,6 +106,7 @@ impl DevicesView {
             ring,
             lines,
             status,
+            fix,
             shown: None,
         }
     }
@@ -86,14 +133,25 @@ impl DevicesView {
         // A heart rate monitor that gives none: said on its line, and what
         // to do in place of the status.
         let silent = devices.heart_silent && devices.heart_strap.is_some();
-        let status = if devices.heart_silent {
-            t("devices.heart_silent_hint").to_string()
-        } else {
-            devices.status.clone()
+        // What the Bluetooth lacks first: nothing is found without it.
+        let lacks = lack().filter(|_| devices.bluetooth_on());
+        let status = match lacks {
+            Some(Lack::Adapter) => t("devices.no_adapter").to_string(),
+            Some(Lack::Permission) => t("devices.not_allowed").to_string(),
+            Some(Lack::Off) => t("devices.turned_off").to_string(),
+            None if devices.heart_silent => t("devices.heart_silent_hint").to_string(),
+            None => devices.status.clone(),
         };
-        let now = (devices.found(), names, status, silent, uses);
+        let now = (devices.found(), names, status, silent, uses, lacks);
         if self.shown.as_ref() != Some(&now) {
-            let (found, names, status, silent, uses) = &now;
+            let (found, names, status, silent, uses, lacks) = &now;
+            match lacks {
+                Some(Lack::Permission) => self.fix.set_text(t("devices.allow")),
+                Some(Lack::Off) => self.fix.set_text(t("devices.turn_on")),
+                _ => {}
+            }
+            self.fix
+                .set_visible(matches!(lacks, Some(Lack::Permission | Lack::Off)));
             // A kind the rider does not ride with has its line only when
             // one is there all the same.
             let wanted = [
@@ -136,6 +194,14 @@ impl DevicesView {
                     }
                 }
             }
+            let long = status.chars().count() > LONG_STATUS;
+            self.status.set_autowrap_mode(if long {
+                AutowrapMode::WORD_SMART
+            } else {
+                AutowrapMode::OFF
+            });
+            self.status
+                .set_custom_minimum_size(Vector2::new(if long { STATUS_MIN_W } else { 0.0 }, 0.0));
             self.status.set_text(status);
             self.shown = Some(now);
         }
@@ -144,7 +210,12 @@ impl DevicesView {
             Some(slot) => {
                 self.root
                     .set_size(Vector2::new(slot.size.x.max(wanted.x), wanted.y));
-                self.root.set_position(slot.position);
+                // Taller than its place (a long status, a button): it grows
+                // upwards, over the page's empty top, never over what is
+                // below it.
+                let over = (wanted.y - slot.size.y).max(0.0);
+                self.root
+                    .set_position(slot.position - Vector2::new(0.0, over));
             }
             None => {
                 self.root.set_size(wanted);

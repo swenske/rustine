@@ -429,7 +429,14 @@ impl Hud {
                 .filter(|_| !inspection.playing)
                 .map(Place::coordinates),
         });
-        self.bottom = Some(t("hud.hint_inspect").to_string());
+        self.bottom = Some(
+            t(if crate::TOUCH {
+                "hud.hint_inspect_touch"
+            } else {
+                "hud.hint_inspect"
+            })
+            .to_string(),
+        );
     }
 }
 

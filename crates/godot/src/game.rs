@@ -543,7 +543,7 @@ impl INode3D for RustineGame {
         );
         self.list_cards();
         #[cfg(target_os = "android")]
-        crate::android::say();
+        crate::android::ready(&self.base().clone().upcast());
         self.args = command_line();
         // Space is the brake: braking never presses what has the focus
         // (the end of a ride, when it is asked).

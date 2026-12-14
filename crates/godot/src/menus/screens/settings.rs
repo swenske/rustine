@@ -169,6 +169,8 @@ fn subtitle(context: &Context) -> &'static str {
     match context.menus.settings_tab() {
         Tab::General => t("general.subtitle"),
         Tab::Rides => t("settings.subtitle"),
+        // No window on Android.
+        Tab::Video if rustine_game::TOUCH => t("video.subtitle_touch"),
         Tab::Video => t("video.subtitle"),
         Tab::Trainer => t("trainer.subtitle"),
         Tab::Privacy => t("privacy.subtitle"),
@@ -351,7 +353,12 @@ fn measure(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         b.add_child(&r);
         return;
     }
-    muted(b, &tr!("trainer.measure_how", n = latency::TRIES));
+    let how = if rustine_game::TOUCH {
+        tr!("trainer.measure_how_touch", n = latency::TRIES)
+    } else {
+        tr!("trainer.measure_how", n = latency::TRIES)
+    };
+    muted(b, &how);
     let done = measure.tries.len();
     b.add_child(&strong(
         &tr!(
@@ -417,6 +424,8 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     let m = context.menus;
     let config = context.config;
     let tab = m.settings_tab();
+    // Android: no page General (`settings_tab`), no window.
+    let android = rustine_game::TOUCH;
     let rides = m.user.is_some() && m.keeps_rides();
     let privacy = m.user.is_some() && m.takes_telemetry();
     let mut tabs = row();
@@ -429,7 +438,10 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         (Tab::Hud, t("settings.tab_hud")),
         (Tab::Privacy, t("settings.tab_privacy")),
     ] {
-        if (page == Tab::Rides && !rides) || (page == Tab::Privacy && !privacy) {
+        if (page == Tab::Rides && !rides)
+            || (page == Tab::Privacy && !privacy)
+            || (page == Tab::General && android)
+        {
             continue;
         }
         let mut b = button(name, true, actions, Action::Tab(page));
@@ -485,37 +497,44 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             b.add_theme_constant_override("separation", 5);
             let video = &config.video;
             title(b, t("video.display"));
-            b.add_child(&tick(
-                t("video.fullscreen"),
-                video.fullscreen,
-                true,
-                actions,
-                Change::Fullscreen,
-            ));
-            let mut r = row();
-            r.add_child(&word(t("video.size"), 18, TEXT));
-            let name = |size: Option<(u32, u32)>| match size {
-                Some((width, height)) => tr!("video.size_value", width = width, height = height),
-                None => t("video.size_auto").to_string(),
-            };
-            let mut sizes = vec![(None, name(None))];
-            sizes.extend(
-                rustine_game::window::sizes_for(context.screen)
-                    .into_iter()
-                    .map(|size| (Some(size), name(Some(size)))),
-            );
-            r.add_child(&choice(
-                &sizes,
-                video.size,
-                !video.fullscreen,
-                actions,
-                |size| Action::Change(Change::Size(size)),
-            ));
-            b.add_child(&r);
+            // A window, its size and its screen: none on Android, where
+            // the game has the whole of the tablet's screen
+            // (`video::window`).
+            if !android {
+                b.add_child(&tick(
+                    t("video.fullscreen"),
+                    video.fullscreen,
+                    true,
+                    actions,
+                    Change::Fullscreen,
+                ));
+                let mut r = row();
+                r.add_child(&word(t("video.size"), 18, TEXT));
+                let name = |size: Option<(u32, u32)>| match size {
+                    Some((width, height)) => {
+                        tr!("video.size_value", width = width, height = height)
+                    }
+                    None => t("video.size_auto").to_string(),
+                };
+                let mut sizes = vec![(None, name(None))];
+                sizes.extend(
+                    rustine_game::window::sizes_for(context.screen)
+                        .into_iter()
+                        .map(|size| (Some(size), name(Some(size)))),
+                );
+                r.add_child(&choice(
+                    &sizes,
+                    video.size,
+                    !video.fullscreen,
+                    actions,
+                    |size| Action::Change(Change::Size(size)),
+                ));
+                b.add_child(&r);
+            }
             // The screen, where the computer has several: the system's
             // main one unless a player says another.
             let display = context.display;
-            if display.screens.len() > 1 {
+            if display.screens.len() > 1 && !android {
                 let screens: Vec<(Option<Monitor>, String)> = display
                     .screens
                     .iter()
@@ -891,7 +910,14 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
-            muted(b, t("trainer.virtual_gears_hint"));
+            muted(
+                b,
+                t(if android {
+                    "trainer.virtual_gears_hint_touch"
+                } else {
+                    "trainer.virtual_gears_hint"
+                }),
+            );
             title(b, t("trainer.brakes_title"));
             let mut r = row();
             // Greyed without the virtual gears, what it says kept.
@@ -911,10 +937,12 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             b.add_child(&r);
             muted(
                 b,
-                t(if gears {
-                    "trainer.brakes_hint"
-                } else {
+                t(if !gears {
                     "trainer.brakes_gears"
+                } else if android {
+                    "trainer.brakes_hint_touch"
+                } else {
+                    "trainer.brakes_hint"
                 }),
             );
             // What the rider rides with besides the trainer: what the
@@ -958,7 +986,14 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 TEXT,
             ));
             if context.devices.gears() {
-                muted(b, t("trainer.gears_hint"));
+                muted(
+                    b,
+                    t(if android {
+                        "trainer.gears_hint_touch"
+                    } else {
+                        "trainer.gears_hint"
+                    }),
+                );
             }
         }
         Tab::Hud => super::hud_settings::fill(b, context, actions),

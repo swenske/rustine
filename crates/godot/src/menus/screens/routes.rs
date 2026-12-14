@@ -685,12 +685,15 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let mut subtitle = text(page.subtitle, 14, SOFT);
     subtitle.set_h_size_flags(SizeFlags::EXPAND_FILL);
     foot.add_child(&subtitle);
-    foot.add_child(&link(
-        t("routes.open_folder"),
-        14,
-        actions,
-        Action::OpenRoutesFolder,
-    ));
+    // A folder to open, but on Android, where it is the game's alone.
+    if !rustine_game::TOUCH {
+        foot.add_child(&link(
+            t("routes.open_folder"),
+            14,
+            actions,
+            Action::OpenRoutesFolder,
+        ));
+    }
     inside.add_child(&foot);
     if found.is_empty() {
         muted(&mut inside, t("routes.none"));

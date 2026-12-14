@@ -112,3 +112,8 @@ pub mod weather;
 pub mod window;
 pub mod workouts;
 pub mod zones;
+
+/// The game is played by touch (Android's tablets): no window of its own,
+/// no folder of its own to open, and its texts name no key, but where a
+/// keyboard is what they speak of.
+pub const TOUCH: bool = cfg!(target_os = "android");

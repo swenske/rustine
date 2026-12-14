@@ -371,7 +371,14 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
             ));
             b.add_child(&wide);
         }
-        Element::Menu => muted(b, t("hud_settings.menu_words")),
+        Element::Menu => muted(
+            b,
+            t(if rustine_game::TOUCH {
+                "hud_settings.menu_words_touch"
+            } else {
+                "hud_settings.menu_words"
+            }),
+        ),
         Element::Devices => muted(b, t("hud_settings.devices_words")),
         _ => {}
     }

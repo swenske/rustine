@@ -83,7 +83,14 @@ fn step(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                     actions,
                     Change::Brakes,
                 ));
-                muted(b, t("trainer.brakes_hint"));
+                muted(
+                    b,
+                    t(if rustine_game::TOUCH {
+                        "trainer.brakes_hint_touch"
+                    } else {
+                        "trainer.brakes_hint"
+                    }),
+                );
             }
         }
         Step::Rider => {

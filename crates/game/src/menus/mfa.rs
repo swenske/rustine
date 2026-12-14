@@ -159,10 +159,22 @@ pub fn asked(enrol: &Enrol) -> String {
     }
 }
 
+/// The name Android gives the tablet, which has no host name: said by
+/// the game's Java as the game starts (`crates/godot`'s `android.rs`).
+static TABLET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Android names the tablet `name` (its owner's name for it, else its
+/// maker's and its model's).
+pub fn tablet_named(name: &str) {
+    let _ = TABLET.set(name.to_string());
+}
+
 /// The name this computer gives itself, for its owner to know it again
 /// among the devices their account trusts: its host name and its system.
 pub fn computer_name() -> Option<String> {
-    let host = if cfg!(windows) {
+    let host = if cfg!(target_os = "android") {
+        TABLET.get().cloned()
+    } else if cfg!(windows) {
         std::env::var("COMPUTERNAME").ok()
     } else {
         std::fs::read_to_string("/etc/hostname")
@@ -172,7 +184,13 @@ pub fn computer_name() -> Option<String> {
     let host = host
         .map(|host| host.trim().to_string())
         .filter(|host| !host.is_empty())?;
-    let system = if cfg!(windows) { "Windows" } else { "Linux" };
+    let system = if cfg!(target_os = "android") {
+        "Android"
+    } else if cfg!(windows) {
+        "Windows"
+    } else {
+        "Linux"
+    };
     Some(format!("{host} ({system})"))
 }
 
