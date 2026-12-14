@@ -184,8 +184,7 @@ impl Watch {
 /// Where the shell keeps the game's picture for its notifications (the
 /// notification area's own picture, as a file).
 pub fn icon_path() -> Option<std::path::PathBuf> {
-    directories::ProjectDirs::from("", "", "Rustine")
-        .map(|dirs| dirs.data_local_dir().join("icon.png"))
+    crate::folders::data().map(|dir| dir.join("icon.png"))
 }
 
 /// Once, the first time its window closes: the game stays in the

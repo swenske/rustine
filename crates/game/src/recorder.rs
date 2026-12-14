@@ -28,7 +28,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use directories::ProjectDirs;
 use rustine_net::activity::{Climb, MAX_TITLE_CHARS, NewActivity, Samples, Source, Souvenir};
 use rustine_workout::WorkoutRun;
 use rustine_world::Route;
@@ -214,7 +213,7 @@ pub struct Recorder {
 /// Where the journals are: `%LOCALAPPDATA%\Rustine\data\rides` on Windows,
 /// `~/.local/share/rustine/rides` on Linux.
 fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("rides"))
+    crate::folders::data().map(|dir| dir.join("rides"))
 }
 
 /// A name for a ride that no other ride has: 32 hexadecimal digits, from

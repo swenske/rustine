@@ -36,7 +36,6 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use directories::ProjectDirs;
 use minisign_verify::{PublicKey, Signature};
 use rustine_net::version::{Version, for_administrators};
 use serde::Deserialize;
@@ -380,7 +379,7 @@ fn fetch(base: &str, asset: &Asset, to: &Path, progress: impl Fn(u64)) -> Result
 
 /// Where downloaded installers wait: next to the logs.
 fn updates_dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("updates"))
+    crate::folders::data().map(|dir| dir.join("updates"))
 }
 
 /// How far an installer says it is: what it last wrote in its marks.

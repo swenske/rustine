@@ -10,7 +10,6 @@
 
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use rustine_world::{Route, listenbourg};
 use tracing::{info, warn};
 
@@ -106,7 +105,7 @@ const LUMEN_POSTERS: [(Lang, &[u8]); 3] = [
 
 /// Where the routes the game makes go.
 fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("generated"))
+    crate::folders::data().map(|dir| dir.join("generated"))
 }
 
 /// The col, written if it is not there yet, as the list of routes shows

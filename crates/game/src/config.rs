@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
@@ -610,7 +609,7 @@ fn path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("config.json"))
+    crate::folders::config().map(|dir| dir.join("config.json"))
 }
 
 impl Config {

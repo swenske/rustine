@@ -25,7 +25,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 /// Godot's option that names the card.
@@ -540,7 +539,7 @@ impl Trial {
 
 /// The mark of a game started on a card, beside the settings.
 fn trial() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("gpu-trial"))
+    crate::folders::config().map(|dir| dir.join("gpu-trial"))
 }
 
 /// A game is about to start again, on what `tried` says, by this one,

@@ -8,7 +8,6 @@
 
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use rustine_world::Route;
 use rustine_world::corridor::{self, Landscape};
 use tracing::info;
@@ -22,8 +21,7 @@ pub const KEPT: usize = 4;
 const BIKE_KG: f32 = 8.0;
 
 fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine")
-        .map(|dirs| dirs.data_local_dir().join("generated").join("sessions"))
+    crate::folders::data().map(|dir| dir.join("generated").join("sessions"))
 }
 
 /// The road of the session `name`d, its steps `workout`, at `ftp_w` for a

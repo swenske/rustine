@@ -15,7 +15,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use directories::ProjectDirs;
 use flate2::read::GzDecoder;
 use rustine_net::routes::{Poster, SharedRoute};
 use sha2::{Digest, Sha256};
@@ -52,7 +51,7 @@ pub struct Shared {
 
 /// Where all servers' routes are kept.
 pub fn root() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("routes"))
+    crate::folders::data().map(|dir| dir.join("routes"))
 }
 
 /// Where a server's routes are kept.

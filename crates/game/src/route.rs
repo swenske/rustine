@@ -12,7 +12,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, MarkingKind, Mouth, Near, PAVEMENT_UP_M, Profile,
@@ -107,7 +106,7 @@ pub struct Found {
 /// Where route files go: the `routes` directory next to the game's
 /// configuration.
 pub fn routes_dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("routes"))
+    crate::folders::config().map(|dir| dir.join("routes"))
 }
 
 pub fn read(path: &Path) -> Result<Route, String> {

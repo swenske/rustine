@@ -138,8 +138,8 @@ pub fn is_picture(bytes: &[u8]) -> bool {
 /// Where a server's pictures are kept: a folder of its own, named after
 /// its address.
 fn kept_dir(server: &str) -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", "Rustine")?;
-    Some(dirs.data_local_dir().join("home").join(folder(server)))
+    let dir = crate::folders::data()?;
+    Some(dir.join("home").join(folder(server)))
 }
 
 /// A server's address as a folder's name: what is neither a letter, a

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use directories::{BaseDirs, ProjectDirs};
+use directories::BaseDirs;
 use serde::{Deserialize, Serialize};
 
 use crate::clock;
@@ -106,7 +106,7 @@ pub fn changes() -> u64 {
 /// Where they are: `%LOCALAPPDATA%\Rustine\data\reports` on Windows,
 /// `~/.local/share/rustine/reports` on Linux.
 fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("reports"))
+    crate::folders::data().map(|dir| dir.join("reports"))
 }
 
 /// The game panicked: `message` at `place`, in the thread `thread`.

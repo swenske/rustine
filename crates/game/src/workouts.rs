@@ -9,7 +9,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use rustine_workout::catalogue::Family;
 use rustine_workout::{Workout, zwo};
 
@@ -203,7 +202,7 @@ pub const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// Where the player's own sessions are kept.
 pub fn own_dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("workouts"))
+    crate::folders::data().map(|dir| dir.join("workouts"))
 }
 
 /// Why a file was not taken.

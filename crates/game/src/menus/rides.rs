@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use directories::{ProjectDirs, UserDirs};
+use directories::UserDirs;
 use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit, garmin_fit};
 use rustine_net::connections::{Export, ExportError, ExportState};
 use rustine_net::social::Bravos;
@@ -431,9 +431,7 @@ impl Chart {
 fn export_dir() -> Option<PathBuf> {
     UserDirs::new()
         .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-        .or_else(|| {
-            ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("exports"))
-        })
+        .or_else(|| crate::folders::data().map(|dir| dir.join("exports")))
 }
 
 /// The name of a ride's file: the day and the time it started.

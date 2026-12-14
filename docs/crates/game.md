@@ -773,6 +773,13 @@ read, named, sent with a word) and where the player's proposals stand.
 The session's token is kept with the other secrets (`secrets.rs`, by
 server and user), never in `config.json` (one an older game wrote there
 is moved), read when the server is reached.
+What the game keeps goes where `folders.rs` says: its settings
+(`config()`, with its routes, `riders.json`, `trust.json` and, where the
+system keeps no secrets, `secrets.json`), its data (`data()`: rides,
+log, reports, what it made or downloaded) and its cache (`cache()`),
+the system's usual folders on Linux and Windows, those Android gives
+the game where the shell said them (`folders::given`, before anything
+is read).
 The menus make two kinds of calls (`menus/mod.rs`): the one a screen
 waits for (`Menus::run`, one at a time, with a spinner) and those
 nothing waits for (`Menus::run_quietly`), which go with the session.

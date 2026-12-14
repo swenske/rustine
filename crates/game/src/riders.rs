@@ -27,7 +27,6 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use rustine_vault::Key;
 use serde::{Deserialize, Serialize};
@@ -224,7 +223,7 @@ fn path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("riders.json"))
+    crate::folders::config().map(|dir| dir.join("riders.json"))
 }
 
 /// Where a rider's picture is kept: in the game's cache, under a name
@@ -235,8 +234,7 @@ fn picture_path(server: &str, username: &str) -> Option<PathBuf> {
     }
     let digest = Sha256::digest(format!("{server} {username}").as_bytes());
     let name: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
-    ProjectDirs::from("", "", "Rustine")
-        .map(|dirs| dirs.cache_dir().join("riders").join(format!("{name}.png")))
+    crate::folders::cache().map(|dir| dir.join("riders").join(format!("{name}.png")))
 }
 
 /// A rider's picture as this computer keeps it.

@@ -90,8 +90,8 @@ fn system() -> Option<Arc<CredentialStore>> {
 }
 
 fn file() -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", "Rustine")?;
-    Some(dirs.config_dir().join("secrets.json"))
+    let dir = crate::folders::config()?;
+    Some(dir.join("secrets.json"))
 }
 
 /// The secret kept as `key`, if one is.

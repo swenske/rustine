@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use directories::ProjectDirs;
 use tracing::warn;
 
 const CURRENT: &str = "rustine.log";
@@ -94,7 +93,7 @@ impl Write for LogWriter {
 /// Where the logs are: `%LOCALAPPDATA%\Rustine\data\logs` on Windows,
 /// `~/.local/share/rustine/logs` on Linux.
 pub fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("logs"))
+    crate::folders::data().map(|dir| dir.join("logs"))
 }
 
 /// Starts this run's log file and says whether the previous run ended in

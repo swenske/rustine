@@ -44,8 +44,8 @@ fn path() -> Option<PathBuf> {
     if IN_MEMORY.load(Ordering::Relaxed) {
         return None;
     }
-    let dirs = directories::ProjectDirs::from("", "", "Rustine")?;
-    Some(dirs.config_dir().join("trust.json"))
+    let dir = crate::folders::config()?;
+    Some(dir.join("trust.json"))
 }
 
 fn with<T>(work: impl FnOnce(&mut Trust) -> T) -> T {

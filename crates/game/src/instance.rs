@@ -31,8 +31,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use directories::ProjectDirs;
-
 /// In a game this one starts and waits for: the word that says it runs
 /// under this one's lock.
 pub const CHILD: &str = "RUSTINE_INSTANCE";
@@ -110,7 +108,7 @@ pub enum Start {
 /// Windows, `~/.local/share/rustine` on Linux (where the installer writes
 /// what it asks).
 pub fn dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().to_path_buf())
+    crate::folders::data()
 }
 
 /// How this game starts, from what its starter told it; `show`, whether
