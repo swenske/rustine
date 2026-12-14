@@ -1328,6 +1328,17 @@ If it was not you, take it back, choose a new password and tell the server's adm
 
 Everything that happens to your account is noted on the My account page: {account}"""
 
+[mail.device_trusted_unnamed]
+subject = "{instance}: a new trusted device"
+body = """
+Hello {name},
+
+A device that does not say its name was just added to those that log in to your account without a second factor. You will find it on the My account page, where you can take it back.
+
+If it was not you, take it back, choose a new password and tell the server's administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
 [mail.second_factor_failures]
 subject = "{instance}: someone knows your password"
 body = """

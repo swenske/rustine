@@ -1,3 +1,1 @@
-In inspection, a pause also shows the place's coordinates, to copy, and opens it in Google Maps or on the IGN's map.
-Achievements have embroidered badges, bronze to legendary, stars for those done again and further tiers; "Power surge" (3 seconds, from a blender to a nuclear power station) replaces "Sprinter".
-Fixed: the outline of the chosen button is no longer cut off, and the sign-in screen no longer offers the video and trainer settings.
+Fixed: the mail announcing a new trusted device no longer shows an empty name.

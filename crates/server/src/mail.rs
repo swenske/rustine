@@ -616,10 +616,16 @@ impl Texts<'_> {
             return None;
         }
         let (reset, account) = (self.page("/reset"), self.page("/compte"));
-        let detail = detail.unwrap_or_default();
+        let detail = detail.unwrap_or_default().trim();
+        // A device that gave no name (Android's games up to 0.95) is told
+        // of as such, never as « ».
+        let code = match kind {
+            EventKind::DeviceTrusted if detail.is_empty() => "device_trusted_unnamed",
+            _ => kind.code(),
+        };
         Some(self.mail(
             to,
-            kind.code(),
+            code,
             &[
                 value("name", &name),
                 value("reset", &reset),
@@ -1200,7 +1206,8 @@ mod tests {
                 EventKind::ALL
                     .into_iter()
                     .filter_map(|kind| texts.security(to, "Léa", kind, Some("tom@example.org"))),
-            );
+            )
+            .chain(texts.security(to, "Léa", EventKind::DeviceTrusted, Some(" ")));
             for mail in mails {
                 // No text missing, no value left to fill, and the links
                 // lead to the pages in the reader's language.
@@ -1274,6 +1281,33 @@ mod tests {
             },
         ],
     ];
+
+    #[test]
+    fn a_device_is_named_in_its_mail_or_said_to_have_no_name() {
+        let texts = TEXTS.speaking(Some(Lang::Fr));
+        let to = "lea@example.org";
+        let named = texts
+            .security(
+                to,
+                "Léa",
+                EventKind::DeviceTrusted,
+                Some("PC-LEA (Windows)"),
+            )
+            .unwrap();
+        assert!(
+            named.body.contains("« PC-LEA (Windows) »"),
+            "{}",
+            named.body
+        );
+        for none in [None, Some(""), Some("  ")] {
+            let mail = texts
+                .security(to, "Léa", EventKind::DeviceTrusted, none)
+                .unwrap();
+            assert!(mail.body.contains("ne dit pas son nom"), "{}", mail.body);
+            assert!(!mail.body.contains('«'), "{}", mail.body);
+            assert_eq!(mail.subject, named.subject);
+        }
+    }
 
     #[test]
     fn what_a_rider_is_told_of_goes_in_one_mail() {

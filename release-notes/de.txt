@@ -1,3 +1,1 @@
-In der Inspektion zeigt die Pause auch die Koordinaten des Orts, zum Kopieren, und öffnet ihn in Google Maps oder auf der Karte des IGN.
-Erfolge haben gestickte Abzeichen, von Bronze bis legendär, Sterne für Wiederholtes und weitere Stufen; „Stromstoß“ (3 Sekunden, vom Standmixer bis zum Atomkraftwerk) ersetzt „Sprinter“.
-Behoben: Der Rahmen um die gewählte Schaltfläche wird nicht mehr abgeschnitten, und der Anmeldebildschirm bietet Video und Rollentrainer nicht mehr an.
+Behoben: Die Mail über ein neues vertrauenswürdiges Gerät zeigt keinen leeren Namen mehr.

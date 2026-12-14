@@ -1334,6 +1334,17 @@ Si ce n'est pas toi, retire-le, choisis un nouveau mot de passe et préviens les
 
 Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
 
+[mail.device_trusted_unnamed]
+subject = "{instance} : un nouvel appareil de confiance"
+body = """
+Bonjour {name},
+
+Un appareil qui ne dit pas son nom vient d'être ajouté à ceux qui se connectent à ton compte sans second facteur. Tu le trouveras sur la page Mon compte, d'où tu peux le retirer.
+
+Si ce n'est pas toi, retire-le, choisis un nouveau mot de passe et préviens les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
 [mail.second_factor_failures]
 subject = "{instance} : quelqu'un connaît ton mot de passe"
 body = """

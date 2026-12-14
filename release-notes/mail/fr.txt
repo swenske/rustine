@@ -1,5 +1,1 @@
-🗺️ En inspection, la pause montre les coordonnées GPS de l'endroit (« Copier » pour les coller ailleurs) et l'ouvre aussi dans Google Maps, ou en France et en Espagne sur la carte de l'IGN.
-🏅 Les hauts faits ont des badges brodés, du bronze au légendaire, et des étoiles pour ceux qu'on refait.
-🏅 Leurs paliers vont plus loin, et ceux déjà gagnés suivent les nouvelles échelles.
-🏅 « Coup de jus » remplace « Sprinteur » : 3 secondes, du mixeur (300 W) à la centrale nucléaire (1 000 W) ; « Centrale » devient « Dynamo ».
-🔧 Corrigé : le contour orange du bouton choisi n'est plus coupé ; l'écran de connexion ne propose plus les réglages de la vidéo et du home-trainer.
+🔧 Corrigé : le mail qui annonce un nouvel appareil de confiance ne montre plus « » quand l'appareil ne dit pas son nom.

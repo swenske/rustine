@@ -1328,6 +1328,17 @@ Wenn du es nicht warst, entferne es, wähle ein neues Passwort und sag den Admin
 
 Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
 
+[mail.device_trusted_unnamed]
+subject = "{instance}: Ein neues vertrauenswürdiges Gerät"
+body = """
+Hallo {name},
+
+ein Gerät, das seinen Namen nicht nennt, wurde gerade zu denen hinzugefügt, die sich ohne zweiten Faktor in dein Konto einloggen. Du findest es auf der Seite „Mein Konto“, wo du es entfernen kannst.
+
+Wenn du es nicht warst, entferne es, wähle ein neues Passwort und sag den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
 [mail.second_factor_failures]
 subject = "{instance}: Jemand kennt dein Passwort"
 body = """

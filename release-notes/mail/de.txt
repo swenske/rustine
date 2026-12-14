@@ -1,5 +1,1 @@
-🗺️ In der Inspektion zeigt die Pause die GPS-Koordinaten des Orts („Kopieren“, um sie anderswo einzufügen) und öffnet ihn auch in Google Maps oder, in Frankreich und Spanien, auf der Karte des IGN.
-🏅 Erfolge haben gestickte Abzeichen, von Bronze bis legendär, und Sterne für Wiederholtes.
-🏅 Ihre Stufen reichen weiter, und bereits erreichte folgen den neuen Skalen.
-🏅 „Stromstoß“ ersetzt „Sprinter“: 3 Sekunden, vom Standmixer (300 W) bis zum Atomkraftwerk (1.000 W); aus „Kraftwerk“ wird „Dynamo“.
-🔧 Behoben: Der orange Rahmen um die gewählte Schaltfläche wird nicht mehr abgeschnitten; der Anmeldebildschirm bietet die Video- und Rollentrainer-Einstellungen nicht mehr an.
+🔧 Behoben: Die Mail über ein neues vertrauenswürdiges Gerät zeigt kein leeres „“ mehr, wenn das Gerät seinen Namen nicht nennt.

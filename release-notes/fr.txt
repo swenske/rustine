@@ -1,3 +1,1 @@
-En inspection, la pause montre aussi les coordonnées de l'endroit, à copier, et l'ouvre dans Google Maps ou sur la carte de l'IGN.
-Les hauts faits ont des badges brodés, du bronze au légendaire, des étoiles pour ceux qu'on refait et des paliers plus loin ; « Coup de jus » (3 secondes, du mixeur à la centrale nucléaire) remplace « Sprinteur ».
-Corrigé : le contour du bouton choisi n'est plus coupé, et l'écran de connexion ne propose plus la vidéo ni le home-trainer.
+Corrigé : le mail qui annonce un nouvel appareil de confiance ne montre plus un nom vide.
