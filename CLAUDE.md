@@ -245,8 +245,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   HUD (`hud.rs`, which tells Godot only what has changed, `hud_kit.rs`)
   and the menus (built in code from `rustine_game::menus`). Nothing of
   Godot leaves the main thread. The crate denies `unsafe` rather than
-  forbids it: only `lib.rs`'s `entry` and `gpus.rs` (ash; DXGI) may use
-  it (the owner's choice of 2026-11-21). `godot/` is the Godot project in
+  forbids it: only `lib.rs`'s `entry` (with Android's `JNI_OnLoad`)
+  and `gpus.rs` (ash; DXGI) may use it (the owner's choice of
+  2026-11-21). `godot/` is the Godot project in
   text files: the game runs with `godot --path godot -- <the game's
   options>` once `cargo build -p rustine-godot` has built the library
   (in a fresh checkout, `godot --headless --path godot --import`

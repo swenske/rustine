@@ -10,6 +10,8 @@
 //! "The Bevy game", in what is said here, is the game up to 0.26, which
 //! this one replaced and whose look it took (tag `v0.26.0`, `crates/client`).
 
+#[cfg(target_os = "android")]
+mod android;
 mod big_screen;
 mod clocks;
 mod company;
@@ -58,7 +60,7 @@ mod world;
 
 mod entry {
     //! The one thing godot-rust cannot do without `unsafe`: say that this
-    //! library is a Godot extension.
+    //! library is a Godot extension (and, on Android, a Java library).
     #![allow(unsafe_code)]
 
     use godot::prelude::*;
@@ -78,5 +80,21 @@ mod entry {
                 crate::start::at_core();
             }
         }
+    }
+
+    /// On Android, the game's Java part loads this library first
+    /// (`RustineAndroid.java`), and Java hands it its machine here: the
+    /// one other thing that needs `unsafe`, to say that the library is a
+    /// Java one too, and to take the machine as Android gives it.
+    #[cfg(target_os = "android")]
+    #[unsafe(no_mangle)]
+    pub extern "system" fn JNI_OnLoad(
+        vm: *mut jni::sys::JavaVM,
+        _reserved: *mut std::ffi::c_void,
+    ) -> jni::sys::jint {
+        // SAFETY: Android calls this with its own machine, never null.
+        let vm = unsafe { jni::JavaVM::from_raw(vm) };
+        crate::android::loaded(&vm);
+        jni::sys::JNI_VERSION_1_6
     }
 }

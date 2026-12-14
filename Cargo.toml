@@ -118,6 +118,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # nowhere: written to the system's log service itself, without its C
 # library, which the NDK has no static copy of.
 tracing-logcat = "0.1.0"
+# Java's machine on Android, which btleplug's Android part takes: the
+# version btleplug is built with.
+jni = "0.22.4"
 ureq = "3.5.1"
 uuid = "1.29.0"
 

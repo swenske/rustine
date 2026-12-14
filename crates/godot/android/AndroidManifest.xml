@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The game's own part of the Android package (scripts/game.sh android
+     makes it an .aar, with btleplug's Java, which Godot's Gradle build
+     takes from godot/addons/): merged into the game's manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="net.sw_servers.rustine.android">
+
+    <!-- Android 7, as the game: said, else the merger takes the package
+         for one older than Android 1.6 and adds the permissions such a
+         package had without asking (the storage, the phone's state). -->
+    <uses-sdk android:minSdkVersion="24" />
+
+    <!-- Bluetooth LE: up to Android 11, the old permissions and the
+         location a scan needed then; from Android 12, nearby devices,
+         whose scan says it never locates the player. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- The game rides without Bluetooth too (a demo, the power
+         simulated): a tablet without it may have it. -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
+    <application>
+        <!-- Godot's plugins are found by this name. -->
+        <meta-data
+            android:name="org.godotengine.plugin.v2.RustineAndroid"
+            android:value="net.sw_servers.rustine.RustineAndroid" />
+    </application>
+
+</manifest>

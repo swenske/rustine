@@ -3233,13 +3233,16 @@ name = "rustine-godot"
 version = "0.95.0"
 dependencies = [
  "ash",
+ "btleplug",
  "clap",
  "epaint_default_fonts",
  "futures",
  "glam 0.34.3",
  "godot",
+ "jni",
  "ksni",
  "rustine-game",
+ "rustine-hub",
  "rustine-net",
  "rustine-workout",
  "rustine-world",

@@ -23,7 +23,9 @@
 # It is signed with the key GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
 # _PASSWORD name; without them, with Android's own debug key
 # (~/.android/debug.keystore, made where there is none), for a trial only:
-# a game signed with another key cannot update it.
+# a game signed with another key cannot update it. Godot's Gradle build
+# makes it (its template, godot/android/, installed again each time), with
+# the game's Java and btleplug's (`android_java`).
 #
 # The executable says the workspace's version (Cargo.toml), which is
 # written into godot/export_presets.cfg, where scripts/set-version.sh
@@ -31,7 +33,39 @@
 set -eu
 cd "$(dirname "$0")/.."
 godot=${GODOT:-godot}
+template=
 where() { echo "dist/godot/$1"; }
+
+# The game's Java on Android (crates/godot/android/) and btleplug's, of the
+# version Cargo builds (in Cargo's sources), in one .aar, which Godot's
+# Gradle build takes from godot/addons/ (its manifest, the permissions and
+# the plugin, merged into the game's): compiled against Android's classes
+# and Godot's, those of the export template of the Godot that exports.
+android_java() {
+    root=$(pwd)
+    java=${JAVA_HOME:?the Java that builds}/bin
+    sdk=${ANDROID_HOME:?the Android SDK}
+    platform=$(find "$sdk/platforms" -mindepth 1 -maxdepth 1 -name "android-*" | sort -V | tail -n 1)
+    godot_version=$("$godot" --version | sed -E 's/\.[^.]+\.[^.]+$//')
+    templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$godot_version
+    btleplug=$(cargo metadata --format-version 1 --locked | python3 -c '
+import json, os, sys
+print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"]
+           if p["name"] == "btleplug"))')
+    work=$(mktemp -d)
+    unzip -q -p "$templates/android_source.zip" libs/release/godot-lib.template_release.aar > "$work/godot.aar"
+    unzip -q -p "$work/godot.aar" classes.jar > "$work/godot.jar"
+    find crates/godot/android/java "$btleplug/src/droidplug/java/src/main/java" -name '*.java' > "$work/sources"
+    mkdir "$work/classes"
+    "$java/javac" --release 17 -nowarn -d "$work/classes" \
+        -cp "$platform/android.jar:$work/godot.jar" @"$work/sources"
+    "$java/jar" cf "$work/classes.jar" -C "$work/classes" .
+    mkdir -p godot/addons
+    rm -f godot/addons/rustine-android.aar
+    (cd crates/godot/android && "$java/jar" cfM "$root/godot/addons/rustine-android.aar" \
+        AndroidManifest.xml -C "$work" classes.jar)
+    rm -rf "$work"
+}
 
 case "${1:-}" in
 dir)
@@ -62,6 +96,10 @@ android)
     # Arm for tablets, x86_64 for the emulator; Android 7 at least, as
     # Godot's own.
     cargo ndk -t arm64-v8a -t x86_64 -P 24 build --release -p rustine-godot "$@"
+    android_java
+    # Godot's Gradle template, of this Godot.
+    rm -rf godot/android
+    template=--install-android-build-template
     preset=Android
     file=rustine.apk
     library=
@@ -97,7 +135,8 @@ mkdir -p "$out"
 # A checkout Godot never opened is imported first: it only knows of the
 # library from then on.
 "$godot" --headless --path godot --import < /dev/null
-"$godot" --headless --path godot --export-release "$preset" "../$out/$file" < /dev/null
+# shellcheck disable=SC2086 # $template is one word, or none
+"$godot" --headless --path godot $template --export-release "$preset" "../$out/$file" < /dev/null
 for made in "$file" $library; do
     [ -s "$out/$made" ] || { echo "the export did not make $out/$made" >&2; exit 1; }
 done

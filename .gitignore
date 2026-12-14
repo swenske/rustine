@@ -1,6 +1,10 @@
 /target/
 /captures/
 /dist/
+# What scripts/game.sh android makes: Godot's Gradle template, and the
+# game's Java with btleplug's.
+/godot/android/
+/godot/addons/rustine-android.aar
 /CLAUDE.local.md
 # A machine's own settings on top of a compose file.
 compose.override.yaml

@@ -325,7 +325,19 @@ application), its version code `X YYY ZZZ` of the version
 (`scripts/set-version.sh` writes both). `scripts/game.sh android`
 builds it, with Google's SDK and NDK and a Java, signed with the key
 `GODOT_ANDROID_KEYSTORE_RELEASE_*` names, else, for a trial, Android's
-debug key. Godot's export for Android asks for the ETC2/ASTC textures
+debug key, through Godot's Gradle build (its template installed again
+in `godot/android/` each time), which takes the game's Java from
+`godot/addons/rustine-android.aar`: `crates/godot/android/`'s
+`RustineAndroid`, a Godot plugin, and btleplug's Java, of the version
+Cargo builds, compiled by the script against Android's and Godot's
+classes, with a manifest the game's merges (the Bluetooth permissions:
+nearby devices from Android 12, scanning never for the location, the
+location up to Android 11; the plugin's name). The plugin loads the
+library before Godot does, so that Java hands it its machine
+(`lib.rs`'s `JNI_OnLoad`, beside `entry`), with which `android.rs`
+starts btleplug and says it is ready (`rustine_hub::ble::ready`), and
+asks for the permissions at the first start: until they are given, a
+scan fails and the feed tries again a second later. Godot's export for Android asks for the ETC2/ASTC textures
 (`project.godot`). There `start.rs` gives `rustine_game::folders` the
 folders Android gives the game (Godot's user and cache folders: there
 is no `HOME` there) and leaves the card, the driver and the one game
@@ -333,8 +345,7 @@ at a time to Android; the window is the whole screen, always
 (`video::window`: a window brings the system's bars back); the log
 goes to logcat (`log.rs`, tag `rustine`: tracing-logcat, which writes
 to the system's log service itself); the Bluetooth says there is no
-adapter until btleplug has its Java (`rustine_hub::ble::ready`), which
-the APK does not carry yet. Godot draws there with its Mobile renderer
+adapter where btleplug did not start (`rustine_hub::ble::ready`). Godot draws there with its Mobile renderer
 (Vulkan), or Compatibility (OpenGL ES) when asked: the emulator shows
 none of Vulkan's pictures ("Couldn't present to Vulkan queue"), the
 game is looked at there with `--rendering-method gl_compatibility
