@@ -54,6 +54,8 @@ grep -q "image: rustine-server:$version\$" "$compose" ||
     { echo "$compose does not name $version" >&2; exit 1; }
 [ "$(grep -c "^application/\(file\|product\)_version=\"$version\"\$" "$presets")" -eq 2 ] ||
     { echo "$presets does not say $version" >&2; exit 1; }
-grep -qx "version/name=\"$version\"" "$presets" && grep -qx "version/code=$code" "$presets" ||
-    { echo "$presets does not say $version for Android" >&2; exit 1; }
+if ! grep -qx "version/name=\"$version\"" "$presets" || ! grep -qx "version/code=$code" "$presets"; then
+    echo "$presets does not say $version for Android" >&2
+    exit 1
+fi
 echo "version $version: Cargo.toml, $crates crates in Cargo.lock, $presets, $compose"
