@@ -387,8 +387,8 @@ riders, one following the other, as looking at riding together does.
 Accueil, not in a demo, a preview, nor a game that takes the place of
 one whose player was in, `instance::same_rider`) and at "Changer
 d'utilisateur" (`Menus::step_aside`, in the account's bar): a card for
-each rider this computer remembers, the one who rode last first.
-Nothing of anyone opens before they are chosen (their rides, their
+each rider this computer remembers, the one who rode last first
+(`--preview riders`, two of them, in debug builds). Nothing of anyone opens before they are chosen (their rides, their
 vault, the world), for a computer several people ride on. A rider
 chosen (`Menus::choose_rider`) goes on as soon as their server says
 the session kept for them is still good, else signs in; "Ajouter un

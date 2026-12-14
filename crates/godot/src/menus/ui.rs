@@ -733,18 +733,46 @@ pub fn boxed(inside: &Gd<impl Inherits<Node>>, alpha: u8, margin: f32) -> Gd<Pan
     panel
 }
 
+/// How far the focus ring is drawn outside what has the focus.
+const RING_OUT: i32 = 3;
+
 /// A column that scrolls when it is longer than its room (the wheel, a
-/// finger, the focus it follows), with no bar beside it.
-pub fn scrolled(inside: &Gd<impl Inherits<Node>>) -> Gd<ScrollContainer> {
+/// finger, the focus it follows), with no bar beside it. What scrolls is
+/// cut at its edges, and the focus ring, drawn outside what has the
+/// focus, was cut with it on a button at an edge (the top of a card
+/// chosen, the owner's report of 2026-12-14): the column keeps room for
+/// the ring all round, and the scroll reaches as far out of its place,
+/// so that the column is where it was. Its room, as a size asked of
+/// what this gives, is the column's.
+pub fn scrolled(inside: &Gd<impl Inherits<Control>>) -> Gd<MarginContainer> {
     use godot::classes::scroll_container::ScrollMode;
+    let room = RING_OUT + 1;
+    let mut kept = MarginContainer::new_alloc();
+    kept.set_mouse_filter(MouseFilter::IGNORE);
+    // As the column would be in the scroll: as high as its room if it
+    // asks for it.
+    let column: Gd<Control> = inside.clone().upcast();
+    kept.set_h_size_flags(column.get_h_size_flags());
+    kept.set_v_size_flags(column.get_v_size_flags());
+    kept.add_child(&column);
     let mut scroll = ScrollContainer::new_alloc();
     scroll.set_horizontal_scroll_mode(ScrollMode::DISABLED);
     scroll.set_vertical_scroll_mode(ScrollMode::SHOW_NEVER);
     scroll.set_follow_focus(true);
     scroll.set_v_size_flags(SizeFlags::EXPAND_FILL);
     scroll.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    scroll.add_child(inside);
-    scroll
+    scroll.add_child(&kept);
+    let mut place = MarginContainer::new_alloc();
+    place.set_mouse_filter(MouseFilter::IGNORE);
+    place.set_v_size_flags(SizeFlags::EXPAND_FILL);
+    place.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    for side in ["left", "top", "right", "bottom"] {
+        let name = format!("margin_{side}");
+        kept.add_theme_constant_override(&name, room);
+        place.add_theme_constant_override(&name, -room);
+    }
+    place.add_child(&scroll);
+    place
 }
 
 /// The world behind the menus, blurred and dimmed with ink: the pages
@@ -909,7 +937,7 @@ pub struct Panel {
     pub root: Gd<Control>,
     pub body: Gd<VBoxContainer>,
     pub footer: Gd<HBoxContainer>,
-    scroll: Gd<ScrollContainer>,
+    scroll: Gd<MarginContainer>,
     /// How wide it is.
     width: f32,
     /// How high its body wanted to be when last placed: until it wants

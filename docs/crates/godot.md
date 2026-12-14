@@ -68,7 +68,9 @@ profile; while the mouse's pointer shows, « Terminer » in the first
 corner free, which asks whether the ride is to end, `hud_end.rs`), and
 the menus (`menus/`, built in code from
 `rustine_game::menus`, again whenever what they show changes, the
-focus coming back to the control of the same key, `ui::FOCUS`; what is
+focus coming back to the control of the same key, `ui::FOCUS`, its
+ring drawn whole: a column that scrolls, `ui::scrolled`, keeps room
+for it all round, the scroll reaching as far out of its place; what is
 typed is not counted, the field showing it, but what the forms make
 of it is, `Menus::forms_say`: a button built greyed while its fields
 were empty would stay so; a password's field and its eye,

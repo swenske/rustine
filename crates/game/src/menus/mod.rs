@@ -2037,6 +2037,23 @@ impl Menus {
                 self.settings.tab = settings::Tab::Privacy;
                 self.screen = Screen::Settings;
             }
+            "riders" => {
+                // Two riders this computer keeps, the first one's card
+                // where the focus is.
+                self.server = EXAMPLE_SERVER.to_string();
+                for (username, display_name) in [("lea", "Léa"), ("sam", "Sam")] {
+                    let rider = serde_json::json!({
+                        "server": normalize_server(EXAMPLE_SERVER),
+                        "username": username,
+                        "display_name": display_name,
+                        "handle": "rustine",
+                    });
+                    if let Ok(rider) = serde_json::from_value(rider) {
+                        self.riders.riders.push(rider);
+                    }
+                }
+                self.screen = Screen::Riders;
+            }
             "register" | "unverified" | "pending" => {
                 self.server_info = serde_json::from_str(
                     r#"{"name":"Rustine","version":"0","initialized":true,"registration":"approval","telemetry":true,"profiles":true}"#,
