@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.95.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.94.0...v0.95.0) (2026-12-14)
+
+### Features
+
+* a paused inspection says where, copies it, and opens Google Maps and the IGN's map ([582b34a](https://gitlab.sw-servers.net/swenske/rustine/commit/582b34a933d34f5cbd7da4005d2e6902300553bf))
+* embroidered badges, stars for what is done again, longer scales ([2a46f5b](https://gitlab.sw-servers.net/swenske/rustine/commit/2a46f5b3b5aa09f792274b047ef14c0210998ffa))
+* the « Coup de jus » achievement, three seconds from a mixer to a nuclear power station ([b2d3806](https://gitlab.sw-servers.net/swenske/rustine/commit/b2d3806032922827f2c871aab10c94f9e41b691b))
+
+### Bug Fixes
+
+* no video nor trainer settings on the screens where one signs in ([897df14](https://gitlab.sw-servers.net/swenske/rustine/commit/897df14d653811707602320e398185f9f672a2c3))
+* the focus ring is drawn whole at the edges of what scrolls ([794b781](https://gitlab.sw-servers.net/swenske/rustine/commit/794b781d7aa4d408db6e5cbee986da891a05292a))
+
 ## [0.94.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.93.0...v0.94.0) (2026-12-13)
 
 ### Features
