@@ -6,7 +6,8 @@
 #                                     rustine_godot.dll
 #   game.sh linux [CARGO OPTIONS]     dist/godot/linux: rustine and
 #                                     librustine_godot.so
-#   game.sh dir windows|linux         says where it is
+#   game.sh android [CARGO OPTIONS]   dist/godot/android: rustine.apk
+#   game.sh dir windows|linux|android says where it is
 #
 # Needs Godot (GODOT, `godot` by default), the version godot/project.godot
 # is made for, with its export templates for both. The Windows library is
@@ -15,6 +16,14 @@
 # fetches Microsoft's C runtime and Windows SDK, under Microsoft's terms,
 # which are the builder's to accept. The game carries its C runtime:
 # nothing to install before it.
+#
+# The Android game is built with cargo-ndk and Godot's export for Android,
+# which take Google's SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), under
+# Google's terms, which are the builder's to accept, and a Java (JAVA_HOME).
+# It is signed with the key GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
+# _PASSWORD name; without them, with Android's own debug key
+# (~/.android/debug.keystore, made where there is none), for a trial only:
+# a game signed with another key cannot update it.
 #
 # The executable says the workspace's version (Cargo.toml), which is
 # written into godot/export_presets.cfg, where scripts/set-version.sh
@@ -26,7 +35,7 @@ where() { echo "dist/godot/$1"; }
 
 case "${1:-}" in
 dir)
-    where "${2:?windows or linux}"
+    where "${2:?windows, linux or android}"
     exit
     ;;
 windows)
@@ -48,21 +57,48 @@ linux)
     library=librustine_godot.so
     out=$(where linux)
     ;;
+android)
+    shift
+    # Arm for tablets, x86_64 for the emulator; Android 7 at least, as
+    # Godot's own.
+    cargo ndk -t arm64-v8a -t x86_64 -P 24 build --release -p rustine-godot "$@"
+    preset=Android
+    file=rustine.apk
+    library=
+    out=$(where android)
+    if [ -z "${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:-}" ]; then
+        key=$HOME/.android/debug.keystore
+        if [ ! -s "$key" ]; then
+            mkdir -p "$(dirname "$key")"
+            keytool -genkeypair -keystore "$key" -storepass android -alias androiddebugkey \
+                -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US" < /dev/null
+        fi
+        echo "no release key: signed with Android's debug key, for a trial only" >&2
+        export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$key"
+        export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+        export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+    fi
+    ;;
 *)
-    echo "usage: game.sh windows|linux [CARGO OPTIONS] | dir windows|linux" >&2
+    echo "usage: game.sh windows|linux|android [CARGO OPTIONS] | dir windows|linux|android" >&2
     exit 2
     ;;
 esac
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-sed -i -E "s/^(application\/(file|product)_version=)\".*\"\$/\1\"$version\"/" godot/export_presets.cfg
+# Android's version code is a number that only grows: X.Y.Z as X YYY ZZZ.
+code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
+sed -i -E -e "s/^(application\/(file|product)_version=)\".*\"\$/\1\"$version\"/" \
+    -e "s/^(version\/name=)\".*\"\$/\1\"$version\"/" -e "s/^(version\/code=).*\$/\1$code/" \
+    godot/export_presets.cfg
 rm -rf "$out"
 mkdir -p "$out"
 # A checkout Godot never opened is imported first: it only knows of the
 # library from then on.
 "$godot" --headless --path godot --import < /dev/null
 "$godot" --headless --path godot --export-release "$preset" "../$out/$file" < /dev/null
-for made in "$file" "$library"; do
+for made in "$file" $library; do
     [ -s "$out/$made" ] || { echo "the export did not make $out/$made" >&2; exit 1; }
 done
 ls -l "$out"

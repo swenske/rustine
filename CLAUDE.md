@@ -259,6 +259,8 @@ stays short (Claude Code warns past 150k characters of instructions).
   Godot's export of `godot/` around it (`export_presets.cfg`, which says
   the version the executable carries). `make linux-archive` makes the Linux game, which the manifest offers
   too; games on Linux say it is out and do not install it.
+  `game.sh android` makes the Android game (tablets, begun, not offered
+  yet: `docs/crates/godot.md`, "Android"), with Google's SDK and NDK.
   `godot/GODOT-COPYRIGHT.txt` is Godot's own list of what it is made of
   and under which licences, for the version the game is exported with:
   `make notices` adds it to ours.
@@ -300,7 +302,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   procedural 3D and real topography are interchangeable ways of showing it.
 - Linux and Windows are both first-class: no platform-only dependency in a
   shared crate, platform code behind `cfg`, and the Windows target must keep
-  building.
+  building. Android is coming (`target_os = "android"` is not `"linux"`):
+  the game keeps what it keeps where `rustine_game::folders` says, never
+  in a folder of its own making.
 
 ## Hardware safety
 

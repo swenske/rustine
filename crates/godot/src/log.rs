@@ -1,5 +1,6 @@
 //! The game's log: on the console, and in its file
-//! (`rustine_game::logfile`), as the Bevy game had it.
+//! (`rustine_game::logfile`), as the Bevy game had it. On Android, whose
+//! programs have no console, in the system's log (logcat) instead.
 
 use rustine_game::logfile::{self, LogWriter};
 use tracing::info;
@@ -22,10 +23,29 @@ pub fn start() -> bool {
     let quiet = Targets::new()
         .with_default(LevelFilter::TRACE)
         .with_targets(logfile::QUIET.iter().copied());
+    #[cfg(not(target_os = "android"))]
+    let console = tracing_subscriber::fmt::layer().boxed();
+    #[cfg(target_os = "android")]
+    let console = {
+        use tracing_logcat::{LogcatMakeWriter, LogcatTag};
+        // Logcat says the time and the level of each line itself.
+        let format = tracing_subscriber::fmt::format()
+            .with_level(false)
+            .without_time();
+        LogcatMakeWriter::new(LogcatTag::Fixed("rustine".to_string()))
+            .ok()
+            .map(|writer| {
+                tracing_subscriber::fmt::layer()
+                    .event_format(format)
+                    .with_ansi(false)
+                    .with_writer(writer)
+                    .boxed()
+            })
+    };
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(quiet)
-        .with(tracing_subscriber::fmt::layer())
+        .with(console)
         .with(file)
         .try_init();
     info!(

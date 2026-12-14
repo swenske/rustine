@@ -314,3 +314,31 @@ options>` once `cargo build -p rustine-godot` has built the library
 (in a fresh checkout, `godot --headless --path godot --import` first),
 and the options Godot does not know reach the game as well (the
 installer's light-mode shortcut says `rustine.exe --low`).
+
+Android (tablets; begun on 2026-12-14, not offered to players yet): the
+same library, built by cargo-ndk for `aarch64-linux-android` (tablets)
+and `x86_64-linux-android` (the emulator), from Android 7 (API 24, as
+Godot); `godot/rustine.gdextension` names both, and the preset
+"Android" of `export_presets.cfg` makes the APK, `net.sw_servers.rustine`
+(an identifier that never changes: another would be another
+application), its version code `X YYY ZZZ` of the version
+(`scripts/set-version.sh` writes both). `scripts/game.sh android`
+builds it, with Google's SDK and NDK and a Java, signed with the key
+`GODOT_ANDROID_KEYSTORE_RELEASE_*` names, else, for a trial, Android's
+debug key. Godot's export for Android asks for the ETC2/ASTC textures
+(`project.godot`). There `start.rs` gives `rustine_game::folders` the
+folders Android gives the game (Godot's user and cache folders: there
+is no `HOME` there) and leaves the card, the driver and the one game
+at a time to Android; the window is the whole screen, always
+(`video::window`: a window brings the system's bars back); the log
+goes to logcat (`log.rs`, tag `rustine`: tracing-logcat, which writes
+to the system's log service itself); the Bluetooth says there is no
+adapter until btleplug has its Java (`rustine_hub::ble::ready`), which
+the APK does not carry yet. Godot draws there with its Mobile renderer
+(Vulkan), or Compatibility (OpenGL ES) when asked: the emulator shows
+none of Vulkan's pictures ("Couldn't present to Vulkan queue"), the
+game is looked at there with `--rendering-method gl_compatibility
+--rendering-driver opengl3`, on the host's graphics card. A release
+APK ignores the options of the intent that starts it (Godot's
+`command_line_params`), but reads `assets/_cl_`, Godot's own command
+line, at every start: options for a trial are written there.

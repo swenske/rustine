@@ -38,7 +38,10 @@ rewrite Cargo.lock awk -v v="$version" '
     own && /^version = "/ { print "version = \"" v "\""; own = 0; next }
     { own = /^name = "rustine-/; print }'
 rewrite "$compose" sed -E "s|(image: rustine-server:)[0-9]+\.[0-9]+\.[0-9]+|\1$version|"
-rewrite "$presets" sed -E "s|^(application/(file\|product)_version=)\".*\"\$|\1\"$version\"|"
+# Android's version code is a number that only grows: X.Y.Z as X YYY ZZZ.
+code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
+rewrite "$presets" sed -E -e "s|^(application/(file\|product)_version=)\".*\"\$|\1\"$version\"|" \
+    -e "s|^(version/name=)\".*\"\$|\1\"$version\"|" -e "s|^(version/code=).*\$|\1$code|"
 
 # Nothing may have been missed: a build with --locked would say so, but late.
 said=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -51,4 +54,6 @@ grep -q "image: rustine-server:$version\$" "$compose" ||
     { echo "$compose does not name $version" >&2; exit 1; }
 [ "$(grep -c "^application/\(file\|product\)_version=\"$version\"\$" "$presets")" -eq 2 ] ||
     { echo "$presets does not say $version" >&2; exit 1; }
+grep -qx "version/name=\"$version\"" "$presets" && grep -qx "version/code=$code" "$presets" ||
+    { echo "$presets does not say $version for Android" >&2; exit 1; }
 echo "version $version: Cargo.toml, $crates crates in Cargo.lock, $presets, $compose"

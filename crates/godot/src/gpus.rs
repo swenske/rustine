@@ -17,7 +17,9 @@ use rustine_game::gpu::{Driver, Gpu, GpuId, Kind};
 /// so this one has them too where the loader does.
 #[cfg(windows)]
 const SURFACES: [&CStr; 2] = [ash::khr::surface::NAME, ash::khr::win32_surface::NAME];
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+const SURFACES: [&CStr; 2] = [ash::khr::surface::NAME, ash::khr::android_surface::NAME];
+#[cfg(not(any(windows, target_os = "android")))]
 const SURFACES: [&CStr; 2] = [ash::khr::surface::NAME, ash::khr::xlib_surface::NAME];
 
 /// The cards as `driver` counts them, or why it did not say.

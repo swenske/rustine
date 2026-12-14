@@ -16,7 +16,7 @@ use std::ffi::OsString;
 use std::sync::OnceLock;
 
 use godot::classes::window::Mode;
-use godot::classes::{Engine, ProjectSettings};
+use godot::classes::{Engine, Os, ProjectSettings};
 use godot::meta::ToGodot;
 use godot::obj::{EngineEnum, Singleton};
 use rustine_game::args::Args;
@@ -74,6 +74,17 @@ pub fn at_core() {
     // The editor, and Godot's runs without a window (an import, an
     // export), draw with what Godot takes.
     if Engine::singleton().is_editor_hint() {
+        return;
+    }
+    // Android gives the game folders of its own, and runs it once, on its
+    // one screen, drawing as Godot draws there.
+    if cfg!(target_os = "android") {
+        let os = Os::singleton();
+        rustine_game::folders::given(
+            os.get_user_data_dir().to_string().into(),
+            os.get_cache_dir().to_string().into(),
+        );
+        let _ = STARTED.set(Started::default());
         return;
     }
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();

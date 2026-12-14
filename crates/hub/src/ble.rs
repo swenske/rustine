@@ -12,7 +12,25 @@ use btleplug::platform::{Adapter, Manager, Peripheral};
 use futures::StreamExt;
 use rustine_proto::DeviceKind;
 
+/// On Android, btleplug talks to the system's Bluetooth through Java
+/// classes the game's package carries, once the game has handed it Java's
+/// machine (`btleplug::platform::init`): until it says it did (`ready`),
+/// there is no adapter, rather than a panic in btleplug.
+#[cfg(target_os = "android")]
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// btleplug is ready on Android: there is an adapter from now on.
+#[cfg(target_os = "android")]
+pub fn ready() {
+    READY.store(true, std::sync::atomic::Ordering::Release);
+}
+
 pub async fn adapter(index: usize) -> Result<Adapter> {
+    #[cfg(target_os = "android")]
+    anyhow::ensure!(
+        READY.load(std::sync::atomic::Ordering::Acquire),
+        "no Bluetooth yet in the game on Android"
+    );
     let manager = Manager::new()
         .await
         .context("cannot reach the Bluetooth stack (is bluetoothd running?)")?;

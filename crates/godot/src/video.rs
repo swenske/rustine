@@ -16,7 +16,8 @@ use rustine_game::window::window_size;
 /// the chosen size as far as the screen has room; `asked` (`--size`) is
 /// a window of that size, and left alone. The Accueil's (`accueil`) is a
 /// window whatever the settings say for the game: theirs where they ask
-/// for one, else the size of a first start.
+/// for one, else the size of a first start. On Android, the whole screen
+/// always.
 pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>, accueil: bool) {
     let mut display = DisplayServer::singleton();
     display.window_set_vsync_mode(if video.vsync {
@@ -24,6 +25,12 @@ pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>,
     } else {
         VSyncMode::DISABLED
     });
+    // A tablet has one screen, the game's whole, without the system's
+    // bars (which a window brings back).
+    if cfg!(target_os = "android") {
+        window.set_mode(Mode::FULLSCREEN);
+        return;
+    }
     if let Some((width, height)) = asked {
         window.set_mode(Mode::WINDOWED);
         window.set_size(Vector2i::new(width as i32, height as i32));
