@@ -761,6 +761,25 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE activities ADD COLUMN peak_w INTEGER;
 ",
+    // The badges of 2026-12-14 (`rustine_net::achievements`): the Col du
+    // Lurenberg's gold, under an hour, kept apart from its stars (the
+    // times it was ridden to its top); and each tier kept before put on
+    // the new scales, as what it proved reaches there (a kilometres'
+    // first, 100 km, none of the new 250 km: the rider measured again
+    // has it back if they rode more). Those done once and now again, to
+    // a star each, prove one.
+    r"
+    ALTER TABLE achievements ADD COLUMN gold INTEGER NOT NULL DEFAULT 0;
+    UPDATE achievements SET tier = 1, gold = 1 WHERE key = 'lurenberg' AND tier >= 2;
+    UPDATE achievements SET tier = tier - 1 WHERE key IN ('kilometres', 'energy') AND tier = 1;
+    UPDATE achievements SET tier = 4 WHERE key = 'energy' AND tier = 3;
+    UPDATE achievements SET tier = 2 WHERE key IN ('everest_month', 'popular');
+    UPDATE achievements SET tier = CASE tier WHEN 1 THEN 0 WHEN 2 THEN 1 WHEN 3 THEN 2
+        WHEN 4 THEN 2 ELSE 3 END WHERE key = 'track_laps';
+    UPDATE achievements SET tier = 4 WHERE key = 'regular' AND tier = 3;
+    UPDATE achievements SET tier = 3 WHERE key = 'sessions' AND tier >= 4;
+    DELETE FROM achievements WHERE tier = 0;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5828,6 +5847,73 @@ mod tests {
         assert!(!backups.exists());
         drop(conn);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The badges of 2026-12-14: each tier kept before, on the new
+    /// scales.
+    #[test]
+    fn the_tiers_kept_go_on_the_new_scales() {
+        let conn = prepare(
+            Connection::open_in_memory().unwrap(),
+            &MIGRATIONS[..MIGRATIONS.len() - 1],
+            None,
+        )
+        .unwrap();
+        let lea = crate::testutil::user(&conn, "lea");
+        let before = [
+            ("kilometres", 1),
+            ("energy", 3),
+            ("everest_month", 1),
+            ("popular", 1),
+            ("track_laps", 4),
+            ("regular", 3),
+            ("sessions", 4),
+            ("lurenberg", 2),
+            ("century", 1),
+            ("rainbow", 2),
+            ("peak", 6),
+        ];
+        for (key, tier) in before {
+            conn.execute(
+                "INSERT INTO achievements (user_id, key, tier, at) VALUES (?1, ?2, ?3, 7)",
+                params![lea, key, tier],
+            )
+            .unwrap();
+        }
+        let conn = prepare(conn, MIGRATIONS, None).unwrap();
+        let after: Vec<(String, i64, bool)> = conn
+            .prepare("SELECT key, tier, gold FROM achievements ORDER BY key")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let after: Vec<(&str, i64, bool)> =
+            after.iter().map(|(k, t, g)| (k.as_str(), *t, *g)).collect();
+        assert_eq!(
+            after,
+            [
+                ("century", 1, false),
+                // 50 kWh, the third tier then, the fourth now.
+                ("energy", 4, false),
+                ("everest_month", 2, false),
+                // The col under an hour: its first star, in gold. And
+                // the kilometres' 100 km, none of the new 250 km, gone.
+                ("lurenberg", 1, true),
+                ("peak", 6, false),
+                ("popular", 2, false),
+                ("rainbow", 2, false),
+                ("regular", 4, false),
+                ("sessions", 3, false),
+                ("track_laps", 2, false),
+            ]
+        );
+        // Each tier kept proves what it says on the new scale.
+        use rustine_net::achievements::Key;
+        for (key, tier, _) in &after {
+            let def = Key::from_text(key).def().unwrap();
+            assert!(usize::try_from(*tier).unwrap() <= def.tiers.len(), "{key}");
+        }
     }
 
     #[test]

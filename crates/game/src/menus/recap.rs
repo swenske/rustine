@@ -214,7 +214,12 @@ pub fn preview() -> (Recap, Mine) {
         sent: true,
         heard: true,
     };
-    let got = |key, tier, at| Got { key, tier, at };
+    let got = |key, tier, at| Got {
+        key,
+        tier,
+        at,
+        gold: false,
+    };
     let mine = Mine {
         got: vec![
             got(Key::FirstRide, 1, started_at - 40 * 86_400),
@@ -335,7 +340,12 @@ mod tests {
     #[test]
     fn what_it_achieved_is_what_was_reached_since_it_started() {
         let mut recap = Recap::of(&ride(600, true));
-        let got = |key, tier, at| Got { key, tier, at };
+        let got = |key, tier, at| Got {
+            key,
+            tier,
+            at,
+            gold: false,
+        };
         let mine = Mine {
             got: vec![
                 got(Key::FirstRide, 1, recap.started_at - 86_400),

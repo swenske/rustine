@@ -363,9 +363,10 @@ async function friends() {
   await feed();
 }
 
-// What the member achieved: every achievement there is, a badge each, in
-// colour once reached (and how far up its tiers), grey with how far along
-// before; three of those reached go on their card, for every member.
+// What the member achieved: every achievement there is, a badge each, an
+// embroidered patch in the colour of its family and the metal of its tier
+// once reached (its stars under it for one done again), grey with how far
+// along before; three of those reached go on their card, for every member.
 
 // The catalogue, as the server lists it: keys and the values their tiers
 // are reached at.
@@ -375,37 +376,89 @@ let mine = null;
 // As many as a card shows.
 const SHOWCASE = 3;
 
-// A badge's colour, by what it is about, and what it says in its middle:
-// the game's own (crates/godot's screens/achievements.rs).
-const COLOURS = {
-  first_ride: "coral", kilometres: "coral", century: "coral", vertical_km: "coral",
-  everest: "orange", everest_month: "orange", everesting: "orange", lurenberg: "orange",
-  listenbourg: "orange", track_laps: "orange",
-  explorer: "green", pioneer: "green", builder: "green", first: "green",
-  climber: "red",
-  rainbow: "violet", shooting_star: "violet", storm: "violet", snowfall: "violet", night_ride: "violet",
+// A badge's family, by what it is about, and what it says in its middle:
+// the game's own (crates/godot's screens/achievements.rs), but symbols the
+// game's fonts lack and a browser draws in colour.
+const FAMILIES = {
+  first_ride: "distance", kilometres: "distance", century: "distance", vertical_km: "distance",
+  everest: "mountains", everest_month: "mountains", everesting: "mountains", lurenberg: "mountains",
+  listenbourg: "mountains", track_laps: "mountains",
+  explorer: "discovery", pioneer: "discovery", builder: "discovery",
+  peak: "power", twenty_minutes: "power", hour_power: "power", energy: "power", red_zone: "power",
+  rise: "power",
+  supporter: "community", popular: "community", first: "community", climber: "climber",
+  rainbow: "souvenirs", shooting_star: "souvenirs", storm: "souvenirs", snowfall: "souvenirs",
+  night_ride: "souvenirs",
 };
 const GLYPHS = {
   first_ride: "1", kilometres: "km", century: "100", vertical_km: "1000",
   everest: "8849", everest_month: "8849", everesting: "8849", lurenberg: "1616",
   listenbourg: "L", track_laps: "250", explorer: "◎", pioneer: "#1", first: "#1",
-  climber: "⛰", builder: "GPX", regular: "52", test: "FTP", red_zone: "Z6", rise: "+W",
+  climber: "▲", builder: "GPX", regular: "52", test: "FTP", red_zone: "Z6", rise: "+W",
   peak: "3 s", twenty_minutes: "20'", hour_power: "60'", energy: "kWh",
   sessions: "4×8", on_target: "95%", hard_minutes: "Z5", plan_done: "✓",
   supporter: "×", popular: "×",
-  rainbow: "🌈", shooting_star: "☄", storm: "⚡", snowfall: "❄", night_ride: "🌙",
+  rainbow: "✦", shooting_star: "☄", storm: "↯", snowfall: "❄", night_ride: "☾",
 };
 // Those whose way to the next tier is counted: `now / of`.
 const COUNTED = new Set([
-  "kilometres", "track_laps", "everest", "everest_month", "regular", "supporter", "popular",
-  "hard_minutes", "listenbourg", "peak", "twenty_minutes", "hour_power", "energy",
+  "kilometres", "vertical_km", "track_laps", "everest", "everest_month", "regular", "supporter",
+  "popular", "hard_minutes", "listenbourg", "peak", "twenty_minutes", "hour_power", "energy",
 ]);
+// As many stars as one done again has.
+const STARS = 3;
+const SVG = "http://www.w3.org/2000/svg";
 
-// A hexagon, its glyph in its middle.
-function badge(key, reached, secret) {
-  const colour = reached ? COLOURS[key] || "blue" : "locked";
-  const node = element("span", `badge ${colour}`, secret ? "?" : GLYPHS[key] || "?");
+// A drawing of `path` in a box of `size`.
+function drawing(className, size, path) {
+  const node = document.createElementNS(SVG, "svg");
+  node.setAttribute("class", className);
+  node.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  const line = document.createElementNS(SVG, "path");
+  line.setAttribute("d", path);
+  node.append(line);
+  return node;
+}
+
+// The metal a badge is cast in, 0 locked to 5 the legendary: its tier's,
+// as the server lists it, and gold at least for the col under an hour.
+function metal(def, got) {
+  if (!def || !got || got.tier < 1) return 0;
+  const listed = (def.metals || [])[got.tier - 1];
+  const cast = listed !== undefined ? listed : Math.min(got.tier, 5);
+  return got.gold ? Math.max(cast, 3) : cast;
+}
+
+// A patch, its glyph in its middle, its stars under it for one done
+// again.
+function badge(key, got, secret) {
+  const def = catalogue.find((d) => d.key === key);
+  const cast = metal(def, got);
+  const at = Math.max(0, catalogue.indexOf(def));
+  const node = element("span", `badge m${cast} ${FAMILIES[key] || "training"}`);
+  if (key === "climber") node.classList.add("dots");
+  // Badges side by side shine one after the other.
+  node.classList.add(`late${at % 10}`);
   node.setAttribute("aria-hidden", "true");
+  const patch = element("span", "patch");
+  const said = secret ? "?" : GLYPHS[key] || "?";
+  const length = [...said].length;
+  const glyph = element("span", `glyph g${Math.min(length, 4)}`, said);
+  const shine = element("span", "shine");
+  shine.append(element("span"));
+  patch.append(element("span", "rim"), element("span", "cloth"), element("span", "stitch"), glyph, shine);
+  node.append(patch);
+  for (let k = 0; k < 3; k++) {
+    node.append(drawing(`sparkle k${k}`, 20, "M10 0 L12 8 L20 10 L12 12 L10 20 L8 12 L0 10 L8 8 Z"));
+  }
+  if (def && def.stars) {
+    const stars = element("span", "stars");
+    for (let k = 1; k <= STARS; k++) {
+      stars.append(drawing(k <= (got ? got.tier : 0) ? "won" : "", 24,
+        "M12 2.2l2.95 6.2 6.75.85-4.95 4.7 1.3 6.75L12 17.35 5.95 20.7l1.3-6.75L2.3 9.25l6.75-.85z"));
+    }
+    node.append(stars);
+  }
   return node;
 }
 
@@ -418,11 +471,13 @@ function named(key, tier) {
   return known(name) ? t(name) : key;
 }
 
+// The height of Everest, metres.
+const EVEREST_M = 8849;
+
 // What its tier `tier` (1 the first) takes, in words.
 function takes(def, tier) {
   const at = def.tiers[tier - 1] || 0;
   let words = def.key + "_takes";
-  if (def.key === "lurenberg" && tier >= 2) words = "lurenberg_hour";
   if (def.key === "explorer" && tier >= 2) words = "explorer_all";
   if (def.key === "listenbourg" && at >= 5) words = "listenbourg_all";
   const key = "achievement." + words;
@@ -430,13 +485,15 @@ function takes(def, tier) {
   if (text === undefined) return "";
   // A text about a number chooses its form by it; the others say it as
   // people read it.
-  const n = typeof text === "object" ? at : whole(at);
+  // Everest's, the times its height.
+  const counted = def.key === "everest" ? Math.round(at / EVEREST_M) : at;
+  const n = typeof text === "object" ? counted : whole(at);
   return t(key, { n, km: whole(at), m: whole(at) });
 }
 
 // How far along the next tier the member is, where it is counted.
 function progress(def, next) {
-  const counted = COUNTED.has(def.key) || ((def.key === "sessions" || def.souvenir) && next > 1);
+  const counted = COUNTED.has(def.key) || ((def.key === "sessions" || def.stars) && next > 1);
   const of = def.tiers[Math.max(next, 1) - 1];
   const now = mine.progress.find((p) => p.key === def.key);
   if (!counted || of === undefined || !now) return null;
@@ -462,13 +519,18 @@ function cell(def) {
   const tiers = def.tiers.length;
   const secret = Boolean(def.secret) && !got;
   const item = element("li", got ? "reached" : null);
-  item.append(badge(def.key, Boolean(got), secret));
+  item.append(badge(def.key, got, secret));
   const said = element("div", "said");
   said.append(element("p", "who", secret ? t("achievement.secret") : named(def.key, tier)));
   // What it took; else what it takes, and how far along.
   const next = tier >= tiers ? tier : tier + 1;
   said.append(element("p", "meta", secret ? t("achievement.secret_takes") : takes(def, Math.max(next, 1))));
-  if (tiers > 1 && got) said.append(element("p", "tier", t("profile.tier", { n: tier, of: tiers })));
+  // The col's gold, its own way up.
+  if (def.key === "lurenberg" && !(got && got.gold)) {
+    said.append(element("p", "meta", t("achievement.lurenberg_hour")));
+  }
+  if (got && def.stars) said.append(element("p", "tier", t("profile.stars", { n: tier, of: tiers })));
+  else if (tiers > 1 && got) said.append(element("p", "tier", t("profile.tier", { n: tier, of: tiers })));
   const along = tier < tiers && !secret ? progress(def, next) : null;
   if (along) said.append(element("p", "meta", along));
   if (got) {
@@ -503,7 +565,7 @@ function showAchievements(told) {
   section("showcase").replaceChildren(...mine.showcase.map((key) => {
     const item = element("li", "reached");
     const got = mine.got.find((g) => g.key === key);
-    item.append(badge(key, true, false), element("span", "who", named(key, got ? got.tier : 0)));
+    item.append(badge(key, got, false), element("span", "who", named(key, got ? got.tier : 0)));
     return item;
   }));
   return null;

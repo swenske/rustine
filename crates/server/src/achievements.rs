@@ -2,11 +2,12 @@
 //! the server keeps (what rides add up to and their bests, the sessions
 //! they followed as it judged them, the boards, bravos, proposals and
 //! fitness marks), never from what a game says.
-//! A tier is kept with when it was first reached and never lost; a rider
-//! is measured again when a ride of theirs comes, when they or another
+//! A tier is kept with when it was first reached and never lost, and so
+//! is the gold of the Col du Lurenberg ridden under an hour; a rider is
+//! measured again when a ride of theirs comes, when they or another
 //! member look, and every hour (`maintenance.rs`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 use anyhow::Result;
@@ -82,7 +83,8 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
     };
     let rides = one("SELECT COUNT(*) FROM activities WHERE user_id = ?1")?;
     let km = one("SELECT SUM(distance_m) / 1000.0 FROM activities WHERE user_id = ?1")?;
-    let longest = one("SELECT MAX(distance_m) / 1000.0 FROM activities WHERE user_id = ?1")?;
+    let centuries =
+        one("SELECT COUNT(*) FROM activities WHERE user_id = ?1 AND distance_m >= 100000")?;
     let highest = one("SELECT MAX(climb_m) FROM activities WHERE user_id = ?1")?;
     let climbed = one("SELECT SUM(climb_m) FROM activities WHERE user_id = ?1")?;
     let month = one(
@@ -90,17 +92,12 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
          WHERE user_id = ?1 \
          GROUP BY strftime('%Y-%m', started_at + COALESCE(utc_offset_s, 0), 'unixepoch'))",
     )?;
-    // The col, to its top; under an hour.
-    let col: Option<i64> = conn.query_row(
-        "SELECT MIN(best_s) FROM activities WHERE user_id = ?1 AND room = ?2",
+    // The col, to its top (its gold, under an hour, is `col_under_an_hour`).
+    let lurenberg: f64 = conn.query_row(
+        "SELECT COUNT(*) FROM activities WHERE user_id = ?1 AND room = ?2 AND best_s IS NOT NULL",
         params![user, col_room()],
-        |r| r.get(0),
-    )?;
-    let lurenberg = match col {
-        Some(s) if s < 3600 => 2.0,
-        Some(_) => 1.0,
-        None => 0.0,
-    };
+        |r| r.get::<_, i64>(0),
+    )? as f64;
     // The laps of the velodrome: the whole laps of each ride without a
     // route, on a trainer (not at the keys, nor a power made up), from
     // the distance the server worked out.
@@ -161,8 +158,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
             break;
         }
     }
-    let builder =
-        one("SELECT COUNT(*) FROM proposals WHERE user_id = ?1 AND state = 'published' LIMIT 1")?;
+    let builder = one("SELECT COUNT(*) FROM proposals WHERE user_id = ?1 AND state = 'published'")?;
     let weeks: Vec<i64> = conn
         .prepare("SELECT started_at, COALESCE(utc_offset_s, 0) FROM activities WHERE user_id = ?1")?
         .query_map([user], |r| Ok(week_of(r.get(0)?, r.get(1)?)))?
@@ -178,9 +174,10 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         )?
         .query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let rise = ftps
+    let rises = ftps
         .windows(2)
-        .any(|w| w[1].2 == "rides" && w[1].1 > w[0].1);
+        .filter(|w| w[1].2 == "rides" && w[1].1 > w[0].1)
+        .count() as f64;
     let mut red_zone = 0.0;
     // The best watts held 3 s (`peak_w`; where a ride's seconds are
     // sealed, its 5 s, which it held at least), 20 minutes and an hour: a
@@ -210,7 +207,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         };
         let ftp = ftps.iter().rev().find(|(when, ..)| *when <= at);
         if ftp.is_some_and(|(_, ftp, _)| f64::from(five) >= 1.2 * *ftp as f64) {
-            red_zone = 1.0;
+            red_zone += 1.0;
         }
     }
     // What the trainer was turned with, kilowatt-hours.
@@ -257,29 +254,33 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         "SELECT COUNT(*) FROM bravos b JOIN activities a ON a.id = b.activity_id \
          WHERE a.user_id = ?1",
     )?;
-    // A first place on a board, now or once (lost since).
-    let mut first = one("SELECT COUNT(*) FROM firsts_lost WHERE user_id = ?1 LIMIT 1")?.min(1.0);
-    if first < 1.0 {
-        for room in &finished {
-            let leader: Option<i64> = conn
-                .query_row(
-                    &format!(
-                        "SELECT a.user_id FROM activities a \
-                         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
-                         WHERE a.room = ?1 AND a.best_s IS NOT NULL \
-                         ORDER BY {}, a.started_at LIMIT 1",
-                        crate::db::LAP_KEY
-                    ),
-                    [room],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if leader == Some(user) {
-                first = 1.0;
-                break;
-            }
+    // The routes whose board they led: once (lost since, by its name),
+    // or now.
+    let mut led: BTreeSet<String> = conn
+        .prepare("SELECT DISTINCT route FROM firsts_lost WHERE user_id = ?1")?
+        .query_map([user], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for room in &finished {
+        let leader: Option<(i64, Option<String>)> = conn
+            .query_row(
+                &format!(
+                    "SELECT a.user_id, a.route FROM activities a \
+                     JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                     WHERE a.room = ?1 AND a.best_s IS NOT NULL \
+                     ORDER BY {}, a.started_at LIMIT 1",
+                    crate::db::LAP_KEY
+                ),
+                [room],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((_, route)) = leader.filter(|(leader, _)| *leader == user) {
+            // The velodrome's board: its track's name, as a first place
+            // lost there says it.
+            led.insert(route.unwrap_or_else(|| rustine_net::ride::TRACK_ROUTE.to_string()));
         }
     }
+    let first = led.len() as f64;
     // The fastest up a climb of a route, ever (a tier is never lost).
     let climber = one("SELECT COUNT(*) FROM (SELECT c.room, c.from_m, c.to_m, \
          (SELECT a2.user_id FROM climb_times c2 JOIN activities a2 ON a2.id = c2.activity_id \
@@ -287,8 +288,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
           WHERE c2.room = c.room AND c2.from_m = c.from_m AND c2.to_m = c.to_m \
           ORDER BY c2.time_s, a2.started_at LIMIT 1) AS leader \
          FROM climb_times c JOIN activities a ON a.id = c.activity_id \
-         WHERE a.user_id = ?1 GROUP BY c.room, c.from_m, c.to_m) WHERE leader = ?1")?
-    .min(1.0);
+         WHERE a.user_id = ?1 GROUP BY c.room, c.from_m, c.to_m) WHERE leader = ?1")?;
     // Souvenirs: the rides whose game said it saw each.
     let mut seen: BTreeMap<String, f64> = BTreeMap::new();
     let mut query = conn
@@ -312,7 +312,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::NightRide, rides_that_saw(Key::NightRide)),
         (Key::FirstRide, rides),
         (Key::Kilometres, km),
-        (Key::Century, longest),
+        (Key::Century, centuries),
         (Key::VerticalKm, highest),
         (Key::Everest, climbed),
         (Key::EverestMonth, month),
@@ -328,17 +328,17 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::TrackLaps, track_laps),
         (Key::Explorer, explorer),
         (Key::Pioneer, pioneer),
-        (Key::Builder, builder.min(1.0)),
+        (Key::Builder, builder),
         (Key::Regular, weeks_in_a_row(weeks)),
-        (Key::Test, test.min(1.0)),
+        (Key::Test, test),
         (Key::RedZone, red_zone),
-        (Key::Rise, if rise { 1.0 } else { 0.0 }),
+        (Key::Rise, rises),
         (Key::Peak, f64::from(peak)),
         (Key::TwentyMinutes, f64::from(twenty)),
         (Key::HourPower, f64::from(hour)),
         (Key::Energy, kwh),
         (Key::Sessions, sessions),
-        (Key::OnTarget, on_target.min(1.0)),
+        (Key::OnTarget, on_target),
         (Key::HardMinutes, (hard_s / 60) as f64),
         (Key::PlanDone, crate::training::finished(conn, user)?),
         (Key::Supporter, given),
@@ -348,15 +348,28 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
     ])
 }
 
+/// Whether a rider rode the Col du Lurenberg to its top under an hour:
+/// its badge's gold.
+fn col_under_an_hour(conn: &Connection, user: i64) -> Result<bool> {
+    let best: Option<i64> = conn.query_row(
+        "SELECT MIN(best_s) FROM activities WHERE user_id = ?1 AND room = ?2",
+        params![user, col_room()],
+        |r| r.get(0),
+    )?;
+    Ok(best.is_some_and(|s| s < 3600))
+}
+
 /// What a rider has reached, in the catalogue's order.
 pub fn got(conn: &Connection, user: i64) -> Result<Vec<Got>> {
-    let mut query = conn.prepare("SELECT key, tier, at FROM achievements WHERE user_id = ?1")?;
+    let mut query =
+        conn.prepare("SELECT key, tier, at, gold FROM achievements WHERE user_id = ?1")?;
     let mut all: Vec<Got> = query
         .query_map([user], |r| {
             Ok(Got {
                 key: Key::from_text(&r.get::<_, String>(0)?),
                 tier: r.get::<_, i64>(1)?.clamp(0, 255) as u8,
                 at: r.get(2)?,
+                gold: r.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -369,24 +382,33 @@ pub fn got(conn: &Connection, user: i64) -> Result<Vec<Got>> {
 }
 
 /// Measures a rider again and keeps what they reached since: what that
-/// is, at `now`.
+/// is, at `now`. The col's gold is a step up of its own.
 pub fn update(conn: &Connection, user: i64, now: i64) -> Result<Vec<Got>> {
     let values = measure(conn, user)?;
-    let had: HashMap<Key, u8> = got(conn, user)?
+    let had: HashMap<Key, Got> = got(conn, user)?
         .into_iter()
-        .map(|got| (got.key, got.tier))
+        .map(|got| (got.key, got))
         .collect();
     let mut reached = Vec::new();
     for (key, value) in values {
         let Some(def) = key.def() else { continue };
-        let tier = def.tier(value);
-        if tier > had.get(&key).copied().unwrap_or(0) {
+        let before = had.get(&key);
+        let tier = def.tier(value).max(before.map_or(0, |g| g.tier));
+        let gold = before.is_some_and(|g| g.gold)
+            || (key == Key::Lurenberg && tier > 0 && col_under_an_hour(conn, user)?);
+        if tier > before.map_or(0, |g| g.tier) || gold != before.is_some_and(|g| g.gold) {
             conn.execute(
-                "INSERT INTO achievements (user_id, key, tier, at) VALUES (?1, ?2, ?3, ?4) \
-                 ON CONFLICT(user_id, key) DO UPDATE SET tier = excluded.tier, at = excluded.at",
-                params![user, key.as_str(), i64::from(tier), now],
+                "INSERT INTO achievements (user_id, key, tier, at, gold) VALUES (?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT(user_id, key) DO UPDATE SET tier = excluded.tier, at = excluded.at, \
+                 gold = excluded.gold",
+                params![user, key.as_str(), i64::from(tier), now, gold],
             )?;
-            reached.push(Got { key, tier, at: now });
+            reached.push(Got {
+                key,
+                tier,
+                at: now,
+                gold,
+            });
         }
     }
     Ok(reached)
@@ -533,6 +555,7 @@ mod tests {
             key,
             tier: 1,
             at: 0,
+            gold: false,
         });
         let choice = |keys: &[Key]| Choice {
             showcase: keys.to_vec(),

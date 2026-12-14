@@ -9,9 +9,9 @@ use godot::classes::{GridContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
-use rustine_game::menus::achievements::name;
+use rustine_game::menus::achievements::{name, standing};
 use rustine_game::menus::recap::{Reached, Recap};
-use rustine_game::{tr, trn};
+use rustine_game::trn;
 
 use super::super::Action;
 use super::super::ui::{
@@ -103,16 +103,16 @@ pub fn section(b: &mut Gd<VBoxContainer>, context: &Context, recap: &Recap, head
             for (key, tier) in reached {
                 let mut one = row();
                 one.add_theme_constant_override("separation", 12);
-                one.add_child(&super::achievements::badge(key, true, false, 54.0));
+                let gold = m
+                    .achievements
+                    .mine
+                    .as_ref()
+                    .is_some_and(|mine| mine.got.iter().any(|g| g.key == key && g.gold));
+                one.add_child(&super::achievements::badge(key, tier, gold, false, 60.0));
                 let mut said = column(2);
                 said.add_child(&strong(name(key, tier), 17, TEXT));
-                let tiers = key.def().map_or(1, |def| def.tiers.len());
-                if tiers > 1 {
-                    said.add_child(&word(
-                        &tr!("achievements.tier", n = tier, of = tiers),
-                        13,
-                        ACCENT,
-                    ));
+                if let Some(standing) = standing(key, tier) {
+                    said.add_child(&word(&standing, 13, ACCENT));
                 }
                 one.add_child(&said);
                 badges.add_child(&one);

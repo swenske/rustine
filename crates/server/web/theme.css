@@ -1361,8 +1361,8 @@ div.note p:last-child {
   background: #5b7a4a;
 }
 
-/* What a member achieved: a badge each, a hexagon like the sun of the
-   posters, in the colour of what it is about once reached, grey before. */
+/* What a member achieved: a badge each, in the colour of what it is
+   about and the metal of its tier once reached, grey before. */
 .badges {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -1412,43 +1412,315 @@ div.note p:last-child {
   font-size: 14px;
 }
 
+/* A badge: an embroidered patch the shape of a rustine (the owner's
+   canvas of 2026-12-14, whose game's copy is crates/godot's
+   shaders/badge.gdshader): a rim of the metal of its tier round a cloth
+   of the colour of its family, stitched, tilted as if sewn by hand. A
+   shine sweeps over it once reached, platinum and the legendary sparkle,
+   the legendary's rainbow turns; one done again has its three stars
+   under it. Still for a reader who asks for less motion. */
 .badge {
-  display: grid;
+  --s: 66px;
+  --cloth: #3d6fa8;
+  --metal: linear-gradient(145deg, #a3a6b8 0%, #888ba0 22.5%, #6c6f86 45%, #595c73 72.5%, #45485f 100%);
+  --thread: #9a9db0;
+  --ink: #d4d6e0;
+  --late: 0s;
+  position: relative;
+  display: block;
   flex: none;
-  place-items: center;
-  width: 59px;
-  height: 66px;
-  background: #3d6fa8;
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  color: #f3ead9;
-  font-size: 15px;
+  width: var(--s);
+  height: calc(var(--s) * 1.12);
+}
+
+.badge .patch {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--s);
+  height: var(--s);
+  transform: rotate(-5deg);
+  filter: drop-shadow(0 calc(var(--s) * 0.054) calc(var(--s) * 0.07) rgb(43 45 66 / 28%));
+}
+
+.badge .rim,
+.badge .cloth,
+.badge .stitch,
+.badge .shine {
+  position: absolute;
+}
+
+.badge .rim,
+.badge .shine {
+  inset: 4%;
+  overflow: hidden;
+  border-radius: 32%;
+}
+
+.badge .rim {
+  background: var(--metal);
+}
+
+.badge .cloth {
+  inset: 10%;
+  border-radius: 27%;
+  background:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 7%) 0 2px, rgb(0 0 0 / 0%) 2px 5px),
+    radial-gradient(circle at 32% 26%,
+      color-mix(in srgb, var(--base, var(--cloth)) 62%, #fff) 0%,
+      var(--base, var(--cloth)) 48%,
+      color-mix(in srgb, var(--base, var(--cloth)) 62%, #14162a) 100%);
+}
+
+.badge .stitch {
+  inset: 15%;
+  border: max(1px, calc(var(--s) * 0.018)) dashed var(--thread);
+  border-radius: 22%;
+  opacity: 0.9;
+}
+
+.badge .glyph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  font-size: calc(var(--s) * 0.2);
   font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1;
+  text-shadow: 0 calc(var(--s) * 0.018) 0 rgb(20 22 40 / 30%);
+  white-space: nowrap;
 }
 
-.badge.coral {
-  background: #e8704f;
+.badge .glyph.g1 {
+  font-size: calc(var(--s) * 0.36);
 }
 
-.badge.orange {
-  background: #f4a261;
+.badge .glyph.g2 {
+  font-size: calc(var(--s) * 0.3);
 }
 
-.badge.green {
-  background: #2a9d8f;
+.badge .glyph.g3 {
+  font-size: calc(var(--s) * 0.25);
 }
 
-.badge.red {
-  background: #d94f3d;
+.badge .shine span {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(90deg, rgb(255 255 255 / 0%), rgb(255 255 255 / 78%), rgb(255 255 255 / 0%));
+  transform: translateX(-180%) skewX(-18deg);
+  animation: badge-sweep 4.2s ease-in-out var(--late) infinite;
 }
 
-.badge.violet {
-  background: #8a6cc0;
+/* Badges side by side shine one after the other. */
+.badge.late0 { --late: 0.00s; }
+.badge.late1 { --late: 0.27s; }
+.badge.late2 { --late: 0.54s; }
+.badge.late3 { --late: 0.81s; }
+.badge.late4 { --late: 1.08s; }
+.badge.late5 { --late: 1.35s; }
+.badge.late6 { --late: 1.62s; }
+.badge.late7 { --late: 1.89s; }
+.badge.late8 { --late: 2.16s; }
+.badge.late9 { --late: 2.43s; }
+
+/* The families' cloths. */
+.badge.distance { --cloth: #e8704f; }
+.badge.mountains { --cloth: #dd7f2a; }
+.badge.discovery { --cloth: #2a9d8f; }
+.badge.power { --cloth: #3d6fa8; }
+.badge.training { --cloth: #1f7a8c; }
+.badge.community { --cloth: #c2527f; }
+.badge.climber { --cloth: #d94f3d; }
+.badge.souvenirs { --cloth: #8a6cc0; }
+
+/* The metals: locked (none of these), bronze to the legendary. */
+.badge.m0 .cloth {
+  --base: color-mix(in srgb, var(--cloth) 22%, #4a4d66);
 }
 
-.badge.locked {
-  background: #cfc6b4;
-  color: #fbf5ea;
+.badge.m0 .glyph {
+  opacity: 0.6;
+}
+
+.badge.m0 .shine,
+.badge.m0 .stars {
+  display: none;
+}
+
+.badge.m1 {
+  --metal: linear-gradient(145deg, #f8d6b0 0%, #d0915a 28%, #8a5126 58%, #c98a4b 80%, #f1c08f 100%);
+  --thread: #f3cfa3;
+  --ink: #f3cfa3;
+}
+
+.badge.m2 {
+  --metal: linear-gradient(145deg, #fff 0%, #c9d1da 28%, #7f8b98 58%, #c3ccd6 80%, #f4f7fa 100%);
+  --thread: #eef2f6;
+  --ink: #eef2f6;
+}
+
+.badge.m3 {
+  --metal: linear-gradient(145deg, #fff6c9 0%, #f0c24b 28%, #a8740f 58%, #e5b23a 80%, #fff0b0 100%);
+  --thread: #ffe89a;
+  --ink: #ffe89a;
+}
+
+.badge.m4,
+.badge.m5 {
+  --metal: linear-gradient(145deg, #fff 0%, #e4ebf3 22%, #93a7be 52%, #dbe4ef 76%, #fff 100%);
+  --thread: #fff;
+  --ink: #fff;
+}
+
+/* The legendary's rainbow, a wheel turning under the rim. */
+.badge.m5 .rim::before {
+  position: absolute;
+  top: -30%;
+  left: -30%;
+  width: 160%;
+  height: 160%;
+  background: conic-gradient(#ff5e5e, #ffb347, #ffe66d, #6bdb8f, #4dc9ff, #7a8cff, #d77bff, #ff5e5e);
+  animation: badge-spin 3.2s linear infinite;
+  content: "";
+}
+
+/* The climber's polka dots: the cloth white, the dots and the thread
+   its colour. */
+.badge.dots:not(.m0) .cloth {
+  background:
+    radial-gradient(circle, var(--cloth) 0 30%, rgb(0 0 0 / 0%) 33%) 0 0 / 22% 22%,
+    radial-gradient(circle at 32% 26%, #fff 0%, #fff4ec 55%, #f1ddd2 100%);
+}
+
+.badge.dots:not(.m0) {
+  --thread: var(--cloth);
+  --ink: var(--cloth);
+}
+
+.badge.dots:not(.m0) .glyph {
+  text-shadow: 0 calc(var(--s) * 0.018) 0 rgb(20 22 40 / 12%);
+}
+
+/* Sparkles, in platinum and the legendary. */
+.badge .sparkle {
+  position: absolute;
+  display: none;
+  fill: #fff;
+  filter: drop-shadow(0 0 3px rgb(255 230 150 / 90%));
+  animation: badge-twinkle 2.6s ease-in-out var(--late) infinite;
+}
+
+.badge.m4 .sparkle,
+.badge.m5 .sparkle {
+  display: block;
+}
+
+.badge .sparkle.k0 {
+  top: -2%;
+  left: 78%;
+  width: calc(var(--s) * 0.2);
+  height: calc(var(--s) * 0.2);
+}
+
+.badge .sparkle.k1 {
+  top: 64%;
+  left: -6%;
+  width: calc(var(--s) * 0.14);
+  height: calc(var(--s) * 0.14);
+  animation-delay: calc(var(--late) + 0.8s);
+}
+
+.badge .sparkle.k2 {
+  top: 10%;
+  left: 4%;
+  width: calc(var(--s) * 0.11);
+  height: calc(var(--s) * 0.11);
+  animation-delay: calc(var(--late) + 1.6s);
+}
+
+/* The stars of one done again: under it, in the middle, those earned in
+   gold, the others hollow. */
+.badge .stars {
+  position: absolute;
+  bottom: calc(var(--s) * 0.02);
+  left: 50%;
+  display: flex;
+  gap: calc(var(--s) * 0.008);
+  align-items: flex-end;
+  transform: translateX(-50%);
+}
+
+.badge .stars svg {
+  display: block;
+  overflow: visible;
+  width: calc(var(--s) * 0.25);
+  height: calc(var(--s) * 0.25);
+  fill: #fbf5ea;
+  opacity: 0.8;
+  stroke: #2b2d42;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+  filter: drop-shadow(0 2px 1px rgb(43 45 66 / 25%));
+}
+
+.badge .stars svg:nth-child(2) {
+  width: calc(var(--s) * 0.28);
+  height: calc(var(--s) * 0.28);
+  margin-bottom: calc(var(--s) * 0.025);
+}
+
+.badge .stars svg.won {
+  fill: #ffd166;
+  opacity: 1;
+  filter: drop-shadow(0 0 max(2px, calc(var(--s) * 0.03)) rgb(255 209 102 / 75%)) drop-shadow(0 2px 1px rgb(43 45 66 / 35%));
+}
+
+@keyframes badge-sweep {
+  0% {
+    transform: translateX(-180%) skewX(-18deg);
+  }
+
+  55%,
+  100% {
+    transform: translateX(420%) skewX(-18deg);
+  }
+}
+
+@keyframes badge-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes badge-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1) rotate(45deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge .shine span,
+  .badge .rim::before {
+    animation: none;
+  }
+
+  .badge .sparkle {
+    animation: none;
+    opacity: 0.8;
+  }
 }
 
 /* Those on the card: small, in a row. */
@@ -1467,9 +1739,7 @@ div.note p:last-child {
 }
 
 .badges.shown .badge {
-  width: 34px;
-  height: 38px;
-  font-size: 9px;
+  --s: 40px;
 }
 
 .badges.shown .who {

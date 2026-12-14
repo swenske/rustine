@@ -403,7 +403,16 @@ lightning, falling snow or the night (`activity::Souvenir`, kept with
 the ride, `activities.souvenirs`); a tier kept with when it was first
 reached, never lost;
 measured again when a ride comes, when a rider or another member
-looks, and every hour. Each rider says who sees theirs
+looks, and every hour. A badge is cast in its tier's metal, bronze to
+the legendary (`Def::metal`, `Listed::metals` for the website), but
+one done again, whose three tiers are stars, silver, gold with the
+third (`Def::stars`: the times ridden, led, tested…; the owner's
+canvas of 2026-12-14, with its scales, none to be had all in a
+fortnight); the Col du Lurenberg ridden under an hour is gold from its
+first star (`achievements.gold`, `Got::gold`, kept as a tier is). The
+migration that brought them put each tier kept before on the new
+scales, as what it proved reaches there (a kilometres' first, 100 km,
+let go: measured again, the rider has what they reached). Each rider says who sees theirs
 (`users.achievements_audience`: their accepted followers at first, or
 every member) and puts three on their card (`users.showcase`), which
 every member sees either way (`api/achievements.rs`; whole journeys in

@@ -53,13 +53,20 @@ pub fn count(lang: Lang, key: &str, n: u64, values: &[Value<'_>]) -> String {
 /// What there is to achieve, for the guide: each achievement by its
 /// name with what it takes, in the words the profile's page has
 /// (`js.achievement.*`): its first tier in words, the next ones as
-/// numbers after an arrow where the same words say them; the `souvenirs`
-/// apart, and the secret one stays so.
+/// numbers after an arrow where the same words say them (and the col's
+/// gold, its own way up, after); the `souvenirs` apart, and the secret
+/// one stays so.
 fn achievements(lang: Lang, souvenirs: bool) -> String {
-    use rustine_net::achievements::listed;
+    use rustine_net::achievements::{EVEREST_M, listed};
     let words = |key: &str, at: f64| {
+        // Everest's counts the times its height.
+        let times = if key == "everest_takes" {
+            at / EVEREST_M
+        } else {
+            at
+        };
         let key = format!("js.achievement.{key}");
-        let (whole, n) = (lang.whole(at), at.round().max(0.0) as u64);
+        let (whole, n) = (lang.whole(at), times.round().max(0.0) as u64);
         // A text about a number chooses its form by it; the others say
         // it as people read it.
         let about_a_number = CATALOGUE
@@ -79,7 +86,6 @@ fn achievements(lang: Lang, souvenirs: bool) -> String {
         let name = CATALOGUE.format(lang, &format!("js.achievement.{key}"), &[]);
         // The words of each tier, as the profile's page chooses them.
         let worded = |k: usize, at: f64| match key.as_str() {
-            "lurenberg" if k >= 1 => "lurenberg_hour".to_string(),
             "explorer" if k >= 1 => "explorer_all".to_string(),
             "listenbourg" if at >= 5.0 => "listenbourg_all".to_string(),
             _ => format!("{key}_takes"),
@@ -95,6 +101,9 @@ fn achievements(lang: Lang, souvenirs: bool) -> String {
                 k += 1;
             }
             said.push(takes);
+        }
+        if key == "lurenberg" {
+            said.push(words("lurenberg_hour", 0.0));
         }
         format!(
             "<li><strong>{}</strong> <span>{}</span></li>",
@@ -453,11 +462,23 @@ mod tests {
         // A first tier in words, the next ones as numbers.
         assert!(
             list.contains(
-                "<strong>Kilomètres</strong> <span>100 km en tout. → 1\u{a0}000 → 3\u{a0}400 → \
-                 10\u{a0}000</span>"
+                "<strong>Kilomètres</strong> <span>250 km en tout. → 1\u{a0}000 → 3\u{a0}400 → \
+                 10\u{a0}000 → 40\u{a0}075</span>"
             ),
             "{list}"
         );
+        // One done again, its times; Everest's, the times its height; the
+        // col's gold after its stars.
+        assert!(
+            list.contains("<span>Une sortie de 100 km. → 5 → 20</span>"),
+            "{list}"
+        );
+        assert!(
+            list.contains("<span>La hauteur de l'Everest, 8\u{a0}849 m, en tout. → 26\u{a0}547 →")
+        );
+        assert!(list.contains(
+            "<span>Arriver au sommet du Col du Lurenberg. → 10 → 25 En or dès que tu le montes"
+        ));
         // One thing is said as one.
         assert!(list.contains("<span>Une route du Listenbourg d'un bout à l'autre"));
         assert!(!list.contains(" 1 routes") && !list.contains(" 1 séances"));

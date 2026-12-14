@@ -74,7 +74,11 @@ for it all round, the scroll reaching as far out of its place; what is
 typed is not counted, the field showing it, but what the forms make
 of it is, `Menus::forms_say`: a button built greyed while its fields
 were empty would stay so; a password's field and its eye,
-`ui::password_field`, the eye drawn in lines): an
+`ui::password_field`, the eye drawn in lines; an achievement's badge,
+`screens/achievements.rs`' `badge`, an embroidered patch drawn by
+`shaders/badge.gdshader` in two rectangles either side of its glyph,
+its colours made the window's where it mixes light as light, the
+climber's mountain drawn, the fonts having none): an
 account's pages under a bar of tabs (home, routes, rides, community,
 locker:
 `menus/tabs.rs` in `crates/game`, `screens/bar.rs`; a page wider than

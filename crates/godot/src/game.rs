@@ -813,6 +813,7 @@ impl INode3D for RustineGame {
         // (`kept_by_threads_is_let_go_at_exit`).
         crate::flags::forget();
         crate::menus::screens::avatar::forget();
+        crate::menus::screens::achievements::forget();
         crate::menus::screens::loading::forget();
         crate::menus::splash::forget();
         if let Some(tray) = &self.tray {
@@ -3343,6 +3344,7 @@ impl RustineGame {
         }
         crate::flags::forget();
         crate::menus::screens::avatar::forget();
+        crate::menus::screens::achievements::forget();
         crate::menus::screens::loading::forget();
         crate::menus::splash::forget();
     }

@@ -2,7 +2,7 @@
 //! from their rides, shown on their card, the rest to whom they let.
 
 use axum::http::StatusCode;
-use rustine_net::achievements::{Audience, Choice, Key, Mine, Shown};
+use rustine_net::achievements::{Audience, Choice, Key, Metal, Mine, Shown};
 use rustine_net::activity::{NewActivity, Samples, Source};
 use rustine_net::api::{ErrorCode, ServerInfo, Session};
 use serde_json::json;
@@ -75,7 +75,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     assert_eq!(none.audience, Audience::Followers);
 
     // A hundred kilometres, a thousand metres up, three hours at 200 W:
-    // six reached at once.
+    // five reached at once (not the kilometres', whose first is 250 km).
     let (status, _) = server
         .call(
             "POST",
@@ -89,7 +89,6 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     let keys: Vec<Key> = mine.got.iter().map(|g| g.key).collect();
     for key in [
         Key::FirstRide,
-        Key::Kilometres,
         Key::Century,
         Key::VerticalKm,
         Key::TwentyMinutes,
@@ -97,6 +96,11 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     ] {
         assert!(keys.contains(&key), "{key:?} in {keys:?}");
     }
+    assert!(!keys.contains(&Key::Kilometres));
+    // A ride of a hundred kilometres: the centurion's first star, in
+    // silver.
+    let century = mine.got.iter().find(|g| g.key == Key::Century).unwrap();
+    assert_eq!((century.tier, century.metal()), (1, Metal::Silver));
     // Not 300 W for three seconds, nor a kilowatt-hour: 0.6.
     assert!(!keys.contains(&Key::Peak) && !keys.contains(&Key::Energy));
     assert!(!keys.contains(&Key::Everest));
@@ -123,7 +127,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
         vec![Key::Century, Key::Century],
         vec![
             Key::FirstRide,
-            Key::Kilometres,
+            Key::TwentyMinutes,
             Key::Century,
             Key::VerticalKm,
         ],
@@ -146,7 +150,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     assert_eq!(seen.all, None);
     // She lets every member see them: all of them.
     choose(vec![Key::Century], Audience::Everyone).await;
-    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 6);
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 5);
     // Back to her followers: Tom follows her, she says yes.
     choose(vec![Key::Century], Audience::Followers).await;
     assert_eq!(server.shown(&tom, "lea").await.all, None);
@@ -166,7 +170,7 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
             Some(json!({})),
         )
         .await;
-    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 6);
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 5);
 
     // Nobody of that name.
     let (status, _) = server
@@ -220,11 +224,79 @@ async fn what_a_ride_saw_is_a_souvenir_as_its_game_said() {
 }
 
 #[tokio::test]
+async fn the_col_counts_its_climbs_and_is_gold_under_an_hour() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let json = rustine_world::listenbourg::col_du_lurenberg();
+    let length = rustine_world::Route::summary(&json).unwrap().length;
+    // The col to its top in `minutes`.
+    let climb = |id: u32, minutes: u32| {
+        let metres = length as u32 + 20;
+        let cms = metres * 100 / (minutes * 60);
+        let seconds = metres * 100 / cms + 2;
+        let count = seconds as usize;
+        NewActivity {
+            title: rustine_world::listenbourg::NAME.to_string(),
+            route: Some(rustine_world::listenbourg::NAME.to_string()),
+            country: Some(rustine_world::LISTENBOURG.to_string()),
+            route_length_m: Some(length.round() as u32),
+            route_from_m: None,
+            samples: Samples {
+                distance_dm: (0..seconds)
+                    .map(|k| (k * cms / 10).min(metres * 10))
+                    .collect(),
+                speed_cms: vec![cms as u16; count],
+                power_w: vec![230; count],
+                cadence_rpm: vec![80; count],
+                altitude_dm: Vec::new(),
+                ..Samples::default()
+            },
+            ..a_long_climb(id, crate::db::now() - 20_000 * i64::from(id))
+        }
+    };
+    let post = |ride: NewActivity| {
+        let token = lea.token.clone();
+        let server = &server;
+        async move {
+            let (status, _) = server
+                .call(
+                    "POST",
+                    "/activities",
+                    Some(&token),
+                    Some(serde_json::to_value(ride).unwrap()),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+    };
+    // An hour and a half up: its first star, in silver.
+    post(climb(1, 90)).await;
+    let col = |mine: &Mine| *mine.got.iter().find(|g| g.key == Key::Lurenberg).unwrap();
+    let first = col(&server.mine(&lea).await);
+    assert_eq!(
+        (first.tier, first.gold, first.metal()),
+        (1, false, Metal::Silver)
+    );
+    // Then 50 minutes: a climb more, short of the second star, and its
+    // gold, kept.
+    post(climb(2, 50)).await;
+    let mine = server.mine(&lea).await;
+    let climbs = mine.progress.iter().find(|p| p.key == Key::Lurenberg);
+    assert_eq!(climbs.map(|p| p.value), Some(2.0));
+    let gold = col(&mine);
+    assert_eq!((gold.tier, gold.gold, gold.metal()), (1, true, Metal::Gold));
+    assert!(gold.at >= first.at);
+    // Asked again, nothing new.
+    assert_eq!(col(&server.mine(&lea).await), gold);
+}
+
+#[tokio::test]
 async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
     let server = open_server();
     let admin = server.admin().await;
     let lea = server.player(&admin, "lea").await;
-    // On the track (no route): 70 whole laps, then 42.9 (a warm-up kept,
+    // On the track (no route): 160 whole laps, then 42.9 (a warm-up kept,
     // its last lap not done); the long climb, on a route, counts none,
     // nor do 40 laps ridden at the keys.
     let track = |id: u32, metres: u32| {
@@ -246,7 +318,7 @@ async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
         }
     };
     for ride in [
-        track(1, 17_500),
+        track(1, 40_000),
         track(2, 10_725),
         a_long_climb(3, crate::db::now() - 100_000),
         NewActivity {
@@ -266,7 +338,7 @@ async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
     }
     let mine = server.mine(&lea).await;
     let laps = mine.progress.iter().find(|p| p.key == Key::TrackLaps);
-    assert_eq!(laps.map(|p| p.value), Some(112.0));
+    assert_eq!(laps.map(|p| p.value), Some(202.0));
     let got = mine.got.iter().find(|g| g.key == Key::TrackLaps);
     assert_eq!(got.map(|g| g.tier), Some(1));
 }
@@ -363,10 +435,13 @@ async fn the_power_held_and_the_energy_made_on_a_trainer_are_counted() {
     // The best hour holds the twenty minutes: 220 W.
     assert_eq!(value(Key::HourPower), Some(220.0));
     assert_eq!(tier(Key::HourPower), Some(2));
-    // 2 235 kJ and 2 160 kJ: 1.22 kWh, the first tier.
+    // 2 235 kJ and 2 160 kJ: 1.22 kWh, short of the first tier's 2.
     let kwh = value(Key::Energy).unwrap();
     assert!((1.2..1.25).contains(&kwh), "{kwh}");
-    assert_eq!(tier(Key::Energy), Some(1));
+    assert_eq!(tier(Key::Energy), None);
+    // The toaster in gold: two machines a metal.
+    let peak = mine.got.iter().find(|g| g.key == Key::Peak).unwrap();
+    assert_eq!(peak.metal(), Metal::Gold);
 
     // Rides kept before their peak was worked out get it, where the
     // server reads their seconds (the trainer's two)…

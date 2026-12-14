@@ -282,38 +282,38 @@ pub fn takes(key: Key, tier: u8) -> String {
         .and_then(|def| def.tiers.get(usize::from(tier.max(1)) - 1).copied())
         .unwrap_or(0.0);
     let n = whole(at);
-    let m = whole(rustine_net::achievements::EVEREST_M);
+    let everest = rustine_net::achievements::EVEREST_M;
+    let times = (at / everest).round() as u64;
     match key {
         Key::FirstRide => t("achievements.first_ride_takes").to_string(),
         Key::Kilometres => tr!("achievements.kilometres_takes", km = n),
-        Key::Century => tr!("achievements.century_takes", km = n),
+        Key::Century => trn!("achievements.century_takes", at as u64),
         Key::VerticalKm => tr!("achievements.vertical_km_takes", m = n),
-        Key::Everest => tr!("achievements.everest_takes", m = m),
-        Key::EverestMonth => tr!("achievements.everest_month_takes", m = m),
-        Key::Everesting => tr!("achievements.everesting_takes", m = m),
-        Key::Lurenberg if tier >= 2 => t("achievements.lurenberg_hour").to_string(),
-        Key::Lurenberg => t("achievements.lurenberg_takes").to_string(),
+        Key::Everest => trn!("achievements.everest_takes", times, m = n),
+        Key::EverestMonth => tr!("achievements.everest_month_takes", m = n),
+        Key::Everesting => tr!("achievements.everesting_takes", m = whole(everest)),
+        Key::Lurenberg => trn!("achievements.lurenberg_takes", at as u64),
         Key::TrackLaps => tr!("achievements.track_laps_takes", n = n),
         Key::Explorer if tier >= 2 => t("achievements.explorer_all").to_string(),
         Key::Explorer => t("achievements.explorer_takes").to_string(),
         Key::Pioneer => t("achievements.pioneer_takes").to_string(),
-        Key::Builder => t("achievements.builder_takes").to_string(),
+        Key::Builder => trn!("achievements.builder_takes", at as u64),
         Key::Regular => tr!("achievements.regular_takes", n = n),
-        Key::Test => t("achievements.test_takes").to_string(),
-        Key::RedZone => t("achievements.red_zone_takes").to_string(),
-        Key::Rise => t("achievements.rise_takes").to_string(),
+        Key::Test => trn!("achievements.test_takes", at as u64),
+        Key::RedZone => trn!("achievements.red_zone_takes", at as u64),
+        Key::Rise => trn!("achievements.rise_takes", at as u64),
         Key::Peak => tr!("achievements.peak_takes", n = n),
         Key::TwentyMinutes => tr!("achievements.twenty_minutes_takes", n = n),
         Key::HourPower => tr!("achievements.hour_power_takes", n = n),
         Key::Energy => tr!("achievements.energy_takes", n = n),
         Key::Sessions => trn!("achievements.sessions_takes", at as u64),
-        Key::OnTarget => t("achievements.on_target_takes").to_string(),
+        Key::OnTarget => trn!("achievements.on_target_takes", at as u64),
         Key::HardMinutes => tr!("achievements.hard_minutes_takes", n = n),
         Key::PlanDone => trn!("achievements.plan_done_takes", at as u64),
         Key::Supporter => tr!("achievements.supporter_takes", n = n),
         Key::Popular => tr!("achievements.popular_takes", n = n),
-        Key::First => t("achievements.first_takes").to_string(),
-        Key::Climber => t("achievements.climber_takes").to_string(),
+        Key::First => trn!("achievements.first_takes", at as u64),
+        Key::Climber => trn!("achievements.climber_takes", at as u64),
         Key::Listenbourg if at >= 5.0 => t("achievements.listenbourg_all").to_string(),
         Key::Listenbourg => trn!("achievements.listenbourg_takes", at as u64),
         Key::Rainbow => trn!("achievements.rainbow_takes", at as u64),
@@ -326,11 +326,14 @@ pub fn takes(key: Key, tier: u8) -> String {
 }
 
 /// How far along the next tier one is, when it is counted (kilometres,
-/// metres, weeks, bravos, the best watts, kilowatt-hours): `now / of`.
+/// metres, weeks, bravos, the best watts, kilowatt-hours; the times one
+/// done again was, once its first star is had): `now / of`.
 pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
+    let def = key.def()?;
     let counted = matches!(
         key,
         Key::Kilometres
+            | Key::VerticalKm
             | Key::TrackLaps
             | Key::Everest
             | Key::EverestMonth
@@ -343,13 +346,8 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             | Key::TwentyMinutes
             | Key::HourPower
             | Key::Energy
-    ) || (matches!(key, Key::Sessions) && next_tier > 1)
-        || (key.souvenir().is_some() && next_tier > 1);
-    let of = key
-        .def()?
-        .tiers
-        .get(usize::from(next_tier.max(1)) - 1)
-        .copied()?;
+    ) || ((def.stars || key == Key::Sessions) && next_tier > 1);
+    let of = def.tiers.get(usize::from(next_tier.max(1)) - 1).copied()?;
     counted.then(|| {
         tr!(
             "achievements.progress",
@@ -357,6 +355,29 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             of = whole(of)
         )
     })
+}
+
+/// Where one stands, under its name: its stars, or its tier, where it
+/// has more than one.
+pub fn standing(key: Key, tier: u8) -> Option<String> {
+    let def = key.def()?;
+    if def.stars {
+        Some(trn!("achievements.stars", tier, of = def.tiers.len()))
+    } else {
+        (def.tiers.len() > 1).then(|| tr!("achievements.tier", n = tier, of = def.tiers.len()))
+    }
+}
+
+/// One reached since the player last looked, by name: with its stars,
+/// or its tier, where it has more than one.
+pub fn named_new(key: Key, tier: u8) -> String {
+    match key.def() {
+        Some(def) if def.stars => trn!("achievements.new_stars", tier, name = name(key, tier)),
+        Some(def) if def.tiers.len() > 1 => {
+            tr!("achievements.new_tier", name = name(key, tier), n = tier)
+        }
+        _ => name(key, tier).to_string(),
+    }
 }
 
 /// What a page shows of one: reached (how far up), or not yet.
@@ -395,16 +416,41 @@ mod tests {
     fn what_each_takes_is_worded_and_counted() {
         // Tests read French.
         assert_eq!(takes(Key::Kilometres, 2), "1\u{a0}000 km en tout.");
+        // One done again counts the times, once its first star is had.
+        assert_eq!(takes(Key::Century, 1), "Une sortie de 100 km.");
+        assert_eq!(takes(Key::Century, 3), "20 sorties de 100 km.");
+        assert_eq!(progress(Key::Century, 0.0, 1), None);
+        assert_eq!(progress(Key::Century, 7.0, 3).as_deref(), Some("7 / 20"));
+        assert_eq!(
+            takes(Key::Everest, 2),
+            "3 fois la hauteur de l'Everest, 26\u{a0}547 m, en tout."
+        );
+        assert_eq!(
+            standing(Key::Century, 2).as_deref(),
+            Some("2 étoiles sur 3")
+        );
+        assert_eq!(
+            standing(Key::Century, 1).as_deref(),
+            Some("Une étoile sur 3")
+        );
+        assert_eq!(
+            standing(Key::Kilometres, 2).as_deref(),
+            Some("Palier 2 sur 5")
+        );
+        assert_eq!(standing(Key::Pioneer, 1), None);
+        assert_eq!(named_new(Key::Storm, 2), "Sous l'orage (2 étoiles)");
+        assert_eq!(named_new(Key::Kilometres, 3), "Kilomètres (palier 3)");
         assert_eq!(
             progress(Key::Kilometres, 6240.7, 4).as_deref(),
             Some("6\u{a0}240 / 10\u{a0}000")
         );
-        assert_eq!(progress(Key::Century, 50.0, 1), None, "reached or not");
+        assert_eq!(progress(Key::Pioneer, 0.0, 1), None, "reached or not");
         let mine = Mine {
             got: vec![Got {
                 key: Key::Century,
                 tier: 1,
                 at: 10,
+                gold: false,
             }],
             progress: vec![Progress {
                 key: Key::Kilometres,
@@ -422,9 +468,9 @@ mod tests {
         assert!(shown.iter().any(|s| s.key == Key::Everesting && s.secret));
         // A souvenir: rides that saw it, counted once the first is had.
         assert_eq!(takes(Key::Rainbow, 1), "Une sortie sous un arc-en-ciel.");
-        assert_eq!(takes(Key::Rainbow, 2), "10 sorties sous un arc-en-ciel.");
+        assert_eq!(takes(Key::Rainbow, 2), "5 sorties sous un arc-en-ciel.");
         assert_eq!(progress(Key::Rainbow, 0.0, 1), None);
-        assert_eq!(progress(Key::Rainbow, 3.0, 2).as_deref(), Some("3 / 10"));
+        assert_eq!(progress(Key::Rainbow, 3.0, 2).as_deref(), Some("3 / 5"));
     }
 
     #[test]
@@ -437,6 +483,7 @@ mod tests {
                 key: Key::FirstRide,
                 tier: 1,
                 at: 100,
+                gold: false,
             }],
             ..Mine::default()
         });
@@ -453,7 +500,12 @@ mod tests {
             achievements_seen: 100,
             ..Config::default()
         };
-        let got = |key, tier, at| Got { key, tier, at };
+        let got = |key, tier, at| Got {
+            key,
+            tier,
+            at,
+            gold: false,
+        };
         menus.achievements.mine = Some(Mine {
             got: vec![
                 got(Key::FirstRide, 1, 50),

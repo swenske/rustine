@@ -1518,30 +1518,43 @@ impl Menus {
                 self.ending = true;
             }
             "achievements" => {
-                // Léa, a few reached, the rest on their way.
+                // Léa, a few reached, the rest on their way: every metal,
+                // the stars, the col's gold and the climber's dots.
                 use rustine_net::achievements::{Audience, Got, Key, Mine, Progress};
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
-                let got = |key, tier| Got { key, tier, at: 1 };
+                let got = |key, tier| Got {
+                    key,
+                    tier,
+                    at: 1,
+                    gold: false,
+                };
                 let along = |key, value| Progress { key, value };
                 self.achievements.mine = Some(Mine {
                     got: vec![
                         got(Key::FirstRide, 1),
-                        got(Key::Kilometres, 2),
-                        got(Key::Century, 1),
+                        got(Key::Kilometres, 5),
+                        got(Key::Century, 2),
                         got(Key::VerticalKm, 1),
-                        got(Key::Lurenberg, 1),
+                        got(Key::Everest, 3),
+                        Got {
+                            gold: true,
+                            ..got(Key::Lurenberg, 1)
+                        },
                         got(Key::TrackLaps, 1),
+                        got(Key::Regular, 4),
                         got(Key::Supporter, 1),
                         got(Key::Peak, 6),
+                        got(Key::Climber, 3),
                         got(Key::Rainbow, 1),
                         got(Key::NightRide, 2),
                     ],
                     progress: vec![
-                        along(Key::Kilometres, 2140.0),
+                        along(Key::Kilometres, 41_200.0),
+                        along(Key::Century, 7.0),
                         along(Key::TrackLaps, 340.0),
                         along(Key::Everest, 6240.0),
                         along(Key::EverestMonth, 3100.0),

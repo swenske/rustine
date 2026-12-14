@@ -350,7 +350,7 @@ community_1 = "Dans l'onglet Communauté, cherche un membre par son nom et deman
 community_2 = "Chaque parcours a son classement : le meilleur tour de chacun sur home-trainer, sur 90 jours et depuis le début, et le meilleur temps de chaque montée, dont le plus rapide a son nom peint sur la route ; le vélodrome aussi, dont le grand écran, en face des tribunes, montre tes tours et les meilleurs temps. Tu peux noter un parcours, proposer une trace GPX pour qu'elle devienne un parcours, et signaler depuis le mode photo ce qui cloche sur une route."
 people_alt = "L'onglet Communauté"
 achievements_t = "Les hauts faits"
-achievements_1 = "Les hauts faits sont tirés de ce que le serveur garde de tes sorties, jamais de ce qu'un jeu affirme, sauf les souvenirs (un arc-en-ciel, une étoile filante…). Plusieurs ont des paliers. Tu en mets trois sur ta carte ; les autres sont vus de tes abonnés, ou de tous les membres si tu le choisis."
+achievements_1 = "Les hauts faits sont tirés de ce que le serveur garde de tes sorties, jamais de ce qu'un jeu affirme, sauf les souvenirs (un arc-en-ciel, une étoile filante…). Plusieurs ont des paliers, du bronze au légendaire ; ceux qu'on refait gagnent jusqu'à trois étoiles. Tu en mets trois sur ta carte ; les autres sont vus de tes abonnés, ou de tous les membres si tu le choisis."
 achievements_alt = "La page des hauts faits"
 achievements_souvenirs = "Souvenirs"
 keys_t = "Clavier et manettes"
@@ -749,6 +749,7 @@ feed_ride = "{name} · {ride}"
 bravo = "Bravo · {n}"
 bravo_given = "Bravo ! · {n}"
 tier = "Palier {n} sur {of}"
+stars = { one = "Une étoile sur {of}", other = "{n} étoiles sur {of}" }
 progress = "{now} / {of}"
 reached = "Atteint le {date}"
 on_card = "Sur ma carte"
@@ -766,17 +767,17 @@ first_ride_takes = "Ta première sortie gardée."
 kilometres = "Kilomètres"
 kilometres_takes = "{km} km en tout."
 century = "Centurion"
-century_takes = "{km} km en une sortie."
+century_takes = { one = "Une sortie de 100 km.", other = "{n} sorties de 100 km." }
 vertical_km = "Kilomètre vertical"
 vertical_km_takes = "{m} m de dénivelé en une sortie."
 everest = "Everest"
-everest_takes = "La hauteur de l'Everest, {m} m, en tout."
+everest_takes = { one = "La hauteur de l'Everest, {m} m, en tout.", other = "{n} fois la hauteur de l'Everest, {m} m, en tout." }
 everest_month = "Un Everest par mois"
 everest_month_takes = "{m} m de dénivelé en un mois."
 everesting = "Everesting"
 everesting_takes = "{m} m de dénivelé en une seule sortie."
 lurenberg = "Lurenberg"
-lurenberg_takes = "Arriver au sommet du Col du Lurenberg."
+lurenberg_takes = { one = "Arriver au sommet du Col du Lurenberg.", other = "{n} montées du Col du Lurenberg jusqu'au sommet." }
 listenbourg = "Routes du Listenbourg"
 listenbourg_takes = { one = "Une route du Listenbourg d'un bout à l'autre : le Col du Lurenberg, le Col du Firn, le Grand Erg, le Glutberg ou la Voie céleste.", other = "{n} routes du Listenbourg d'un bout à l'autre." }
 track_laps = "Pistard"
@@ -786,15 +787,15 @@ explorer_takes = "Tous les parcours partagés d'un pays, d'un bout à l'autre."
 pioneer = "Pionnier"
 pioneer_takes = "Le premier membre à rouler un parcours partagé d'un bout à l'autre."
 builder = "Bâtisseur"
-builder_takes = "Une de tes traces est devenue un parcours."
+builder_takes = { one = "Une de tes traces est devenue un parcours.", other = "{n} de tes traces sont devenues des parcours." }
 regular = "Assidu"
 regular_takes = "{n} semaines d'affilée avec au moins une sortie."
 test = "Le test"
-test_takes = "Le test FTP guidé, jusqu'au bout."
+test_takes = { one = "Le test FTP guidé, jusqu'au bout.", other = "{n} tests FTP guidés, jusqu'au bout." }
 red_zone = "Zone rouge"
-red_zone_takes = "Cinq minutes à 120 % de ta FTP."
+red_zone_takes = { one = "Cinq minutes à 120 % de ta FTP.", other = "{n} sorties avec cinq minutes à 120 % de ta FTP." }
 rise = "Ça monte"
-rise_takes = "Une FTP plus haute, prise de ce que disent tes sorties."
+rise_takes = { one = "Une FTP plus haute, prise de ce que disent tes sorties.", other = "{n} hausses de ta FTP, prises de ce que disent tes sorties." }
 peak = "Coup de jus"
 peak_takes = "{n} W tenus trois secondes, sur home-trainer."
 peak_1 = "Mixeur"
@@ -814,7 +815,7 @@ energy_takes = "{n} kWh produits à la force des jambes, sur home-trainer."
 sessions = "À l'entraînement"
 sessions_takes = { one = "Une séance roulée aux quatre cinquièmes au moins.", other = "{n} séances roulées chacune aux quatre cinquièmes au moins." }
 on_target = "Pile dans la cible"
-on_target_takes = "Une séance tenue à 95 % sur 20 minutes au moins, sans ERG."
+on_target_takes = { one = "Une séance tenue à 95 % sur 20 minutes au moins, sans ERG.", other = "{n} séances tenues à 95 % sur 20 minutes au moins, sans ERG." }
 hard_minutes = "Minutes dures"
 hard_minutes_takes = "{n} minutes d'effort au seuil ou au-dessus en séance, à ta FTP du jour."
 plan_done = "Programme bouclé"
@@ -824,9 +825,9 @@ supporter_takes = "{n} bravos donnés."
 popular = "Populaire"
 popular_takes = "{n} bravos reçus."
 first = "En tête"
-first_takes = "Une première place au classement d'un parcours."
+first_takes = { one = "Une première place au classement d'un parcours.", other = "La première place au classement de {n} parcours." }
 climber = "Grimpeur"
-climber_takes = "Le plus rapide d'une montée, un jour : le maillot à pois au Vestiaire."
+climber_takes = { one = "Le plus rapide d'une montée, un jour : le maillot à pois au Vestiaire.", other = "Le plus rapide de {n} montées, un jour ou l'autre." }
 rainbow = "Arc-en-ciel"
 rainbow_takes = { one = "Une sortie sous un arc-en-ciel.", other = "{n} sorties sous un arc-en-ciel." }
 shooting_star = "Étoile filante"
@@ -837,7 +838,7 @@ snowfall = "Flocons"
 snowfall_takes = { one = "Rouler sous la neige qui tombe.", other = "{n} sorties sous la neige." }
 night_ride = "Oiseau de nuit"
 night_ride_takes = { one = "Dix minutes de nuit noire dans une sortie.", other = "{n} sorties avec dix minutes de nuit noire." }
-lurenberg_hour = "Monter le Col du Lurenberg en moins d'une heure."
+lurenberg_hour = "En or dès que tu le montes en moins d'une heure."
 explorer_all = "Tous les parcours partagés, d'un bout à l'autre."
 listenbourg_all = "Les cinq routes du Listenbourg d'un bout à l'autre."
 secret = "Secret"

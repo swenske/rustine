@@ -291,7 +291,9 @@ async fn a_member_finds_their_profile_on_the_website() {
     let listed: Vec<Listed> = serde_json::from_slice(&listed.body).unwrap();
     assert_eq!(listed.len(), CATALOGUE.len());
     assert_eq!(listed[1].key, Key::Kilometres);
-    assert_eq!(listed[1].tiers, [100.0, 1000.0, 3400.0, 10_000.0]);
+    assert_eq!(listed[1].tiers, [250.0, 1000.0, 3400.0, 10_000.0, 40_075.0]);
+    assert_eq!(listed[1].metals, [1, 2, 3, 4, 5]);
+    assert!(listed[2].stars);
     // No picture yet: her initial stays.
     let picture = server
         .request("GET", "/api/v1/riders/lea/avatar", &hers, None)

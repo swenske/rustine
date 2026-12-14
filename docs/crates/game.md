@@ -167,8 +167,12 @@ the riders a page shows are asked for once a session each, drawn round
 `menus/achievements.rs` is what the rider achieves
 (`Screen::Achievements`, from the profile, on a server that says
 `achievements`; `crates/godot`'s `screens/achievements.rs`): a badge
-each, a hexagon in the colour of its group once reached (its tier
-under it), grey with how far along before; who sees them; three to
+each, an embroidered patch (`shaders/badge.gdshader`, the website's
+`.badge` its copy) whose cloth is the colour of its family and rim the
+metal of its tier once reached, a shine sweeping over it, sparkles in
+platinum, the legendary's rainbow turning, and the three stars of one
+done again under it (its tier, or its stars, said under its name,
+`standing`), grey with how far along before; who sees them; three to
 put on the card, which shows them to the other members. Asked for once
 a session and again when a ride reached the server; what was reached
 since the player last looked carries a red dot

@@ -344,7 +344,7 @@ community_1 = "In the Community tab, look a member up by name and ask to follow 
 community_2 = "Each route has its board: everyone's best lap on a trainer, over 90 days and since the beginning, and the best time up each climb, whose fastest rider has their name painted on the road; the velodrome too, whose big screen, opposite the stand, shows your laps and the best times. You can rate a route, propose a GPX track to be made into a route, and report from the photo mode what is wrong on a road."
 people_alt = "The Community tab"
 achievements_t = "Achievements"
-achievements_1 = "Achievements are worked out from what the server keeps of your rides, never from what a game claims, except the souvenirs (a rainbow, a shooting star…). Several have tiers. You put three on your card; the others are seen by your followers, or by every member if you choose so."
+achievements_1 = "Achievements are worked out from what the server keeps of your rides, never from what a game claims, except the souvenirs (a rainbow, a shooting star…). Several have tiers, from bronze to legendary; those done again earn up to three stars. You put three on your card; the others are seen by your followers, or by every member if you choose so."
 achievements_alt = "The achievements page"
 achievements_souvenirs = "Souvenirs"
 keys_t = "Keyboard and controllers"
@@ -743,6 +743,7 @@ feed_ride = "{name} · {ride}"
 bravo = "Kudos · {n}"
 bravo_given = "Kudos given · {n}"
 tier = "Tier {n} of {of}"
+stars = { one = "One star of {of}", other = "{n} stars of {of}" }
 progress = "{now} / {of}"
 reached = "Reached on {date}"
 on_card = "On my card"
@@ -760,17 +761,17 @@ first_ride_takes = "Your first ride kept."
 kilometres = "Kilometres"
 kilometres_takes = "{km} km in all."
 century = "Century"
-century_takes = "{km} km in one ride."
+century_takes = { one = "A ride of 100 km.", other = "{n} rides of 100 km." }
 vertical_km = "Vertical kilometre"
 vertical_km_takes = "{m} m of climbing in one ride."
 everest = "Everest"
-everest_takes = "The height of Everest, {m} m, in all."
+everest_takes = { one = "The height of Everest, {m} m, in all.", other = "{n} times the height of Everest, {m} m, in all." }
 everest_month = "An Everest a month"
 everest_month_takes = "{m} m of climbing in a month."
 everesting = "Everesting"
 everesting_takes = "{m} m of climbing in a single ride."
 lurenberg = "Lurenberg"
-lurenberg_takes = "Reach the top of the Col du Lurenberg."
+lurenberg_takes = { one = "Reach the top of the Col du Lurenberg.", other = "{n} climbs of the Col du Lurenberg to its top." }
 listenbourg = "Roads of Listenbourg"
 listenbourg_takes = { one = "A road of Listenbourg ridden whole: the Col du Lurenberg, the Col du Firn, the Grand Erg, the Glutberg or the Voie céleste.", other = "{n} roads of Listenbourg ridden whole." }
 track_laps = "Track rider"
@@ -780,15 +781,15 @@ explorer_takes = "Every shared route of a country, end to end."
 pioneer = "Pioneer"
 pioneer_takes = "The first member to ride a shared route end to end."
 builder = "Builder"
-builder_takes = "One of your tracks became a route."
+builder_takes = { one = "One of your tracks became a route.", other = "{n} of your tracks became routes." }
 regular = "Regular"
 regular_takes = "{n} weeks in a row with at least one ride."
 test = "The test"
-test_takes = "The guided FTP test, to the end."
+test_takes = { one = "The guided FTP test, to the end.", other = "{n} guided FTP tests, to the end." }
 red_zone = "Red zone"
-red_zone_takes = "Five minutes at 120 % of your FTP."
+red_zone_takes = { one = "Five minutes at 120 % of your FTP.", other = "{n} rides with five minutes at 120 % of your FTP." }
 rise = "Going up"
-rise_takes = "A higher FTP, taken from what your rides say."
+rise_takes = { one = "A higher FTP, taken from what your rides say.", other = "{n} rises of your FTP, taken from what your rides say." }
 peak = "Power surge"
 peak_takes = "{n} W held for three seconds, on a trainer."
 peak_1 = "Blender"
@@ -808,7 +809,7 @@ energy_takes = "{n} kWh made by your legs, on a trainer."
 sessions = "In training"
 sessions_takes = { one = "A session ridden four fifths through at least.", other = "{n} sessions, each ridden four fifths through at least." }
 on_target = "Bang on target"
-on_target_takes = "A session held 95 % of the time over 20 minutes at least, without ERG."
+on_target_takes = { one = "A session held 95 % of the time over 20 minutes at least, without ERG.", other = "{n} sessions held 95 % of the time over 20 minutes at least, without ERG." }
 hard_minutes = "Hard minutes"
 hard_minutes_takes = "{n} minutes of efforts at threshold or above in sessions, at your FTP of the day."
 plan_done = "Plan completed"
@@ -818,9 +819,9 @@ supporter_takes = "{n} bravos given."
 popular = "Popular"
 popular_takes = "{n} bravos received."
 first = "In the lead"
-first_takes = "A first place on a route's board."
+first_takes = { one = "A first place on a route's board.", other = "The first place on the boards of {n} routes." }
 climber = "Climber"
-climber_takes = "The fastest up a climb, once: the polka-dot jersey in the locker room."
+climber_takes = { one = "The fastest up a climb, once: the polka-dot jersey in the locker room.", other = "The fastest up {n} climbs, one day or another." }
 rainbow = "Rainbow"
 rainbow_takes = { one = "A ride under a rainbow.", other = "{n} rides under a rainbow." }
 shooting_star = "Shooting star"
@@ -831,7 +832,7 @@ snowfall = "Snowflakes"
 snowfall_takes = { one = "Riding while snow falls.", other = "{n} rides in the snow." }
 night_ride = "Night owl"
 night_ride_takes = { one = "Ten minutes of dark night in a ride.", other = "{n} rides with ten minutes of dark night." }
-lurenberg_hour = "Climb the Col du Lurenberg in under an hour."
+lurenberg_hour = "In gold once you climb it in under an hour."
 explorer_all = "Every shared route, end to end."
 listenbourg_all = "All five roads of Listenbourg ridden whole."
 secret = "Secret"

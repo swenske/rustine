@@ -1,3 +1,5 @@
 🗺️ In inspection, a pause shows the place's GPS coordinates ("Copy" to paste them elsewhere) and also opens it in Google Maps, or in France and Spain on the IGN's map.
-🏅 "Power surge" replaces "Sprinter": 3 seconds from 300 to 1,000 W, a machine a tier, from a blender to a nuclear power station, your older rides included; "Power plant" becomes "Dynamo".
+🏅 Achievements have embroidered badges, from bronze to legendary, and stars for those done again.
+🏅 Their tiers go further, and those already reached follow the new scales.
+🏅 "Power surge" replaces "Sprinter": 3 seconds, from a blender (300 W) to a nuclear power station (1,000 W); "Power plant" becomes "Dynamo".
 🔧 Fixed: the orange outline of the chosen button is no longer cut off; the sign-in screen no longer offers the video and trainer settings.

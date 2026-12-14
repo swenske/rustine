@@ -770,8 +770,10 @@ on_card = "Auf meiner Karte"
 to_card = "Auf meine Karte"
 card_full = "Deine Karte hat schon drei: Nimm zuerst einen ab."
 tier = "Stufe {n} von {of}"
+stars = { one = "Ein Stern von {of}", other = "{n} Sterne von {of}" }
 new_since = "Neu seit deinem letzten Besuch: {names}"
 new_tier = "{name} (Stufe {n})"
+new_stars = { one = "{name} (ein Stern)", other = "{name} ({n} Sterne)" }
 progress = "{now} / {of}"
 secret = "Geheim"
 secret_takes = "Noch zu entdecken."
@@ -781,18 +783,18 @@ first_ride_takes = "Deine erste gespeicherte Fahrt."
 kilometres = "Kilometer"
 kilometres_takes = "{km} km insgesamt."
 century = "Hunderter"
-century_takes = "{km} km in einer Fahrt."
+century_takes = { one = "Eine Fahrt über 100 km.", other = "{n} Fahrten über 100 km." }
 vertical_km = "Vertikaler Kilometer"
 vertical_km_takes = "{m} Höhenmeter in einer Fahrt."
 everest = "Everest"
-everest_takes = "Die Höhe des Everest, {m} m, insgesamt."
+everest_takes = { one = "Die Höhe des Everest, {m} m, insgesamt.", other = "{n}-mal die Höhe des Everest, {m} m, insgesamt." }
 everest_month = "Ein Everest im Monat"
 everest_month_takes = "{m} Höhenmeter in einem Monat."
 everesting = "Everesting"
 everesting_takes = "{m} Höhenmeter in einer einzigen Fahrt."
 lurenberg = "Lurenberg"
-lurenberg_takes = "Den Gipfel des Col du Lurenberg erreichen."
-lurenberg_hour = "Den Col du Lurenberg in unter einer Stunde hinauffahren."
+lurenberg_takes = { one = "Den Gipfel des Col du Lurenberg erreichen.", other = "{n}-mal den Col du Lurenberg bis zum Gipfel hinauf." }
+lurenberg_hour = "In Gold, sobald du ihn in unter einer Stunde hinauffährst."
 listenbourg = "Straßen von Listenbourg"
 listenbourg_takes = { one = "Eine Straße von Listenbourg ganz gefahren: der Col du Lurenberg, der Col du Firn, der Grand Erg, der Glutberg oder die Voie céleste.", other = "{n} Straßen von Listenbourg ganz gefahren." }
 listenbourg_all = "Alle fünf Straßen von Listenbourg ganz gefahren."
@@ -804,15 +806,15 @@ explorer_all = "Alle geteilten Strecken, von Anfang bis Ende."
 pioneer = "Pionier"
 pioneer_takes = "Das erste Mitglied, das eine geteilte Strecke von Anfang bis Ende fährt."
 builder = "Baumeister"
-builder_takes = "Eine deiner Spuren wurde zu einer Strecke."
+builder_takes = { one = "Eine deiner Spuren wurde zu einer Strecke.", other = "{n} deiner Spuren wurden zu Strecken." }
 regular = "Regelmäßig"
 regular_takes = "{n} Wochen in Folge mit mindestens einer Fahrt."
 test = "Der Test"
-test_takes = "Der geführte FTP-Test, bis zum Ende."
+test_takes = { one = "Der geführte FTP-Test, bis zum Ende.", other = "{n} geführte FTP-Tests, bis zum Ende." }
 red_zone = "Roter Bereich"
-red_zone_takes = "Fünf Minuten bei 120 % deiner FTP."
+red_zone_takes = { one = "Fünf Minuten bei 120 % deiner FTP.", other = "{n} Fahrten mit fünf Minuten bei 120 % deiner FTP." }
 rise = "Es geht aufwärts"
-rise_takes = "Eine höhere FTP, übernommen aus dem, was deine Fahrten sagen."
+rise_takes = { one = "Eine höhere FTP, übernommen aus dem, was deine Fahrten sagen.", other = "{n}-mal eine höhere FTP, übernommen aus dem, was deine Fahrten sagen." }
 peak = "Stromstoß"
 peak_takes = "{n} W drei Sekunden lang, auf dem Rollentrainer."
 peak_1 = "Standmixer"
@@ -832,7 +834,7 @@ energy_takes = "{n} kWh aus eigener Beinkraft, auf dem Rollentrainer."
 sessions = "Im Training"
 sessions_takes = { one = "Eine Einheit, zu mindestens vier Fünfteln gefahren.", other = "{n} Einheiten, jede zu mindestens vier Fünfteln gefahren." }
 on_target = "Genau im Ziel"
-on_target_takes = "Eine Einheit über mindestens 20 Minuten zu 95 % gehalten, ohne ERG."
+on_target_takes = { one = "Eine Einheit über mindestens 20 Minuten zu 95 % gehalten, ohne ERG.", other = "{n} Einheiten über mindestens 20 Minuten zu 95 % gehalten, ohne ERG." }
 hard_minutes = "Harte Minuten"
 hard_minutes_takes = "{n} Minuten Belastung an der Schwelle oder darüber in Einheiten, bei deiner FTP des Tages."
 plan_done = "Plan geschafft"
@@ -842,9 +844,9 @@ supporter_takes = "{n} Bravos gegeben."
 popular = "Beliebt"
 popular_takes = "{n} Bravos erhalten."
 first = "An der Spitze"
-first_takes = "Ein erster Platz in der Bestenliste einer Strecke."
+first_takes = { one = "Ein erster Platz in der Bestenliste einer Strecke.", other = "Der erste Platz in den Bestenlisten von {n} Strecken." }
 climber = "Bergkönig"
-climber_takes = "Einmal der Schnellste an einem Anstieg: das gepunktete Trikot in der Umkleide."
+climber_takes = { one = "Einmal der Schnellste an einem Anstieg: das gepunktete Trikot in der Umkleide.", other = "Der Schnellste an {n} Anstiegen, irgendwann einmal." }
 
 rainbow = "Regenbogen"
 rainbow_takes = { one = "Eine Fahrt unter einem Regenbogen.", other = "{n} Fahrten unter einem Regenbogen." }

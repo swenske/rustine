@@ -1,3 +1,3 @@
 In der Inspektion zeigt die Pause auch die Koordinaten des Orts, zum Kopieren, und öffnet ihn in Google Maps oder auf der Karte des IGN.
-Der Erfolg „Stromstoß“ ersetzt „Sprinter“: 3 Sekunden von 300 bis 1.000 W, vom Standmixer bis zum Atomkraftwerk; aus „Kraftwerk“ wird „Dynamo“.
+Erfolge haben gestickte Abzeichen, von Bronze bis legendär, Sterne für Wiederholtes und weitere Stufen; „Stromstoß“ (3 Sekunden, vom Standmixer bis zum Atomkraftwerk) ersetzt „Sprinter“.
 Behoben: Der Rahmen um die gewählte Schaltfläche wird nicht mehr abgeschnitten, und der Anmeldebildschirm bietet Video und Rollentrainer nicht mehr an.
