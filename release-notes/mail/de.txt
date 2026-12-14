@@ -1,9 +1,1 @@
-📡 Einstellungen › Rollentrainer: Miss in vier Versuchen die Verzögerung deines Rollentrainers; er bekommt die Steigung dann etwas früher, damit du sie an der richtigen Stelle spürst.
-🏅 Vier Leistungserfolge auf dem Rollentrainer: 5 Sekunden Sprint, 20 Minuten, eine Stunde und die erzeugten kWh.
-🗺️ Pausiere in der Prüfung: ein Klick öffnet den Ort in OpenStreetMap oder in Street View, in Fahrtrichtung.
-🚴 Im Wiegetritt bleibt dein Fahrer aufrecht, zieht abwechselnd am Lenker, und das Rad schwingt unter ihm.
-🏆 Im Velodrom steht der Rundenzähler am Ende der Geraden: Zeit genug, deine Rundenzeit zu lesen.
-🔧 Behoben: Nahm dir jemand im Velodrom den ersten Platz, sagten es dir weder das Spiel noch eine Mail.
-🔧 Behoben: „Benutzer wechseln“ über das Symbol im Infobereich öffnete den Start im Vollbild.
-🔧 Spiel und Server laufen mit aktuellen Bausteinen.
-🛠️ Am Server ändern sich seine Abhängigkeiten, und Rust wechselt auf 1.100.1: das neue Image genügt, am Deployment ist nichts zu ändern.
+🗺️ In der Inspektion zeigt die Pause die GPS-Koordinaten des Orts („Kopieren“, um sie anderswo einzufügen) und öffnet ihn auch in Google Maps oder, in Frankreich und Spanien, auf der Karte des IGN.

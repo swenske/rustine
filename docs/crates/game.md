@@ -512,11 +512,16 @@ HUD's profile, the distance in metres, round a loop its laps (one
 more over its line going on, one less going back); nothing kept,
 nobody met, the
 trainer left alone as in a demo. Paused on a road somewhere on Earth,
-the bar opens the place in the browser, on OpenStreetMap or Street
-View looking along the road (`inspect::Place`, an address the game
-makes from the route's file at the player's click, nothing through
-the server; none in Listenbourg, whose places are made up; the
-owner's wish of 2026-12-13). `--demo --route F --inspect` shows
+the bar says where (its latitude and longitude, which a click copies)
+and opens the place in the browser, on OpenStreetMap, Google Maps,
+Street View looking along the road, and in France and Spain the map
+of the IGN whose data the importer took (`inspect::Agency`:
+cartes.gouv.fr, which took over from the Géoportail, a point marked;
+IBERPIX, its centre in Web Mercator's metres; both tried in a browser
+on 2026-12-14) (`inspect::Place`, an address the game makes from the
+route's file at the player's click, nothing through the server; none
+in Listenbourg, whose places are made up; the owner's wish, his page
+« Idées »). `--demo --route F --inspect` shows
 it. P opens its photo mode, paused (`photo.rs`, `crates/godot`'s
 `photo.rs`): no HUD but its panel (H hides it, G draws the thirds),
 the camera free round a point (the right button held turns it, the

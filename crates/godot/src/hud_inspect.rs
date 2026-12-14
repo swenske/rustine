@@ -2,9 +2,11 @@
 //! (`rustine_game::hud::InspectBar`): play or pause and the paces, 1× to
 //! 5×, each a click away, then the road's slope (on the track, the laps),
 //! the distance in metres and the height; paused on a road somewhere on
-//! Earth, under it, maps of the world to open where the rider is
-//! (OpenStreetMap, Street View). At the top in the middle, or at the
-//! bottom where the map or the profile stands there.
+//! Earth, under it, where the rider is (its latitude and longitude, a
+//! click copies them) and maps of the world to open there
+//! (OpenStreetMap, Google Maps, Street View, and in France and Spain the
+//! IGN's). At the top in the middle, or at the bottom where the map or
+//! the profile stands there.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -87,8 +89,15 @@ pub struct InspectView {
     paces: Vec<Button>,
     figures: Gd<HBoxContainer>,
     slots: Vec<Slot>,
-    /// Paused somewhere on Earth: the maps of the world.
+    /// Paused somewhere on Earth: where, and the maps of the world.
     maps: Gd<HBoxContainer>,
+    coordinates: Gd<Label>,
+    copy: Button,
+    /// The coordinates copied last: the button says so while they are
+    /// those shown.
+    copied: Option<String>,
+    /// A button a map, shown where the place has it.
+    map_buttons: Vec<(Map, Button)>,
     clicked: Rc<Cell<Option<Ask>>>,
     /// The widest it has been since shown: figures whose digits change
     /// do not move it.
@@ -124,13 +133,24 @@ impl InspectView {
         let mut see = caption(t("hud.inspect_maps"), 13);
         see.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
         maps.add_child(&see);
+        let mut coordinates = label(13, TEXT, false);
+        coordinates.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
+        maps.add_child(&coordinates);
+        let mut copy = Button::new(16, &clicked, Ask::Copy);
+        copy.show(t("hud.inspect_copy"), false);
+        maps.add_child(&copy.root);
+        maps.add_child(&rule(true));
+        let mut map_buttons = Vec::new();
         for (map, words) in [
             (Map::OpenStreetMap, t("hud.inspect_osm")),
+            (Map::GoogleMaps, t("hud.inspect_google_maps")),
             (Map::StreetView, t("hud.inspect_street_view")),
+            (Map::Agency, t("hud.inspect_agency")),
         ] {
             let mut button = Button::new(16, &clicked, Ask::Map(map));
             button.show(words, false);
             maps.add_child(&button.root);
+            map_buttons.push((map, button));
         }
         maps.set_visible(false);
         both.add_child(&maps);
@@ -144,6 +164,10 @@ impl InspectView {
             figures,
             slots: Vec::new(),
             maps,
+            coordinates,
+            copy,
+            copied: None,
+            map_buttons,
             clicked,
             widest: 0.0,
         }
@@ -181,8 +205,29 @@ impl InspectView {
                 slot.show(figure);
             }
         }
-        if self.maps.is_visible() != bar.maps {
-            self.maps.set_visible(bar.maps);
+        let somewhere = bar.coordinates.is_some();
+        if self.maps.is_visible() != somewhere {
+            self.maps.set_visible(somewhere);
+        }
+        if let Some(coordinates) = &bar.coordinates {
+            if self.coordinates.get_text().to_string() != *coordinates {
+                self.coordinates.set_text(coordinates);
+            }
+            let copied = self.copied.as_ref() == Some(coordinates);
+            self.copy.show(
+                t(if copied {
+                    "hud.inspect_copied"
+                } else {
+                    "hud.inspect_copy"
+                }),
+                copied,
+            );
+        }
+        for (map, button) in &mut self.map_buttons {
+            let shown = bar.maps.contains(map);
+            if button.root.is_visible() != shown {
+                button.root.set_visible(shown);
+            }
         }
         let mut wanted = self.root.get_combined_minimum_size();
         self.widest = self.widest.max(wanted.x);
@@ -217,8 +262,13 @@ impl InspectView {
         Some(frame)
     }
 
-    /// What a click on the bar asked, since the last time.
+    /// What a click on the bar asked, since the last time: the place
+    /// copied, the button says so.
     pub fn take_click(&mut self) -> Option<Ask> {
-        self.clicked.take()
+        let ask = self.clicked.take();
+        if ask == Some(Ask::Copy) {
+            self.copied = Some(self.coordinates.get_text().to_string());
+        }
+        ask
     }
 }

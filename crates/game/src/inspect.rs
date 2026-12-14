@@ -34,15 +34,45 @@ pub enum Ask {
     /// A map of the world opened where the rider is (the game's to do:
     /// nothing moves).
     Map(Map),
+    /// The place's coordinates copied, to paste elsewhere (the game's to
+    /// do: nothing moves).
+    Copy,
 }
 
 /// A map of the world, opened in the browser where the rider is paused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Map {
     OpenStreetMap,
+    /// Google Maps, a pin on the place.
+    GoogleMaps,
     /// Google's Street View, looking along the road where it has one
     /// (its map there where it has none).
     StreetView,
+    /// The map of the country's own mapping agency, whose data the
+    /// importer took (`Place::agency`).
+    Agency,
+}
+
+/// The mapping agency of a country the importer reads (`scripts/
+/// import-route.py`, a class each), whose map shows what the route was
+/// made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agency {
+    /// The IGN, on cartes.gouv.fr (which took over from the Géoportail in
+    /// 2026).
+    France,
+    /// The IGN of Spain, on its IBERPIX.
+    Spain,
+}
+
+impl Agency {
+    fn of(country: Option<&str>) -> Option<Self> {
+        match country? {
+            "FR" => Some(Self::France),
+            "ES" => Some(Self::Spain),
+            _ => None,
+        }
+    }
 }
 
 /// Where the rider is on Earth, and which way the road goes there: what
@@ -54,10 +84,15 @@ pub struct Place {
     pub lon: f64,
     /// Clockwise from the north, degrees.
     pub heading_deg: f64,
+    /// Whose map shows what the route was made of, in a country the
+    /// importer reads.
+    pub agency: Option<Agency>,
 }
 
 /// How far along the road its direction is read, metres.
 const HEADING_OVER_M: f64 = 8.0;
+/// The radius Web Mercator takes the Earth to have, metres.
+const EARTH_M: f64 = 6_378_137.0;
 
 impl Place {
     /// Where `at` metres along `route` is, on a road that is somewhere
@@ -83,7 +118,23 @@ impl Place {
             lat,
             lon,
             heading_deg,
+            agency: Agency::of(route.country.as_deref()),
         })
+    }
+
+    /// The maps that open there, in the order the bar shows them.
+    pub fn maps(&self) -> Vec<Map> {
+        let mut maps = vec![Map::OpenStreetMap, Map::GoogleMaps, Map::StreetView];
+        if self.agency.is_some() {
+            maps.push(Map::Agency);
+        }
+        maps
+    }
+
+    /// Its latitude and longitude, as maps read them pasted (to a tenth of
+    /// a metre).
+    pub fn coordinates(&self) -> String {
+        format!("{:.6}, {:.6}", self.lat, self.lon)
     }
 
     /// The address of `map` there.
@@ -93,11 +144,30 @@ impl Place {
             Map::OpenStreetMap => format!(
                 "https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=18/{lat:.6}/{lon:.6}"
             ),
-            // Google's documented address for a panorama (Maps URLs).
+            // Google's documented addresses (Maps URLs): a pin, a
+            // panorama.
+            Map::GoogleMaps => {
+                format!("https://www.google.com/maps/search/?api=1&query={lat:.6},{lon:.6}")
+            }
             Map::StreetView => format!(
                 "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat:.6},{lon:.6}&heading={:.0}",
                 self.heading_deg
             ),
+            // What its permalinks read: the centre and a point marked,
+            // longitude first.
+            Map::Agency if self.agency == Some(Agency::France) => format!(
+                "https://cartes.gouv.fr/explorer-les-cartes/?c={lon:.6},{lat:.6}&z=17&p={lon:.6},{lat:.6}&permalink=yes"
+            ),
+            // Its centre in Web Mercator's metres (it reads degrees as
+            // metres).
+            Map::Agency => {
+                let x = lon.to_radians() * EARTH_M;
+                let y = (std::f64::consts::FRAC_PI_4 + lat.to_radians() / 2.0)
+                    .tan()
+                    .ln()
+                    * EARTH_M;
+                format!("https://www.ign.es/iberpix?center={x:.0},{y:.0}&zoom=17&srs=EPSG:3857")
+            }
         }
     }
 }
@@ -166,7 +236,7 @@ impl Inspection {
             }
             Ask::By(by) => return self.going(at + by, length, closed),
             Ask::To(share) => return on_the_road(share.clamp(0.0, 1.0) * length, length, closed),
-            Ask::Map(_) => {}
+            Ask::Map(_) | Ask::Copy => {}
         }
         at
     }
@@ -225,6 +295,44 @@ mod tests {
             at_end.url(Map::StreetView),
             "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=48.500000,2.251399&heading=90"
         );
+        assert_eq!(
+            place.url(Map::GoogleMaps),
+            "https://www.google.com/maps/search/?api=1&query=48.500450,2.250000"
+        );
+        assert_eq!(place.coordinates(), "48.500450, 2.250000");
+        // In France, the IGN's map, a point marked.
+        assert_eq!(place.agency, Some(Agency::France));
+        assert_eq!(
+            place.maps(),
+            [
+                Map::OpenStreetMap,
+                Map::GoogleMaps,
+                Map::StreetView,
+                Map::Agency
+            ]
+        );
+        assert_eq!(
+            place.url(Map::Agency),
+            "https://cartes.gouv.fr/explorer-les-cartes/?c=2.250000,48.500450&z=17&p=2.250000,48.500450&permalink=yes"
+        );
+        // In Spain, its IGN's: Madrid's Kilómetro Cero, where IBERPIX
+        // opened (2026-12-14).
+        let sol = Place {
+            lat: 40.4169,
+            lon: -3.7035,
+            heading_deg: 0.0,
+            agency: Agency::of(Some("ES")),
+        };
+        assert_eq!(
+            sol.url(Map::Agency),
+            "https://www.ign.es/iberpix?center=-412272,4926711&zoom=17&srs=EPSG:3857"
+        );
+        // Elsewhere, the world's maps only.
+        let away = Place {
+            agency: Agency::of(Some("IT")),
+            ..sol
+        };
+        assert_eq!(away.maps().len(), 3);
         // A real route the importer wrote: somewhere in France.
         let village =
             Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
@@ -241,6 +349,7 @@ mod tests {
             look.ask(Ask::Map(Map::StreetView), 42.0, 100.0, false),
             42.0
         );
+        assert_eq!(look.ask(Ask::Copy, 42.0, 100.0, false), 42.0);
         assert!(!look.playing);
     }
 

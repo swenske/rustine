@@ -1559,14 +1559,23 @@ impl INode3D for RustineGame {
                 let mut at = self.session.road_m();
                 for ask in std::mem::take(&mut self.inspect_asks) {
                     // A map of the world where the rider is: the browser's,
-                    // at an address the game makes from the route's file.
-                    if let Ask::Map(map) = ask {
-                        if let Some(place) = route
+                    // at an address the game makes from the route's file;
+                    // or where that is, copied.
+                    if matches!(ask, Ask::Map(_) | Ask::Copy) {
+                        let place = route
                             .as_deref()
-                            .and_then(|route| rustine_game::inspect::Place::on(route, at))
-                        {
-                            info!("inspection: a map of the world opened ({map:?})");
-                            open_page(&place.url(map));
+                            .and_then(|route| rustine_game::inspect::Place::on(route, at));
+                        match (ask, place) {
+                            (Ask::Map(map), Some(place)) => {
+                                info!("inspection: a map of the world opened ({map:?})");
+                                open_page(&place.url(map));
+                            }
+                            (Ask::Copy, Some(place)) => {
+                                info!("inspection: where the rider is copied");
+                                godot::classes::DisplayServer::singleton()
+                                    .clipboard_set(place.coordinates().as_str());
+                            }
+                            _ => {}
                         }
                         continue;
                     }
@@ -2281,10 +2290,10 @@ impl INode3D for RustineGame {
         hud.join = self.join.as_ref().map(|join| join.words());
         if let Some(look) = &self.inspection {
             let road_m = self.session.road_m();
-            let somewhere = route
+            let place = route
                 .as_deref()
-                .is_some_and(|route| rustine_game::inspect::Place::on(route, road_m).is_some());
-            hud.inspecting(look, road_m, somewhere);
+                .and_then(|route| rustine_game::inspect::Place::on(route, road_m));
+            hud.inspecting(look, road_m, place.as_ref());
         }
         // How warm it is there, now.
         if let (Some(route), Some(month)) = (route.as_deref(), self.ride_month)

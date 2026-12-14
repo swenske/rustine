@@ -62,7 +62,8 @@ joined and for how long still, the place just entered and, without a
 trainer, where the power comes from; looking a route over, only its
 bar, `hud_inspect.rs`, at the top in the middle, or at the bottom where
 something stands there, its buttons taking the mouse (paused somewhere
-on Earth, a line more: the maps of the world), the map and the
+on Earth, a line more: where, a button that copies it, « Copié » until
+the place changes, and the maps of the world), the map and the
 profile; while the mouse's pointer shows, « Terminer » in the first
 corner free, which asks whether the ride is to end, `hud_end.rs`), and
 the menus (`menus/`, built in code from

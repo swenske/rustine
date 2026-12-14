@@ -1,3 +1,1 @@
-Le jeu mesure le retard de ton home-trainer et lui envoie la pente en avance ; nouveaux hauts faits de puissance ; en inspection, la pause ouvre l'endroit dans OpenStreetMap ou Street View.
-En danseuse, c'est le vélo qui bascule sous le cycliste ; au vélodrome, le compteur de tours est juste avant le virage.
-Corrigé : une première place perdue au vélodrome n'était pas annoncée ; « Changer d'utilisateur » depuis l'icône rouvrait l'accueil en plein écran.
+En inspection, la pause montre aussi les coordonnées de l'endroit, à copier, et l'ouvre dans Google Maps ou sur la carte de l'IGN.
