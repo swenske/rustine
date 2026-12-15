@@ -80,6 +80,11 @@ const PLATFORM: &str = if cfg!(all(windows, target_arch = "x86_64")) {
     "windows-x86_64"
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     "linux-x86_64"
+} else if cfg!(all(target_os = "android", target_arch = "aarch64")) {
+    "android-arm64"
+} else if cfg!(all(target_os = "android", target_arch = "x86_64")) {
+    // The emulator's: no release has it, a trial may.
+    "android-x86_64"
 } else {
     "other"
 };
@@ -330,14 +335,24 @@ fn download(
 ) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // The name comes from the version, never from the URL.
-    let file = dir.join(format!("rustine-setup-{version}.exe"));
-    let partial = dir.join(format!("rustine-setup-{version}.part"));
+    let file = downloaded(dir, version);
+    let partial = file.with_extension("part");
     let fetched = fetch(base, asset, &partial, progress)
         .and_then(|()| fs::rename(&partial, &file).map_err(|e| e.to_string()));
     if fetched.is_err() {
         let _ = fs::remove_file(&partial);
     }
     fetched.map(|()| file)
+}
+
+/// Where the version downloaded is kept until it is installed: an
+/// installer on Windows, the game's package on Android.
+fn downloaded(dir: &Path, version: Version) -> PathBuf {
+    if cfg!(target_os = "android") {
+        dir.join(format!("rustine-{version}.apk"))
+    } else {
+        dir.join(format!("rustine-setup-{version}.exe"))
+    }
 }
 
 fn fetch(base: &str, asset: &Asset, to: &Path, progress: impl Fn(u64)) -> Result<(), String> {
@@ -433,7 +448,14 @@ fn run_installer(installer: &Path, progress: impl Fn(u8)) -> Result<(), String> 
     watch(child, &marks, progress)
 }
 
-#[cfg(not(windows))]
+/// Android installs it, once the game has handed it over
+/// (`Updater::to_hand_over`) and the player says yes: nothing to run.
+#[cfg(target_os = "android")]
+fn run_installer(_installer: &Path, _progress: impl Fn(u8)) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 fn run_installer(_installer: &Path, _progress: impl Fn(u8)) -> Result<(), String> {
     Err("this platform has no installer".to_string())
 }
@@ -544,6 +566,11 @@ pub struct Updater {
     unattended: bool,
     /// This run asks for newer versions (not a demo, nor a capture).
     checks: bool,
+    /// Android: the version downloaded is to be handed to the system,
+    /// which installs it (`to_hand_over`).
+    hand: bool,
+    /// Android: the system said Rustine may not install apps yet.
+    sources: bool,
 }
 
 impl Updater {
@@ -556,7 +583,9 @@ impl Updater {
     /// the release says games as old as this one stop here.
     pub fn may_wait(&self) -> bool {
         match &self.stage {
-            Stage::Offered(offer) | Stage::Failed { offer, .. } => !offer.required,
+            Stage::Offered(offer) | Stage::Failed { offer, .. } | Stage::Ready(offer) => {
+                !offer.required
+            }
             _ => true,
         }
     }
@@ -567,14 +596,82 @@ impl Updater {
         self.needed_by_server
     }
 
-    /// Whether this build can install an offer by itself.
+    /// Whether this build can install an offer by itself (on Android,
+    /// with the system, which asks the player).
     pub fn installs(&self, offer: &Offer) -> bool {
-        cfg!(windows) && self.base.is_some() && offer.asset.is_some()
+        (cfg!(windows) || cfg!(target_os = "android"))
+            && self.base.is_some()
+            && offer.asset.is_some()
     }
 
-    /// Puts the offer off: the menus keep a line about it.
+    /// Android: the version downloaded and checked, to hand to the
+    /// system once (then again at the player's word, `hand_again`).
+    pub fn to_hand_over(&mut self) -> Option<PathBuf> {
+        let Stage::Ready(offer) = &self.stage else {
+            return None;
+        };
+        if !std::mem::take(&mut self.hand) {
+            return None;
+        }
+        self.sources = false;
+        Some(downloaded(&updates_dir()?, offer.version))
+    }
+
+    /// Android: the player asks again for the version downloaded.
+    pub fn hand_again(&mut self) {
+        self.hand = matches!(self.stage, Stage::Ready(_));
+    }
+
+    /// Android: the system says Rustine may not install apps yet (it
+    /// showed the player where to allow it).
+    pub fn asks_sources(&self) -> bool {
+        self.sources
+    }
+
+    /// Android: the version downloaded was not handed over, because the
+    /// system lets Rustine install no app yet (`sources`), or for `why`.
+    pub fn not_handed(&mut self, sources: bool, why: &str) {
+        if sources {
+            info!("update: Rustine may not install apps yet");
+            self.sources = true;
+        } else {
+            self.system_said(&format!("failed {why}"));
+        }
+    }
+
+    /// Android: what the system said of the version handed to it. The
+    /// player who said no can ask again; a game signed with another key
+    /// (a trial's) is never installed over.
+    pub fn system_said(&mut self, said: &str) {
+        let Stage::Ready(offer) = self.stage.clone() else {
+            return;
+        };
+        let reason = match said {
+            "aborted" | "done" => return,
+            "conflict" => "update.conflict",
+            _ => "update.install_failed",
+        };
+        warn!(
+            "update: the system did not install version {}: {said}",
+            offer.version
+        );
+        self.stage = Stage::Failed {
+            offer,
+            reason: t(reason).to_string(),
+        };
+    }
+
+    /// Puts the offer off: the menus keep a line about it. On Android, a
+    /// version downloaded too, which the system has not installed: the
+    /// line offers it again.
     pub fn later(&mut self) {
         if let Stage::Offered(offer) | Stage::Failed { offer, .. } = &self.stage {
+            self.stage = Stage::Available(offer.clone());
+            self.events = None;
+        } else if let Stage::Ready(offer) = &self.stage
+            && cfg!(target_os = "android")
+        {
+            self.hand = false;
             self.stage = Stage::Available(offer.clone());
             self.events = None;
         }
@@ -683,6 +780,8 @@ impl Updater {
             needed_by_server: None,
             unattended: false,
             checks: false,
+            hand: false,
+            sources: false,
         }
     }
 
@@ -783,8 +882,17 @@ impl Updater {
                 Event::Installed => {
                     self.events = None;
                     if let Stage::Installing { offer, .. } = self.stage.clone() {
-                        info!("version {} is installed", offer.version);
+                        info!(
+                            "version {} is {}",
+                            offer.version,
+                            if cfg!(target_os = "android") {
+                                "downloaded, for the system to install"
+                            } else {
+                                "installed"
+                            }
+                        );
                         self.stage = Stage::Ready(offer);
+                        self.hand = cfg!(target_os = "android");
                         // Nobody there to say who rides: the account kept.
                         if self.unattended && self.restart(true) {
                             close = true;
@@ -1068,6 +1176,8 @@ mod tests {
             needed_by_server: None,
             unattended: false,
             checks: false,
+            hand: false,
+            sources: false,
         }
     }
 
@@ -1290,5 +1400,52 @@ mod tests {
             assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "case {n}");
             fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    #[test]
+    fn what_the_system_says_of_a_version_handed_over() {
+        let newer = offer(Version::new(0, 5, 0), false);
+        // Only a version downloaded and checked is handed, once, then
+        // again at the player's word.
+        let mut offered = updater(Stage::Offered(newer.clone()));
+        offered.hand = true;
+        assert_eq!(offered.to_hand_over(), None);
+        offered.hand_again();
+        assert!(!offered.hand);
+        let mut ready = updater(Stage::Ready(newer.clone()));
+        ready.hand = true;
+        ready.sources = true;
+        if ready.to_hand_over().is_some() {
+            assert!(!ready.sources);
+        }
+        assert_eq!(ready.to_hand_over(), None);
+        ready.hand_again();
+        assert!(ready.hand);
+
+        // Not allowed to install apps yet: the player is told where.
+        ready.not_handed(true, "sources");
+        assert!(ready.asks_sources());
+        assert!(matches!(ready.stage, Stage::Ready(_)));
+
+        // The player said no: the version waits for their word again.
+        ready.system_said("aborted");
+        assert!(matches!(ready.stage, Stage::Ready(_)));
+
+        // Another key signed the game installed: said as such.
+        ready.system_said("conflict");
+        let Stage::Failed { reason, .. } = &ready.stage else {
+            panic!("{:?}", ready.stage);
+        };
+        assert_eq!(reason, t("update.conflict"));
+
+        let mut ready = updater(Stage::Ready(newer.clone()));
+        ready.system_said("failed 6 no room");
+        let Stage::Failed { reason, .. } = &ready.stage else {
+            panic!("{:?}", ready.stage);
+        };
+        assert_eq!(reason, t("update.install_failed"));
+        let mut ready = updater(Stage::Ready(newer));
+        ready.not_handed(false, "no activity");
+        assert!(matches!(ready.stage, Stage::Failed { .. }));
     }
 }

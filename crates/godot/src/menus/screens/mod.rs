@@ -206,7 +206,7 @@ impl Context<'_> {
             Stage::Offered(offer) => format!("offered {}", offer.version),
             Stage::Downloading { .. } => "downloading".to_string(),
             Stage::Installing { .. } => "installing".to_string(),
-            Stage::Ready(_) => "ready".to_string(),
+            Stage::Ready(_) => format!("ready {}", u.asks_sources()),
             Stage::Failed { reason, .. } => format!("failed {reason}"),
         };
         let mut s = stage + "|";

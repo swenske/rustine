@@ -156,6 +156,7 @@ scripts:
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
     - shellcheck deploy/server/rustine-deploy deploy/server/test-deploy.sh scripts/set-version.sh scripts/check-release-notes.sh
+        scripts/game.sh scripts/make-manifest.sh scripts/sign-apk.sh
 
 # The installer and the game that updates itself, under Wine, where one of
 # them changed, or what decides how the game starts (what it draws with,
@@ -214,17 +215,22 @@ semantic-release:
 
 # ---- build
 
-# The game, built for this instance: the Windows installer, tried under
-# Wine, and the Linux archive.
-game:
-  extends: [.cargo, .release]
-  stage: build
+# What makes a game this instance's (docs/release.md, "Building").
+.instance:
   script:
     - export RUSTINE_DEFAULT_SERVER="${INSTANCE_URL#*://}"
     - export RUSTINE_DIRECTORY_URL="$INSTANCE_URL"
     - export RUSTINE_UPDATE_URL="$INSTANCE_URL/download"
     - export RUSTINE_UPDATE_KEYS="$UPDATE_PUBLIC_KEYS"
     - export RUSTINE_DIRECTORY_KEYS="${DIRECTORY_PUBLIC_KEYS:-}"
+
+# The game, built for this instance: the Windows installer, tried under
+# Wine, and the Linux archive.
+game:
+  extends: [.cargo, .release]
+  stage: build
+  script:
+    - !reference [.instance, script]
     - make test-installer
     - make linux-archive
   artifacts:
@@ -233,6 +239,32 @@ game:
       - dist/rustine-setup-*.exe
       - dist/rustine-linux-x86_64-*.tar.gz
       - dist/THIRD-PARTY-NOTICES.txt
+
+# The Android game, for an instance that releases one: the variable
+# ANDROID_CERT_SHA256 (the SHA-256 of its certificate) says so. Built
+# with Google's SDK and NDK, which the runner brings (/opt/android-sdk),
+# as Microsoft's: never in an image.
+.android:
+  variables:
+    ANDROID_HOME: /opt/android-sdk
+    GRADLE_USER_HOME: /cache/gradle
+  rules:
+    - if: $ANDROID_CERT_SHA256 == null
+      when: never
+    - !reference [.release, rules]
+
+# For tablets (arm64), unsigned: signed apart, where the key is.
+game-android:
+  extends: [.cargo, .android]
+  stage: build
+  script:
+    - !reference [.instance, script]
+    - export ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+    - make android-apk
+  artifacts:
+    expire_in: 4 weeks
+    paths:
+      - dist/rustine-android-*-unsigned.apk
 
 # The server's image: <version> and latest for a tag, edge for a rehearsal.
 server-image:
@@ -260,10 +292,14 @@ manifest:
   stage: sign
   needs:
     - game
+    - job: sign-android
+      optional: true
   script:
     - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
     - |
-      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" NEWS_DIR=release-notes/mail \
+      android="dist/rustine-android-$version.apk"
+      [ -f "$android" ] || android=
+      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" ANDROID_APK="$android" NEWS_DIR=release-notes/mail \
       scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
         "$INSTANCE_URL/download/windows" \
         "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
@@ -290,6 +326,39 @@ manifest:
     paths:
       - dist/latest.json
       - dist/latest.json.minisig
+
+# The Android game signed with the release key (protected:
+# ANDROID_KEYSTORE, a file, and ANDROID_KEYSTORE_PASSWORD), and checked
+# against ANDROID_CERT_SHA256: Android installs an update only over a game
+# signed with the same key. Nothing is compiled where the key is. A
+# rehearsal signs with a key of its own, made here and thrown away.
+sign-android:
+  extends: .android
+  stage: sign
+  needs:
+    - game-android
+  script:
+    - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+    # A variable holds text: the key is in it in base64, made a file here
+    # and taken away after. Off a tag, a key of the rehearsal's own, which
+    # goes the same way.
+    - |
+      trap 'rm -f release.p12 rehearsal.p12 rehearsal.b64' EXIT
+      if [ -z "${CI_COMMIT_TAG:-}" ]; then
+        keytool -genkeypair -storetype PKCS12 -keystore rehearsal.p12 -storepass rehearsal \
+          -alias rustine -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Rustine rehearsal" < /dev/null
+        base64 -w 0 rehearsal.p12 > rehearsal.b64
+        export ANDROID_KEYSTORE=rehearsal.b64 ANDROID_KEYSTORE_PASSWORD=rehearsal ANDROID_CERT_SHA256=
+      fi
+      [ -n "${ANDROID_KEYSTORE:-}" ] || { echo "ANDROID_KEYSTORE is not set: nothing to sign with"; exit 1; }
+      (umask 077 && base64 -d "$ANDROID_KEYSTORE" > release.p12)
+      ANDROID_KEYSTORE=release.p12 scripts/sign-apk.sh \
+        "dist/rustine-android-$version-unsigned.apk" "dist/rustine-android-$version.apk"
+      rm "dist/rustine-android-$version-unsigned.apk"
+  artifacts:
+    expire_in: 4 weeks
+    paths:
+      - dist/rustine-android-*.apk
 
 # ---- deploy, publish, verify
 
@@ -349,11 +418,15 @@ publish-game:
     - deploy-server
     - game
     - manifest
+    - job: sign-android
+      optional: true
   script:
     - version=${CI_COMMIT_TAG#v}
     - |
+      android="rustine-android-$version.apk"
+      [ -f "dist/$android" ] || android=
       tar -C dist -cf - "rustine-setup-$version.exe" "rustine-linux-x86_64-$version.tar.gz" \
-          THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig |
+          THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig ${android:+"$android"} |
         ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "game $version"
 
 # What players and games now get, asked from outside.
@@ -373,3 +446,6 @@ verify:
       curl -fsS "$INSTANCE_URL/download/latest.json" | grep "\"version\": \"$version\""
       curl -fsSI "$INSTANCE_URL/download/windows/rustine-setup-$version.exe" | head -n 1
       curl -fsSI "$INSTANCE_URL/download/linux/rustine-linux-x86_64-$version.tar.gz" | head -n 1
+      if curl -fsS "$INSTANCE_URL/download/latest.json" | grep -q '"android-arm64"'; then
+        curl -fsSI "$INSTANCE_URL/download/android/rustine-android-$version.apk" | head -n 1
+      fi

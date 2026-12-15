@@ -668,6 +668,11 @@ available = "Rustine {version} est disponible, à télécharger sur le site."
 download_failed = "Le téléchargement n'a pas abouti."
 install_failed = "L'installation n'a pas abouti."
 restart_failed = "Le jeu n'a pas pu redémarrer tout seul : ferme-le et relance-le."
+conflict = "Android refuse de l'installer : le Rustine de cette tablette ne vient pas du site. Désinstalle-le, puis installe celui du site."
+downloaded = "Rustine {version} est téléchargé."
+downloaded_hint = "Android te demande de confirmer l'installation. Rustine se ferme ensuite : rouvre-le."
+hand_over = "Installer"
+sources = "Autorise Rustine à installer des applications, dans la page qu'Android vient d'ouvrir, puis reviens et touche Installer."
 
 [bar]
 training = "ENTRAÎNEMENT"

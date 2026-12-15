@@ -1,8 +1,9 @@
 # Releasing Rustine
 
-A release is three things: the game (a Windows installer and a Linux
-archive), a manifest that announces it together with its signature, and
-the server. This page is for whoever
+A release is three things: the game (a Windows installer, a Linux
+archive and, where the instance makes one, an Android package), a
+manifest that announces it together with its signature, and the
+server. This page is for whoever
 runs an instance and wants the game to install and update itself from it;
 the official instance is released exactly this way.
 
@@ -29,6 +30,27 @@ minisign -G -W -p update-spare.pub -s update-spare.key   # a spare, kept somewhe
   key in use be lost or stolen, the spare signs the release that replaces
   it. With every key lost, players have to install the next version by
   hand.
+
+### The Android game's key
+
+The Android game is signed with a key of its own, which Android checks:
+it installs an update only over a game signed with the same key. That
+key is never to be lost: without it, no Android game updates, and its
+players have to uninstall it (and what it kept on the tablet) to
+install the next. Keep a copy of it offline, with the spare above.
+
+```sh
+umask 077
+openssl rand -hex 24 > android.pass
+keytool -genkeypair -storetype PKCS12 -keystore android.p12 -storepass:file android.pass \
+    -alias rustine -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Rustine"
+keytool -list -v -keystore android.p12 -storepass:file android.pass | grep SHA256
+base64 -w 0 android.p12 > android.p12.b64   # what the pipeline's variable holds
+```
+
+It is kept as the release key is: off the server and off machines that
+build; in a pipeline, protected variables given to a job that compiles
+nothing (`scripts/sign-apk.sh`).
 
 ## Building
 
@@ -75,6 +97,19 @@ library of Rust (`crates/godot`), and `scripts/game.sh` builds both:
   under Microsoft's terms, yours to accept. The game carries its C
   runtime: nothing to install before it.
 
+- For Android, Google's SDK and NDK (`ANDROID_HOME`,
+  `ANDROID_NDK_HOME`), under Google's terms, yours to accept, with
+  [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), Godot's export
+  template for Android, and a Java (`JAVA_HOME`). `make android-apk`
+  builds the package for tablets (arm64, Android 7 and later), with the
+  notices in it, unsigned: `dist/rustine-android-<version>-unsigned.apk`.
+  `scripts/sign-apk.sh UNSIGNED SIGNED` signs it where the key is
+  (`ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  and `ANDROID_CERT_SHA256`, the certificate it must be signed with).
+  The package also holds the Java libraries Godot's template takes,
+  listed for the notices in `crates/godot/android/JAVA-LIBRARIES.txt`:
+  the build fails where they are no longer those (a newer Godot).
+
 The installer puts `rustine.exe` and its library, `rustine_godot.dll`, in
 place. Games up to 0.26 were built with Bevy, and some with NVIDIA DLSS:
 the installer takes away what those left beside themselves. A game runs
@@ -115,11 +150,14 @@ The server serves its `--download-dir` under `/download/`.
    `windows/rustine-setup.exe`: the download page links there when it
    cannot read the manifest. Copy the Linux archive to
    `<download dir>/linux/`, and once more as
-   `linux/rustine-linux-x86_64.tar.gz`.
+   `linux/rustine-linux-x86_64.tar.gz`; the Android package, signed, to
+   `<download dir>/android/`, and once more as
+   `android/rustine-android.apk`.
 2. Write the manifest and sign it:
 
    ```sh
    LINUX_ARCHIVE=dist/rustine-linux-x86_64-0.4.0.tar.gz \
+   ANDROID_APK=dist/rustine-android-0.4.0.apk \
    scripts/make-manifest.sh 0.4.0 dist/rustine-setup-0.4.0.exe \
        https://rustine.example.org/download/windows \
        "Ce qui est nouveau, en une ligne." "What is new, in a line." "Was neu ist, in einer Zeile." > latest.json
@@ -127,9 +165,11 @@ The server serves its `--download-dir` under `/download/`.
    ```
 
    The Linux archive is said to be served from beside the installer's
-   directory (`…/download/linux`). Without `LINUX_ARCHIVE` the release
-   has none, and the download page says the game is built from its
-   sources.
+   directory (`…/download/linux`), and the Android package too
+   (`…/download/android`). Without `LINUX_ARCHIVE` the release has no
+   Linux game, and the download page says the game is built from its
+   sources; without `ANDROID_APK`, no Android game, and the page says
+   there is none on this server yet.
 
    The notes are what the game shows when it offers the update: in French first,
    then in English and in German. A game reads its own language, and the
@@ -176,15 +216,16 @@ the manifest, with `release-notes/mail/` (the same at more length, which
 the game lists when it offers the update). The job refuses a release whose notes have not
 changed since the one before (`scripts/check-release-notes.sh`).
 
-**The tag's pipeline** builds the game for the instance (its installer and
-its Linux archive), tries the installer under Wine, writes and signs the
-manifest, builds the server's image and pushes it to the project's
+**The tag's pipeline** builds the game for the instance (its installer,
+its Linux archive, and its Android package where the instance makes
+one), tries the installer under Wine, signs the Android package, writes
+and signs the manifest, builds the server's image and pushes it to the project's
 registry. Then, in this order: the server is started on the new version,
 the installer and the manifest are published (the manifest last), and
 both are asked from outside which version they are. On `main`, `game`,
-`manifest` and `server-image` can be started by hand as a rehearsal: they
-publish nothing, and the manifest is signed by a key made for the
-occasion.
+`game-android`, `sign-android`, `manifest` and `server-image` can be
+started by hand as a rehearsal: they publish nothing, and the manifest
+and the Android package are signed by keys made for the occasion.
 
 What it takes:
 
@@ -195,7 +236,10 @@ What it takes:
   `/root/.cache/cargo-xwin` (Microsoft's C runtime and SDK) from one job
   to the next. The image of the tools (`deploy/ci/Dockerfile`) and the
   server's are built without privileges, by BuildKit; on Docker that
-  takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`;
+  takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`.
+  For the Android game, the runners also bring Google's SDK and NDK,
+  read-only, at `/opt/android-sdk` (a volume of theirs: never in an
+  image), and keep Gradle's downloads in `/cache/gradle`;
 - the variables `INSTANCE_URL` (e.g. `https://rustine.example.org`) and
   `UPDATE_PUBLIC_KEYS` (what `RUSTINE_UPDATE_KEYS` is built with). They
   are not called `RUSTINE_…` on purpose: what the game and the server
@@ -204,7 +248,12 @@ What it takes:
   the release commit and the tag: `api` and `write_repository`, and the
   right to push to `main` and to create `v*` tags, both protected),
   `UPDATE_SECRET_KEY` (a file: the secret key), and for the deployment
-  `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (files).
+  `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (files);
+- for an Android game: `ANDROID_CERT_SHA256`, the SHA-256 of the key's
+  certificate (without it, no Android game is made), and, protected,
+  `ANDROID_KEYSTORE` (a file: the key in base64, `android.p12.b64`
+  above, as a variable holds text) and `ANDROID_KEYSTORE_PASSWORD`
+  (masked); `ANDROID_KEY_ALIAS` where the key is not named `rustine`.
 
 **On the machine that runs the server**, the pipeline is let in by a key
 that can run one script and nothing else, `deploy/server/rustine-deploy`:
@@ -226,8 +275,10 @@ machine needs `minisign` and `curl`. The script pulls the image with the
 job's token, which it keeps nowhere, and puts the server back on the
 version before if the new one does not come up. It publishes a game only
 if its manifest is signed by one of `KEYS` and names that very installer,
-and that very Linux archive when it names one (a script older than the
-Linux game publishes the installer alone: install the new one before):
+and that very Linux archive and Android package when it names them (a
+script older than one of them publishes the others without it, while
+the manifest names it, and the job `verify` fails: install the new
+script before):
 whoever steals the deployment key can publish nothing of their own, and
 whoever steals the signing key still has to get in. To go back to an
 older server: `ssh deploy@host "server 0.3.0"` from a job, or the
@@ -263,6 +314,13 @@ the player can try again or carry on.
 
 On Linux, the game says that a newer version is out and installs nothing:
 its player downloads it from the website and replaces the folder.
+
+On Android, the game downloads the package and checks it as it would an
+installer, then hands it to Android (its `PackageInstaller`), which asks
+the player and installs it over the game, only if the same key signed
+both; the game closes as it is replaced, and its player opens it again.
+The first time, Android shows the page where the player allows Rustine
+to install apps, and the game asks them to come back to it.
 
 An update can be one the game does not go on without, with no "Later":
 

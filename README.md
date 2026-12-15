@@ -1,6 +1,6 @@
 # Rustine
 
-An open-source indoor cycling game for **Linux and Windows**, written in Rust:
+An open-source indoor cycling game for **Linux, Windows and Android tablets**, written in Rust:
 ride your smart trainer on procedurally generated roads, real topography or
 roads you filmed yourself, shift with Zwift Ride controllers, ride with
 friends, and send your rides to Strava.
@@ -9,12 +9,13 @@ friends, and send your rides to Strava.
 
 **Status: early.** What exists today:
 
-- **the game** (`rustine`, Windows and Linux, made with
+- **the game** (`rustine`, Windows, Linux and Android, made with
   [Godot](https://godotengine.org)): log in to a Rustine server, or try it
   without an account, then ride an open-air velodrome or a real road with
   your trainer's power, in a low-poly, flat-shaded world; on Windows it
   comes as an installer that needs no administrator rights, on Linux as an
-  archive to unpack anywhere;
+  archive to unpack anywhere, on an Android tablet as a package from the
+  server's download page, played by touch;
 - **the server** (`rustine-server`): accounts, the first one becoming the
   administrator with a one-time setup code, the others asked for by their
   owners, with an e-mail address to verify and the administrator's
@@ -48,7 +49,10 @@ Cog, for one), shifted with the Zwift Ride.
 
 Linux and Windows are both first-class targets. Development happens on Linux
 (BlueZ); Windows builds are cross-compiled and use the native Windows
-Bluetooth LE API. Nothing in the shared crates may depend on one platform.
+Bluetooth LE API. Android tablets (Android 7 and later, 64-bit) come
+next: the same game, cross-compiled with Google's NDK, its Bluetooth
+through Android's own API. Nothing in the shared crates may depend on
+one platform.
 
 ## Build
 
@@ -71,12 +75,13 @@ is plain Rust in `crates/game`. The game needs glibc 2.34 or newer,
 included (`x86_64-pc-windows-gnu`: `gcc-mingw-w64-x86-64` and that Rust
 target).
 
-`scripts/game.sh` exports the game for Windows or Linux, which is what a
-release is made of: `make installer` builds the Windows installer into
-`dist/` (it needs Godot's export templates, cargo-xwin, NSIS's
-`makensis`, and [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+`scripts/game.sh` exports the game for Windows, Linux or Android, which
+is what a release is made of: `make installer` builds the Windows
+installer into `dist/` (it needs Godot's export templates, cargo-xwin,
+NSIS's `makensis`, and [cargo-about](https://github.com/EmbarkStudios/cargo-about)
 for the notices of third-party licences it ships), `make linux-archive`
-the Linux game. [docs/release.md](docs/release.md) tells how a release is
+the Linux game, `make android-apk` the Android game (with Google's SDK
+and NDK). [docs/release.md](docs/release.md) tells how a release is
 built, signed and published so that the game updates itself from your
 server.
 

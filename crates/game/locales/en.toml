@@ -667,6 +667,11 @@ available = "Rustine {version} is available, to download from the website."
 download_failed = "The download did not go through."
 install_failed = "The installation did not go through."
 restart_failed = "The game could not restart by itself: close it and start it again."
+conflict = "Android refuses to install it: the Rustine on this tablet does not come from the website. Uninstall it, then install the one from the website."
+downloaded = "Rustine {version} is downloaded."
+downloaded_hint = "Android asks you to confirm the installation. Rustine then closes: open it again."
+hand_over = "Install"
+sources = "Allow Rustine to install apps, on the page Android has just opened, then come back and tap Install."
 
 [bar]
 training = "TRAINING"

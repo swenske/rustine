@@ -20,12 +20,19 @@
 # The Android game is built with cargo-ndk and Godot's export for Android,
 # which take Google's SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), under
 # Google's terms, which are the builder's to accept, and a Java (JAVA_HOME).
-# It is signed with the key GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
-# _PASSWORD name; without them, with Android's own debug key
-# (~/.android/debug.keystore, made where there is none), for a trial only:
-# a game signed with another key cannot update it. Godot's Gradle build
-# makes it (its template, godot/android/, installed again each time), with
-# the game's Java and btleplug's (`android_java`).
+# It is for the ABIs ANDROID_ABIS says ("arm64-v8a x86_64" by default:
+# tablets and the emulator; a release's, tablets alone). It is signed with
+# the key GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and _PASSWORD name;
+# without them, with Android's own debug key (~/.android/debug.keystore,
+# made where there is none), for a trial only: a game signed with another
+# key cannot update it. ANDROID_UNSIGNED=1 leaves it unsigned, for
+# scripts/sign-apk.sh to sign where the release key is, which builds
+# nothing (`make android-apk`). NOTICES=FILE puts the notices in it, as
+# THIRD-PARTY-NOTICES.txt. Godot's Gradle build makes it (its template,
+# godot/android/, installed again each time), with the game's Java and
+# btleplug's (`android_java`), and the Java libraries Godot's template
+# takes, which crates/godot/android/JAVA-LIBRARIES.txt lists for the
+# notices: the build fails where they are no longer those.
 #
 # The executable says the workspace's version (Cargo.toml), which is
 # written into godot/export_presets.cfg, where scripts/set-version.sh
@@ -47,7 +54,14 @@ android_java() {
     sdk=${ANDROID_HOME:?the Android SDK}
     platform=$(find "$sdk/platforms" -mindepth 1 -maxdepth 1 -name "android-*" | sort -V | tail -n 1)
     godot_version=$("$godot" --version | sed -E 's/\.[^.]+\.[^.]+$//')
-    templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$godot_version
+    # Beside a Godot that keeps its own (self-contained: _sc_), as the
+    # pipeline's, else among the user's data.
+    home=$(dirname "$(readlink -f "$(command -v "$godot")")")
+    if [ -e "$home/_sc_" ]; then
+        templates=$home/editor_data/export_templates/$godot_version
+    else
+        templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$godot_version
+    fi
     btleplug=$(cargo metadata --format-version 1 --locked | python3 -c '
 import json, os, sys
 print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"]
@@ -65,6 +79,44 @@ print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["pa
     (cd crates/godot/android && "$java/jar" cfM "$root/godot/addons/rustine-android.aar" \
         AndroidManifest.xml -C "$work" classes.jar)
     rm -rf "$work"
+}
+
+# The ABIs of Godot's Android preset, ticked as ANDROID_ABIS says; again
+# as the file says once the export is done (`android_abis
+# "arm64-v8a x86_64"`).
+android_abis() {
+    for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+        case " $1 " in
+        *" $abi "*) ticked=true ;;
+        *) ticked=false ;;
+        esac
+        sed -i -E "s/^(architectures\/$abi=).*\$/\1$ticked/" godot/export_presets.cfg
+    done
+}
+
+# What the export leaves to put back: the preset as committed, the
+# notices out of the project.
+android_done() {
+    android_abis "arm64-v8a x86_64"
+    sed -i -E 's/^(package\/signed=).*$/\1true/' godot/export_presets.cfg
+    rm -f godot/THIRD-PARTY-NOTICES.txt
+}
+
+# The Java libraries the game's package holds, as Gradle resolved them:
+# those that JAVA-LIBRARIES.txt lists for the notices, or the build fails.
+java_libraries() {
+    listed=crates/godot/android/JAVA-LIBRARIES.txt
+    found=$(mktemp)
+    (cd godot/android/build && ./gradlew -q --offline dependencies \
+        --configuration standardReleaseRuntimeClasspath < /dev/null) |
+        grep -oE '[a-z][a-z0-9.-]+:[a-zA-Z0-9.-]+:[0-9][^ ]*( -> [0-9][^ ]*)?' |
+        sed -E 's/:([^:]+) -> (.*)$/:\2/' | LC_ALL=C sort -u > "$found"
+    if ! grep -v '^#' "$listed" | LC_ALL=C sort | diff - "$found"; then
+        echo "the package's Java libraries are not those of $listed (above: < listed, > found): list them there" >&2
+        rm -f "$found"
+        exit 1
+    fi
+    rm -f "$found"
 }
 
 case "${1:-}" in
@@ -95,8 +147,17 @@ android)
     shift
     # Arm for tablets, x86_64 for the emulator; Android 7 at least, as
     # Godot's own.
-    cargo ndk -t arm64-v8a -t x86_64 -P 24 build --release -p rustine-godot "$@"
+    abis=${ANDROID_ABIS:-arm64-v8a x86_64}
+    targets=
+    for abi in $abis; do targets="$targets -t $abi"; done
+    # shellcheck disable=SC2086 # one word an ABI
+    cargo ndk $targets -P 24 build --release -p rustine-godot "$@"
     android_java
+    trap android_done EXIT
+    android_abis "$abis"
+    if [ -n "${NOTICES:-}" ]; then
+        cp "$NOTICES" godot/THIRD-PARTY-NOTICES.txt
+    fi
     # Godot's Gradle template, of this Godot.
     rm -rf godot/android
     template=--install-android-build-template
@@ -104,7 +165,9 @@ android)
     file=rustine.apk
     library=
     out=$(where android)
-    if [ -z "${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:-}" ]; then
+    if [ -n "${ANDROID_UNSIGNED:-}" ]; then
+        sed -i -E 's/^(package\/signed=).*$/\1false/' godot/export_presets.cfg
+    elif [ -z "${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:-}" ]; then
         key=$HOME/.android/debug.keystore
         if [ ! -s "$key" ]; then
             mkdir -p "$(dirname "$key")"
@@ -140,4 +203,7 @@ mkdir -p "$out"
 for made in "$file" $library; do
     [ -s "$out/$made" ] || { echo "the export did not make $out/$made" >&2; exit 1; }
 done
+if [ "$preset" = Android ]; then
+    java_libraries
+fi
 ls -l "$out"

@@ -1,2 +1,3 @@
+📱 Rustine comes to Android tablets: download it from the website, play it by touch, and it installs its updates.
 🔧 Fixed: on a 16:10 screen, the band of figures no longer slides under the map or the list of riders.
 🔧 Fixed: the mail announcing a new trusted device no longer shows “” when the device does not say its name.

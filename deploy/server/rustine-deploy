@@ -14,7 +14,8 @@
 #
 # `game` takes rustine-setup-<version>.exe, THIRD-PARTY-NOTICES.txt,
 # latest.json and latest.json.minisig, with rustine-linux-x86_64-<version>.tar.gz
-# when the manifest names one, and publishes them in the order
+# and rustine-android-<version>.apk when the manifest names them, and
+# publishes them in the order
 # docs/release.md gives (the manifest last) - only if the manifest is
 # signed by one of the keys this machine was told, names that version and
 # those very files. A stolen deployment key publishes nothing of its own.
@@ -24,7 +25,7 @@
 #   IMAGE=registry.example.org/you/rustine    without a tag
 #   KEYS="RWQ... RWQ..."             minisign public keys of the releases
 #   URL=http://127.0.0.1:7425        where the server answers, from here
-#   KEEP=3                           installers (and Linux games) kept
+#   KEEP=3                           installers (and other games) kept
 # The compose file runs `rustine-server:${RUSTINE_VERSION}`, as the example
 # does: the pulled image is given that name.
 #
@@ -130,18 +131,25 @@ server)
 game)
     : "${KEYS:?$conf: KEYS is not set}"
     installer=rustine-setup-$version.exe
-    archive=rustine-linux-x86_64-$version.tar.gz
+    # The other games, each published when the manifest names it: the
+    # directory it is served from, its file, and the name that never
+    # changes, which the download page falls back on.
+    others="linux:rustine-linux-x86_64-$version.tar.gz:rustine-linux-x86_64.tar.gz
+android:rustine-android-$version.apk:rustine-android.apk"
     download=$DIR/download
-    mkdir -p "$download/windows" "$download/linux"
+    mkdir -p "$download/windows" "$download/linux" "$download/android"
     # Beside where it goes, so that putting it in place is one rename.
     incoming=$(mktemp -d "$download/.incoming.XXXXXX")
     trap 'rm -rf "$incoming"' EXIT
     # Only the files of a release come out of it, whatever else it holds.
     cat > "$incoming/release.tar"
     files="$installer THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig"
-    if tar -tf "$incoming/release.tar" | grep -qx "$archive"; then
-        files="$files $archive"
-    fi
+    for other in $others; do
+        file=$(echo "$other" | cut -d : -f 2)
+        if tar -tf "$incoming/release.tar" | grep -qx "$file"; then
+            files="$files $file"
+        fi
+    done
     # shellcheck disable=SC2086 # names of ours: no space
     tar -xf "$incoming/release.tar" -C "$incoming" $files
     rm "$incoming/release.tar"
@@ -166,17 +174,21 @@ game)
         { echo "the manifest is that of another installer" >&2; exit 1; }
     grep -q "/$installer\"" "$incoming/latest.json" ||
         { echo "the manifest does not name $installer" >&2; exit 1; }
-    # The Linux game: published when the manifest names it, and then only
-    # that very one.
-    linux=
-    if grep -q "/linux/$archive\"" "$incoming/latest.json"; then
-        [ -f "$incoming/$archive" ] ||
-            { echo "the manifest names $archive, which is not in the release" >&2; exit 1; }
-        sum=$(sha256sum "$incoming/$archive" | cut -d ' ' -f 1)
-        grep -q "\"sha256\": *\"$sum\"" "$incoming/latest.json" ||
-            { echo "the manifest is that of another Linux game" >&2; exit 1; }
-        linux=yes
-    fi
+    # The Linux game and the Android game: published when the manifest
+    # names them, and then only those very ones.
+    published=
+    for other in $others; do
+        dir=$(echo "$other" | cut -d : -f 1)
+        file=$(echo "$other" | cut -d : -f 2)
+        if grep -q "/$dir/$file\"" "$incoming/latest.json"; then
+            [ -f "$incoming/$file" ] ||
+                { echo "the manifest names $file, which is not in the release" >&2; exit 1; }
+            sum=$(sha256sum "$incoming/$file" | cut -d ' ' -f 1)
+            grep -q "\"sha256\": *\"$sum\"" "$incoming/latest.json" ||
+                { echo "the manifest is that of another $file" >&2; exit 1; }
+            published="$published $other"
+        fi
+    done
 
     chmod 644 "$incoming"/*
     # Dated from now, not from when it was built: the installers kept are
@@ -186,12 +198,15 @@ game)
     # The address that never changes: the download page falls back on it.
     cp "$download/windows/$installer" "$incoming/rustine-setup.exe"
     mv "$incoming/rustine-setup.exe" "$download/windows/rustine-setup.exe"
-    if [ -n "$linux" ]; then
-        touch "$incoming/$archive"
-        mv "$incoming/$archive" "$download/linux/$archive"
-        cp "$download/linux/$archive" "$incoming/rustine-linux-x86_64.tar.gz"
-        mv "$incoming/rustine-linux-x86_64.tar.gz" "$download/linux/rustine-linux-x86_64.tar.gz"
-    fi
+    for other in $published; do
+        dir=$(echo "$other" | cut -d : -f 1)
+        file=$(echo "$other" | cut -d : -f 2)
+        stable=$(echo "$other" | cut -d : -f 3)
+        touch "$incoming/$file"
+        mv "$incoming/$file" "$download/$dir/$file"
+        cp "$download/$dir/$file" "$incoming/$stable"
+        mv "$incoming/$stable" "$download/$dir/$stable"
+    done
     mv "$incoming/THIRD-PARTY-NOTICES.txt" "$download/THIRD-PARTY-NOTICES.txt"
     mv "$incoming/latest.json.minisig" "$download/latest.json.minisig"
     # The manifest goes last: it is what announces the release.
@@ -201,6 +216,9 @@ game)
         while read -r old; do rm -f "$old"; done
     # shellcheck disable=SC2012 # the same
     ls -t "$download"/linux/rustine-linux-x86_64-[0-9]*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) |
+        while read -r old; do rm -f "$old"; done
+    # shellcheck disable=SC2012 # the same
+    ls -t "$download"/android/rustine-android-[0-9]*.apk 2>/dev/null | tail -n +$((KEEP + 1)) |
         while read -r old; do rm -f "$old"; done
     echo "the game $version is published"
     ;;

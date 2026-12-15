@@ -260,8 +260,11 @@ stays short (Claude Code warns past 150k characters of instructions).
   Godot's export of `godot/` around it (`export_presets.cfg`, which says
   the version the executable carries). `make linux-archive` makes the Linux game, which the manifest offers
   too; games on Linux say it is out and do not install it.
-  `game.sh android` makes the Android game (tablets, begun, not offered
-  yet: `docs/crates/godot.md`, "Android"), with Google's SDK and NDK.
+  `make android-apk` makes the Android game (tablets: `docs/crates/godot.md`,
+  "Android"), with Google's SDK and NDK, unsigned: `scripts/sign-apk.sh`
+  signs it where its key is, which builds nothing (a release's, in the
+  pipeline: `ANDROID_KEYSTORE`; Android updates a game only with the same
+  key, which is never to be lost).
   `godot/GODOT-COPYRIGHT.txt` is Godot's own list of what it is made of
   and under which licences, for the version the game is exported with:
   `make notices` adds it to ours.
@@ -458,7 +461,7 @@ both ways.
   at most), a line a thing, each its emoji for what it is about, from a
   palette wide enough that a mail of several versions is no column of
   gears (the owner's wish of 2026-11-27): 🚴 riding, 🎯 training, 📅
-  plans, 📡 devices, 🎮 the HUD and the menus, 🎨 the locker, 🏆 times,
+  plans, 📡 devices, 📱 the game on a tablet, 🎮 the HUD and the menus, 🎨 the locker, 🏆 times,
   🏅 achievements, 📊 figures, 👥 community; 🗺️ routes, 🏡 villages and
   what is built, ⛪ heritage, 🚧 roads and junctions, 🚦 signs and
   markings, 🌳 trees and animals, 🌊 water, ⛅ weather and sky, 🌙 night,

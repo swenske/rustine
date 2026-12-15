@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 # update page of a debug build (`--preview update`) is seen to draw it.
 # A line that starts with 🛠️ is for the administrators of a server alone:
 # their own Monday mail says it, the players' mail and the game do not.
-palette="🏆 🏅 📊 🚴 🎯 📅 📡 🎮 🎨 👥 🗺️ 🏡 ⛪ 🚧 🚦 🌳 🌊 ⛅ 🌙 🚗 🔊 📸 🖼️ 🖥️ ⚡ ⚙️ 🔐 🔒 🌐 ✉️ 📖 👋 ⬆️ 🛠️ 🔧"
+palette="🏆 🏅 📊 🚴 🎯 📅 📡 📱 🎮 🎨 👥 🗺️ 🏡 ⛪ 🚧 🚦 🌳 🌊 ⛅ 🌙 🚗 🔊 📸 🖼️ 🖥️ ⚡ ⚙️ 🔐 🔒 🌐 ✉️ 📖 👋 ⬆️ 🛠️ 🔧"
 for lang in fr en de; do
     file=release-notes/$lang.txt
     [ -s "$file" ] || { echo "$file is missing or empty" >&2; exit 1; }

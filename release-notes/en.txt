@@ -1,1 +1,2 @@
+Rustine comes to Android tablets: download it from the website, play it by touch, and it installs its own updates.
 Fixed: on a 16:10 screen, the band of figures no longer slides under the map or the list of riders; the mail about a new trusted device no longer shows an empty name.

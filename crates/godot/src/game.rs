@@ -1231,6 +1231,8 @@ impl INode3D for RustineGame {
             self.quit();
             return;
         }
+        #[cfg(target_os = "android")]
+        self.hand_over_update();
         self.shared.start(
             self.menus.shares_routes(),
             self.config.server.as_deref(),
@@ -4593,6 +4595,11 @@ impl RustineGame {
                     }
                 }
             }
+            // Android installs it: handed to it again.
+            Action::Restart if cfg!(target_os = "android") => {
+                info!("the update is handed over again, by its button");
+                self.updater.hand_again();
+            }
             Action::Restart => {
                 info!("the new game is asked for, by its button");
                 // The new game starts; this one has done its time.
@@ -5899,6 +5906,31 @@ fn open_page(url: &str) {
             );
         }
     });
+}
+
+impl RustineGame {
+    /// Android: the version downloaded and checked goes to the system,
+    /// which asks the player and installs it over this game; what it
+    /// says of it, the updater hears.
+    #[cfg(target_os = "android")]
+    fn hand_over_update(&mut self) {
+        use crate::android::Handing;
+        if let Some(file) = self.updater.to_hand_over() {
+            match crate::android::hand_over_update(&file) {
+                Ok(()) => {}
+                Err(Handing::Sources) => self.updater.not_handed(true, "sources"),
+                Err(Handing::Failed(why)) => {
+                    warn!("android: the update was not handed over ({why})");
+                    self.updater.not_handed(false, &why);
+                }
+            }
+        }
+        if matches!(self.updater.stage, Stage::Ready(_))
+            && let Some(said) = crate::android::update_said()
+        {
+            self.updater.system_said(&said);
+        }
+    }
 }
 
 /// The file the system's window chose: on Android, where it is a

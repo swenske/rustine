@@ -1,15 +1,17 @@
 # syntax=docker/dockerfile:1
 # What Rustine's checks and its releases are built with (.gitlab-ci.yml):
-# Rust and its Windows targets, the two cross toolchains, Godot and its
-# export templates, what makes and tests the installer. Free software
-# only. The Windows game also takes Microsoft's C runtime and Windows SDK,
-# which cargo-xwin fetches under Microsoft's terms: they are for whoever
-# builds to bring (docs/release.md), and never in this image.
+# Rust and its Windows and Android targets, the cross toolchains, Godot
+# and its export templates, what makes and tests the installer, a Java
+# for the Android game. Free software only. The Windows game also takes
+# Microsoft's C runtime and Windows SDK, which cargo-xwin fetches under
+# Microsoft's terms, and the Android game Google's SDK and NDK, under
+# Google's: they are for whoever builds to bring (docs/release.md), and
+# never in this image.
 #
 #   docker build -t rustine-ci deploy/ci
 
 # Godot, which the game is exported with (scripts/game.sh), and its
-# templates for the two platforms a release has, from Godot's own release,
+# templates for the platforms a release has, from Godot's own release,
 # checked against the sums it publishes. The templates are kept beside
 # the editor (self-contained: _sc_), where it finds them whoever runs it.
 FROM debian:trixie-slim AS godot
@@ -33,15 +35,19 @@ RUN base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION
  && mkdir -p "$templates" \
  && unzip -q -j -d "$templates" templates.tpz templates/version.txt \
         templates/linux_release.x86_64 templates/windows_release_x86_64.exe \
+        templates/android_source.zip \
  && touch _sc_ \
  && rm editor.zip templates.tpz
 
 FROM rust:1.100.1-trixie
 
-# cargo-xwin builds for Microsoft's toolchain from Linux; cargo-about lists
-# the licences of what the game is made of (`make notices`).
+# cargo-xwin builds for Microsoft's toolchain from Linux, cargo-ndk for
+# Android with Google's NDK; cargo-about lists the licences of what the
+# game is made of (`make notices`).
 # renovate: datasource=crate depName=cargo-xwin
 ARG CARGO_XWIN_VERSION=0.24.1
+# renovate: datasource=crate depName=cargo-ndk
+ARG CARGO_NDK_VERSION=4.1.2
 # renovate: datasource=crate depName=cargo-about
 ARG CARGO_ABOUT_VERSION=0.9.3
 
@@ -50,7 +56,8 @@ ARG CARGO_ABOUT_VERSION=0.9.3
 # (mingw-w64) and for a release (Microsoft's toolchain: clang-cl, lld-link
 # and llvm-rc, which cargo-xwin drives); the installer, the manifest and
 # its signature; the installer and the game under Wine, without a screen
-# nor a graphics card; the icons; a release on its way to a server.
+# nor a graphics card; the icons; a release on its way to a server; the
+# Android game's Java, built by Godot's Gradle and signed.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -61,11 +68,13 @@ RUN apt-get update \
         fonts-dejavu-core \
         librsvg2-bin icoutils \
         openssh-client \
+        openjdk-21-jdk-headless \
  && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy \
- && rustup target add x86_64-pc-windows-gnu x86_64-pc-windows-msvc \
+ && rustup target add x86_64-pc-windows-gnu x86_64-pc-windows-msvc aarch64-linux-android \
  && cargo install --locked cargo-xwin --version "$CARGO_XWIN_VERSION" \
+ && cargo install --locked cargo-ndk --version "$CARGO_NDK_VERSION" \
  && cargo install --locked cargo-about --version "$CARGO_ABOUT_VERSION" --features cli \
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
@@ -73,3 +82,4 @@ COPY --from=godot /opt/godot /opt/godot
 RUN ln -s /opt/godot/godot /usr/local/bin/godot
 
 ENV PATH=/usr/lib/llvm-19/bin:$PATH
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64

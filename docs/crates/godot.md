@@ -315,24 +315,30 @@ options>` once `cargo build -p rustine-godot` has built the library
 and the options Godot does not know reach the game as well (the
 installer's light-mode shortcut says `rustine.exe --low`).
 
-Android (tablets; begun on 2026-12-14, not offered to players yet): the
-same library, built by cargo-ndk for `aarch64-linux-android` (tablets)
-and `x86_64-linux-android` (the emulator), from Android 7 (API 24, as
-Godot); `godot/rustine.gdextension` names both, and the preset
+Android (tablets, since 2026-12-14; on the download page from the
+release whose pipeline has the key, `docs/release.md`): the same
+library, built by cargo-ndk for `aarch64-linux-android` (tablets) and
+`x86_64-linux-android` (the emulator; `ANDROID_ABIS` says which, a
+release's tablets alone), from Android 7 (API 24, as Godot);
+`godot/rustine.gdextension` names both, and the preset
 "Android" of `export_presets.cfg` makes the APK, `net.sw_servers.rustine`
 (an identifier that never changes: another would be another
 application), its version code `X YYY ZZZ` of the version
 (`scripts/set-version.sh` writes both). `scripts/game.sh android`
 builds it, with Google's SDK and NDK and a Java, signed with the key
 `GODOT_ANDROID_KEYSTORE_RELEASE_*` names, else, for a trial, Android's
-debug key, through Godot's Gradle build (its template installed again
+debug key, or unsigned for `scripts/sign-apk.sh` to sign (a release:
+`make android-apk`, the notices in it), through Godot's Gradle build (its template installed again
 in `godot/android/` each time), which takes the game's Java from
 `godot/addons/rustine-android.aar`: `crates/godot/android/`'s
 `RustineAndroid`, a Godot plugin, and btleplug's Java, of the version
 Cargo builds, compiled by the script against Android's and Godot's
 classes, with a manifest the game's merges (the Bluetooth permissions:
 nearby devices from Android 12, scanning never for the location, the
-location up to Android 11; the plugin's name). The plugin loads the
+location up to Android 11; installing its updates; the plugin's name).
+The Java libraries Godot's template takes are those
+`crates/godot/android/JAVA-LIBRARIES.txt` lists for the notices, or the
+build fails. The plugin loads the
 library before Godot does, so that Java hands it its machine
 (`lib.rs`'s `JNI_OnLoad`, beside `entry`), with which `android.rs`
 starts btleplug and says it is ready (`rustine_hub::ble::ready`), and
@@ -363,7 +369,14 @@ address there (`content://…`), which only the system opens: the plugin
 copies one to open among the game's own files (`copyChosen`), and
 writes one to save (`writeChosen`: the recovery key); a ride's .fit
 goes to the tablet's downloads (`toDownloads`, through Android's
-`MediaStore`), which the ride's page says. Godot's export for Android asks for the ETC2/ASTC textures
+`MediaStore`), which the ride's page says. An update, downloaded and
+checked by `rustine_game::update` as an installer is, goes to Android
+(`installUpdate`, its `PackageInstaller`; `Updater::to_hand_over`),
+which asks the player and installs it only over a game signed with the
+same key; what it says of it, the plugin hears and the game asks once a
+second (`installStatus`: the player said no, another key, another
+failure); the first time, Android's page where the player allows
+Rustine to install apps (`update.sources`). Godot's export for Android asks for the ETC2/ASTC textures
 (`project.godot`). There `start.rs` gives `rustine_game::folders` the
 folders Android gives the game (Godot's user and cache folders: there
 is no `HOME` there) and leaves the card, the driver and the one game

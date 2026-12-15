@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Its updates, downloaded and checked by the game, installed by
+         Android once the player says yes (and allows Rustine to). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The game rides without Bluetooth too (a demo, the power
          simulated): a tablet without it may have it. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

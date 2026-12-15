@@ -1,2 +1,3 @@
+📱 Rustine kommt auf Android-Tablets: von der Website herunterladen, mit dem Finger spielen, und es installiert seine Aktualisierungen.
 🔧 Behoben: Auf einem 16:10-Bildschirm liegt das Band mit den Zahlen nicht mehr unter der Karte oder der Fahrerliste.
 🔧 Behoben: Die Mail über ein neues vertrauenswürdiges Gerät zeigt kein leeres „“ mehr, wenn das Gerät seinen Namen nicht nennt.

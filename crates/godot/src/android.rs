@@ -4,8 +4,9 @@
 //! `JNI_OnLoad`): Java's machine, with which btleplug reaches the
 //! Bluetooth through its own Java, which the package carries. Then, once
 //! Godot is there, what the game asks that plugin through it: the
-//! tablet's name, what the Bluetooth lacks and the way to give it; and
-//! the system's gesture back, which would end the game, made Escape.
+//! tablet's name, what the Bluetooth lacks and the way to give it, the
+//! files it hands over or is handed, and an update to install; and the
+//! system's gesture back, which would end the game, made Escape.
 
 use std::cell::Cell;
 use std::sync::OnceLock;
@@ -36,6 +37,8 @@ thread_local! {
     static LACKED: Cell<Option<(u64, Option<Lack>)>> = const { Cell::new(None) };
     /// When the last gesture back was heard.
     static BACK_AT: Cell<Option<u64>> = const { Cell::new(None) };
+    /// When the system was last asked what came of an update.
+    static SAID_AT: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Java loaded the library: btleplug starts, on this thread of Java's,
@@ -142,6 +145,45 @@ pub fn copy_chosen(uri: &str) -> Result<std::path::PathBuf, String> {
 /// "content://…").
 pub fn write_chosen(uri: &str, text: &str) -> Result<(), String> {
     call_java("writeChosen", &[uri.to_variant(), text.to_variant()]).map(drop)
+}
+
+/// Hands Android the update downloaded and checked (`file`), which asks
+/// the player and installs it over this game; what came of it, a second
+/// at a time (`update_said`).
+pub fn hand_over_update(file: &std::path::Path) -> Result<(), Handing> {
+    match call_java("installUpdate", &[file.display().to_string().to_variant()]) {
+        Ok(_) => {
+            info!(
+                "android: {} handed to the system to install",
+                file.display()
+            );
+            Ok(())
+        }
+        Err(why) if why == "sources" => Err(Handing::Sources),
+        Err(why) => Err(Handing::Failed(why)),
+    }
+}
+
+/// Why an update was not handed over.
+pub enum Handing {
+    /// Rustine may not install apps yet: Android's page for it is shown.
+    Sources,
+    Failed(String),
+}
+
+/// What the system said of the update handed to it, asked once a second:
+/// nothing yet, or its word ("aborted", "conflict", "failed …").
+pub fn update_said() -> Option<String> {
+    let now = Time::singleton().get_ticks_msec();
+    if SAID_AT.get().is_some_and(|at| now < at + LACK_EVERY_MS) {
+        return None;
+    }
+    SAID_AT.set(Some(now));
+    let said = call_java("installStatus", &[]).ok()?;
+    (!said.is_empty()).then(|| {
+        info!("android: the system says of the update: {said}");
+        said
+    })
 }
 
 /// What the game's Java says to `method`: its words, or why not where

@@ -154,6 +154,29 @@ pub fn update(context: &Context, actions: &Actions) -> Option<Panel> {
             muted(&mut panel.body, t("update.stay"));
             panel
         }
+        // Android installs it, once the player says yes.
+        Stage::Ready(offer) if cfg!(target_os = "android") => {
+            let mut panel = Panel::wide(
+                t("update.title"),
+                &tr!("update.downloaded", version = offer.version),
+                WIDTH,
+            );
+            notes(&mut panel.body, offer);
+            let hint = if updater.asks_sources() {
+                "update.sources"
+            } else {
+                "update.downloaded_hint"
+            };
+            panel.body.add_child(&text(t(hint), 18, TEXT));
+            panel.body.add_child(&primary(
+                t("update.hand_over"),
+                true,
+                actions,
+                Action::Restart,
+            ));
+            way_out(&mut panel.body);
+            panel
+        }
         Stage::Ready(offer) => {
             let mut panel = Panel::wide(
                 t("update.title"),

@@ -11,11 +11,16 @@ DIST := dist
 # Where scripts/game.sh exports the games.
 GAME_WINDOWS := $(shell scripts/game.sh dir windows)
 GAME_LINUX := $(shell scripts/game.sh dir linux)
+GAME_ANDROID := $(shell scripts/game.sh dir android)
 NOTICES := $(DIST)/THIRD-PARTY-NOTICES.txt
 INSTALLER := $(DIST)/rustine-setup-$(VERSION).exe
 LINUX_ARCHIVE := $(DIST)/rustine-linux-x86_64-$(VERSION).tar.gz
+# The Android game, as built (unsigned), and once scripts/sign-apk.sh
+# has signed it.
+ANDROID_UNSIGNED := $(DIST)/rustine-android-$(VERSION)-unsigned.apk
+ANDROID_APK := $(DIST)/rustine-android-$(VERSION).apk
 
-.PHONY: check server-image client-windows client-linux notices installer linux-archive manifest icons test-installer test-self-update
+.PHONY: check server-image client-windows client-linux notices installer linux-archive android-apk manifest icons test-installer test-self-update
 
 # What CLAUDE.md asks of every commit.
 check:
@@ -60,6 +65,10 @@ notices:
 		"The countries' flags, from flag-icons (crates/godot/assets/flags.png)" \
 		"================================================================================" >> $(NOTICES)
 	cat crates/godot/assets/FLAGS-LICENSE.txt >> $(NOTICES)
+	printf '\n%s\n%s\n%s\n\n' "================================================================================" \
+		"On Android, the Java libraries of Android Jetpack and Kotlin, under the Apache License 2.0 (above)" \
+		"================================================================================" >> $(NOTICES)
+	grep -v '^#' crates/godot/android/JAVA-LIBRARIES.txt >> $(NOTICES)
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \
@@ -78,11 +87,19 @@ linux-archive: client-linux notices
 	tar -C $(DIST)/linux --sort=name --owner=0 --group=0 --numeric-owner -czf $(LINUX_ARCHIVE) rustine
 	@ls -l $(LINUX_ARCHIVE)
 
+# The Android game, for tablets (arm64), with the notices, unsigned:
+# scripts/sign-apk.sh signs it, where the release key is.
+android-apk: notices
+	ANDROID_ABIS=arm64-v8a ANDROID_UNSIGNED=1 NOTICES=$(NOTICES) scripts/game.sh android --locked
+	cp $(GAME_ANDROID)/rustine.apk $(ANDROID_UNSIGNED)
+	@ls -l $(ANDROID_UNSIGNED)
+
 # The file the download page and the game's updater read. BASE_URL is where
 # the installer will be served from, and the Linux game from beside it
-# (.../download/windows and .../download/linux).
+# (.../download/windows and .../download/linux), and the Android game,
+# where it is signed (.../download/android).
 manifest: installer linux-archive
-	LINUX_ARCHIVE=$(LINUX_ARCHIVE) NEWS_DIR=release-notes/mail scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
+	LINUX_ARCHIVE=$(LINUX_ARCHIVE) ANDROID_APK=$(wildcard $(ANDROID_APK)) NEWS_DIR=release-notes/mail scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
 	@cat $(DIST)/latest.json
 
 icons:

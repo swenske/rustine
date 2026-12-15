@@ -1,5 +1,6 @@
 // Fills the download page from the release manifest, /download/latest.json:
-// the Windows installer, and the Linux game when the release has one.
+// the Windows installer, and the Linux and Android games when the release
+// has them. On an Android device, Android's comes first.
 // Without it (no release yet, or no JavaScript) the page keeps its default
 // text and link.
 "use strict";
@@ -58,6 +59,20 @@ async function showRelease() {
     document.getElementById("linux-none").hidden = true;
     document.getElementById("linux-notes").hidden = false;
   }
+
+  const android = assetOf(release, "android-arm64");
+  if (android) {
+    showAsset(release, android, document.getElementById("apk"), document.getElementById("android-details"));
+    document.getElementById("android-none").hidden = true;
+    document.getElementById("android-notes").hidden = false;
+  }
+}
+
+// Whoever visits from a tablet sees its game first.
+if (/Android/i.test(navigator.userAgent)) {
+  const android = document.getElementById("android");
+  const windows = document.getElementById("windows");
+  windows.parentNode.insertBefore(android, windows);
 }
 
 showRelease().catch(() => {});

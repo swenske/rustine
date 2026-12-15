@@ -7,10 +7,11 @@
 #   1. a server is started on a version, then on the next;
 #   2. a version that does not come up leaves the one before running;
 #   3. a game is published, the manifest last, and old installers go; so
-#      is the Linux game, from the first release that has one;
-#   4. a manifest signed with another key, an installer or a Linux game
-#      that is not the manifest's, a command that is not one: nothing
-#      changes.
+#      are the Linux game and the Android one, from the first release
+#      that has them;
+#   4. a manifest signed with another key, an installer, a Linux game or
+#      an Android one that is not the manifest's, a command that is not
+#      one: nothing changes.
 #
 # Needs Docker (with compose), minisign, curl and python3.
 set -eu
@@ -98,7 +99,7 @@ grep -qx "RUSTINE_VERSION=0.0.2" "$work/srv/.env" || fail ".env was not put back
 
 # A release of the game: an installer, its notices, the manifest and its
 # signature, as the pipeline sends them, and the Linux game unless
-# LINUX=no.
+# LINUX=no, the Android game unless ANDROID=no.
 release() {
     version=$1
     key=$2
@@ -112,20 +113,28 @@ release() {
         linux=$dir/rustine-linux-x86_64-$version.tar.gz
         echo "the Linux game $version" > "$linux"
     fi
-    LINUX_ARCHIVE=$linux scripts/make-manifest.sh "$version" "$dir/rustine-setup-$version.exe" \
+    android=
+    if [ "${ANDROID:-}" != no ]; then
+        android=$dir/rustine-android-$version.apk
+        echo "the Android game $version" > "$android"
+    fi
+    LINUX_ARCHIVE=$linux ANDROID_APK=$android \
+        scripts/make-manifest.sh "$version" "$dir/rustine-setup-$version.exe" \
         "http://127.0.0.1:$port/download/windows" "Du nouveau." > "$dir/latest.json"
     minisign -S -s "$key" -m "$dir/latest.json" -t "rustine $version" >/dev/null
 }
 send() {
     linux=rustine-linux-x86_64-$1.tar.gz
     [ -e "$work/release-$1/$linux" ] || linux=
+    android=rustine-android-$1.apk
+    [ -e "$work/release-$1/$android" ] || android=
     tar -C "$work/release-$1" -cf - "rustine-setup-$1.exe" THIRD-PARTY-NOTICES.txt \
-        latest.json latest.json.minisig ${linux:+"$linux"}
+        latest.json latest.json.minisig ${linux:+"$linux"} ${android:+"$android"}
 }
 download=$work/srv/download
 
-step "a game is published (a release before the Linux game)"
-LINUX=no release 0.0.1 "$work/release.key"
+step "a game is published (a release before the Linux game and the Android one)"
+LINUX=no ANDROID=no release 0.0.1 "$work/release.key"
 send 0.0.1 | deploy "game 0.0.1"
 for file in windows/rustine-setup-0.0.1.exe windows/rustine-setup.exe THIRD-PARTY-NOTICES.txt \
     latest.json latest.json.minisig; do
@@ -149,6 +158,12 @@ release 0.0.2 "$work/release.key"
 rm "$work/release-0.0.2/rustine-linux-x86_64-0.0.2.tar.gz"
 send 0.0.2 | refused "game 0.0.2"
 release 0.0.2 "$work/release.key"
+echo "another Android game" > "$work/release-0.0.2/rustine-android-0.0.2.apk"
+send 0.0.2 | refused "game 0.0.2"
+release 0.0.2 "$work/release.key"
+rm "$work/release-0.0.2/rustine-android-0.0.2.apk"
+send 0.0.2 | refused "game 0.0.2"
+release 0.0.2 "$work/release.key"
 send 0.0.2 | refused "game 0.0.3"
 refused "game" </dev/null
 refused "game 0.0.2; id" </dev/null
@@ -157,13 +172,15 @@ refused "sh" </dev/null
 deploy status | grep -q "game 0.0.1" || fail "a refused release changed what is published"
 [ ! -e "$download/windows/rustine-setup-0.0.2.exe" ] || fail "a refused installer was published"
 [ -z "$(ls "$download/linux" 2>/dev/null)" ] || fail "a refused Linux game was published"
+[ -z "$(ls "$download/android" 2>/dev/null)" ] || fail "a refused Android game was published"
 [ -z "$(find "$download" -name '.incoming*')" ] || fail "a refused release was left behind"
 
 step "the next ones, and the old installers go"
 # One after the other, as fast as that goes: the newest are told by when
 # they were published, whenever they were built.
 send 0.0.2 | deploy "game 0.0.2"
-for file in linux/rustine-linux-x86_64-0.0.2.tar.gz linux/rustine-linux-x86_64.tar.gz; do
+for file in linux/rustine-linux-x86_64-0.0.2.tar.gz linux/rustine-linux-x86_64.tar.gz \
+    android/rustine-android-0.0.2.apk android/rustine-android.apk; do
     [ -s "$download/$file" ] || fail "$file was not published"
 done
 release 0.0.3 "$work/release.key"
@@ -175,5 +192,7 @@ cmp -s "$download/windows/rustine-setup.exe" "$download/windows/rustine-setup-0.
     fail "rustine-setup.exe is not the last installer"
 cmp -s "$download/linux/rustine-linux-x86_64.tar.gz" "$download/linux/rustine-linux-x86_64-0.0.3.tar.gz" ||
     fail "rustine-linux-x86_64.tar.gz is not the last Linux game"
+cmp -s "$download/android/rustine-android.apk" "$download/android/rustine-android-0.0.3.apk" ||
+    fail "rustine-android.apk is not the last Android game"
 
 echo "== all good"

@@ -8,11 +8,16 @@ package net.sw_servers.rustine;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
@@ -41,6 +46,15 @@ public class RustineAndroid extends GodotPlugin {
 
     /** The permissions were asked for since the game started. */
     private volatile boolean asked;
+
+    /** What the system says of an update handed to it to install. */
+    private static final String INSTALLED = "net.sw_servers.rustine.INSTALLED";
+
+    /** What it last said, for the game to read once (`installStatus`). */
+    private volatile String installed = "";
+
+    /** Its words are listened to (from the first update handed). */
+    private boolean listening;
 
     public RustineAndroid(Godot godot) {
         super(godot);
@@ -248,6 +262,115 @@ public class RustineAndroid extends GodotPlugin {
             return "";
         } catch (Exception e) {
             return "!" + e;
+        }
+    }
+
+    /**
+     * Hands Android the version of the game downloaded and checked
+     * (`path`, among the game's files), which it installs over this one
+     * once the player says yes, and only if it is signed with the same
+     * key: "" once handed (what came of it, `installStatus`), "!sources"
+     * where Rustine may not install apps yet (Android's page for that is
+     * then shown), else "!" and why not.
+     */
+    @UsedByGodot
+    public String installUpdate(String path) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            return "!no activity";
+        }
+        PackageManager manager = activity.getPackageManager();
+        if (Build.VERSION.SDK_INT >= 26 && !manager.canRequestPackageInstalls()) {
+            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.getPackageName())));
+            return "!sources";
+        }
+        listen(activity);
+        installed = "";
+        File file = new File(path);
+        PackageInstaller installer = manager.getPackageInstaller();
+        PackageInstaller.SessionParams params =
+                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(activity.getPackageName());
+        params.setSize(file.length());
+        int id;
+        try {
+            id = installer.createSession(params);
+        } catch (Exception e) {
+            return "!" + e;
+        }
+        try (PackageInstaller.Session session = installer.openSession(id)) {
+            try (InputStream in = new FileInputStream(file);
+                    OutputStream out = session.openWrite("rustine.apk", 0, file.length())) {
+                copy(in, out);
+                session.fsync(out);
+            }
+            // Mutable: the system writes what came of it into the intent.
+            Intent said = new Intent(INSTALLED).setPackage(activity.getPackageName());
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            session.commit(PendingIntent.getBroadcast(activity, id, said, flags).getIntentSender());
+            return "";
+        } catch (Exception e) {
+            try {
+                installer.abandonSession(id);
+            } catch (Exception gone) {
+                // Already gone.
+            }
+            return "!" + e;
+        }
+    }
+
+    /**
+     * What the system said of the update handed to it since the game last
+     * asked: "" nothing, "aborted" the player said no, "conflict" another
+     * key signed the game installed (or it is newer), "failed" and why.
+     */
+    @UsedByGodot
+    public String installStatus() {
+        String said = installed;
+        installed = "";
+        return said;
+    }
+
+    private void listen(Activity activity) {
+        if (listening) {
+            return;
+        }
+        listening = true;
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                switch (status) {
+                    case PackageInstaller.STATUS_PENDING_USER_ACTION:
+                        // The system's window that asks the player.
+                        Intent ask = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                        Activity shown = getActivity();
+                        if (ask != null && shown != null) {
+                            shown.startActivity(ask);
+                        }
+                        break;
+                    case PackageInstaller.STATUS_SUCCESS:
+                        installed = "done";
+                        break;
+                    case PackageInstaller.STATUS_FAILURE_ABORTED:
+                        installed = "aborted";
+                        break;
+                    case PackageInstaller.STATUS_FAILURE_CONFLICT:
+                        installed = "conflict";
+                        break;
+                    default:
+                        String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                        installed = "failed " + status + (message == null ? "" : " " + message);
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(INSTALLED);
+        if (Build.VERSION.SDK_INT >= 33) {
+            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            activity.registerReceiver(receiver, filter);
         }
     }
 

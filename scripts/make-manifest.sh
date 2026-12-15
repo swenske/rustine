@@ -25,6 +25,10 @@
 # LINUX_ARCHIVE=FILE adds the Linux game (make linux-archive), served
 # from beside the installer's directory (.../download/linux). Games on
 # Linux tell their players it is out; they do not install it themselves.
+#
+# ANDROID_APK=FILE adds the Android game, signed (make android-apk, then
+# scripts/sign-apk.sh), served from beside it too (.../download/android):
+# games on Android download it and hand it to Android, which installs it.
 set -eu
 version=${1:?usage: make-manifest.sh VERSION INSTALLER BASE_URL [NOTES [NOTES_EN [NOTES_DE]]]}
 installer=${2:?the installer file}
@@ -33,8 +37,9 @@ notes=${4:-}
 notes_en=${5:-}
 notes_de=${6:-}
 linux=${LINUX_ARCHIVE:-}
+android=${ANDROID_APK:-}
 published=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-VERSION=$version INSTALLER=$installer LINUX=$linux BASE=${base%/} NOTES=$notes \
+VERSION=$version INSTALLER=$installer LINUX=$linux ANDROID=$android BASE=${base%/} NOTES=$notes \
 NOTES_EN=$notes_en NOTES_DE=$notes_de MIN_VERSION=${RUSTINE_MIN_VERSION:-} \
 NEWS_DIR=${NEWS_DIR:-} \
 PUBLISHED=$published python3 - <<'PY'
@@ -74,6 +79,8 @@ def news():
 assets = {"windows-x86_64": asset(e["INSTALLER"], e["BASE"])}
 if e["LINUX"]:
     assets["linux-x86_64"] = asset(e["LINUX"], e["BASE"].rsplit("/", 1)[0] + "/linux")
+if e["ANDROID"]:
+    assets["android-arm64"] = asset(e["ANDROID"], e["BASE"].rsplit("/", 1)[0] + "/android")
 print(json.dumps({
     "app": "rustine",
     "channel": "stable",

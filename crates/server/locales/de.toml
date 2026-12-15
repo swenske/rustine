@@ -120,7 +120,7 @@ free_text = "Rustine ist freie Software (GPL-3.0): Der Code ist öffentlich, und
 
 [web.download]
 title = "Herunterladen"
-description = "Rustine für Windows und Linux herunterladen."
+description = "Rustine für Windows, Linux und Android herunterladen."
 heading = "Spiel herunterladen"
 button = "Rustine herunterladen"
 button_windows = "Rustine für Windows herunterladen"
@@ -135,6 +135,10 @@ dlss = "Dieses Installationsprogramm enthält NVIDIA DLSS, das keine freie Softw
 linux = "Noch kein Paket: Das Spiel wird nach der README-Datei des Repositorys aus dem Quellcode gebaut."
 linux_needs = "Eine 64-Bit-Linux-Distribution von 2021 oder neuer (glibc 2.34), eine Vulkan-fähige Grafikkarte und BlueZ für Bluetooth."
 linux_run = "Entpacke das Archiv, wo du willst, und starte „rustine“ in dem Ordner, den es enthält. Das Spiel sagt dir, wenn eine neue Version erscheint: Lade sie hier herunter und ersetze den Ordner."
+android = "Auf diesem Server gibt es noch keine Version für Android-Tablets."
+android_needs = "Ein Tablet mit Android 7 oder neuer, 64 Bit, mit Bluetooth für den Rollentrainer."
+android_install = "Öffne die Datei auf dem Tablet, sobald sie heruntergeladen ist: Android bittet dich, deinem Browser das Installieren von Apps zu erlauben, und dann, Rustine zu installieren."
+android_updates = "Das Spiel bietet danach beim Start seine Aktualisierungen an: Es lädt sie herunter, und Android installiert sie, sobald du bestätigst."
 licence = "Rustine ist freie Software unter der Lizenz GPL-3.0:"
 source = "Quellcode"
 
