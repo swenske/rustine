@@ -3182,7 +3182,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-game"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3219,7 +3219,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-godot"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "ash",
  "btleplug",
@@ -3245,7 +3245,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-hub"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -3259,14 +3259,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-i18n"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "rustine-net"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "base64 0.23.1",
  "ring",
@@ -3279,14 +3279,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-proto"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-server"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "anyhow",
  "argon2 0.6.0",
@@ -3328,11 +3328,11 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.95.0"
+version = "0.96.0"
 
 [[package]]
 name = "rustine-vault"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "argon2 0.6.0",
  "base64 0.23.1",
@@ -3347,14 +3347,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-vault-wasm"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "rustine-vault",
 ]
 
 [[package]]
 name = "rustine-workout"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "roxmltree",
  "rustine-sim",
@@ -3364,7 +3364,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-world"
-version = "0.95.0"
+version = "0.96.0"
 dependencies = [
  "base64 0.23.1",
  "roxmltree",

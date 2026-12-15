@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.96.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.95.0...v0.96.0) (2026-12-15)
+
+### Features
+
+* the Android game on the download page, updating itself ([01a4c7c](https://gitlab.sw-servers.net/swenske/rustine/commit/01a4c7c63a8f17c92f7e3f57de716ff3c69952e6))
+
+### Bug Fixes
+
+* a trusted device that says no name is told of as such ([b060120](https://gitlab.sw-servers.net/swenske/rustine/commit/b06012083d68cecf14bba610da71e991a525e986))
+* **deps:** update rust crate btleplug to v0.13.6 ([7563b4c](https://gitlab.sw-servers.net/swenske/rustine/commit/7563b4cf0f7ddc9b3bbab82cc60a520b37e70bc0))
+* **deps:** update rust crate jni to v0.22.5 ([ec9dc34](https://gitlab.sw-servers.net/swenske/rustine/commit/ec9dc34ad981d08b81545ac05f05568ad31b8131))
+* **deps:** update rust crate tokio to v1.54.2 ([dcd333a](https://gitlab.sw-servers.net/swenske/rustine/commit/dcd333a5e9b785c1a147c93b3d0b6fa38970d2a9))
+* **deps:** update rust crate wasmi to v2.0.6 ([5925229](https://gitlab.sw-servers.net/swenske/rustine/commit/59252291574d07ea531ad5a4fa00b2f9065e01ba))
+* the HUD keeps apart on a 16:10 screen ([50149da](https://gitlab.sw-servers.net/swenske/rustine/commit/50149dad40f3425547dc5abcbf33ae0b46162193))
+
 ## [0.95.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.94.0...v0.95.0) (2026-12-14)
 
 ### Features
