@@ -45,7 +45,7 @@ FROM rust:1.100.1-trixie
 # Android with Google's NDK; cargo-about lists the licences of what the
 # game is made of (`make notices`).
 # renovate: datasource=crate depName=cargo-xwin
-ARG CARGO_XWIN_VERSION=0.24.1
+ARG CARGO_XWIN_VERSION=0.25.0
 # renovate: datasource=crate depName=cargo-ndk
 ARG CARGO_NDK_VERSION=4.1.2
 # renovate: datasource=crate depName=cargo-about
