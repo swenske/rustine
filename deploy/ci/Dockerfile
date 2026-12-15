@@ -41,7 +41,7 @@ FROM rust:1.100.1-trixie
 # cargo-xwin builds for Microsoft's toolchain from Linux; cargo-about lists
 # the licences of what the game is made of (`make notices`).
 # renovate: datasource=crate depName=cargo-xwin
-ARG CARGO_XWIN_VERSION=0.24.1
+ARG CARGO_XWIN_VERSION=0.25.0
 # renovate: datasource=crate depName=cargo-about
 ARG CARGO_ABOUT_VERSION=0.9.3
 
