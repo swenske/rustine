@@ -1,1 +1,2 @@
+👥 Les noms au-dessus des cyclistes sont plus petits, rapetissent avec la distance et s'effacent au loin.
 🔧 Corrigé : les cyclistes ne se voient plus en silhouette saumon à travers le décor.

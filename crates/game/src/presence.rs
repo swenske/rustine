@@ -69,8 +69,34 @@ const CATCH_UP: f32 = 3.0;
 /// rider seen stopped after a while), and the way between them grow
 /// longer; a word put at the time it was said follows them.
 const CLOCK_WINDOW_S: f64 = 30.0;
-/// Names are shown above the riders closer than this, metres.
-pub const NAMES_WITHIN_M: f32 = 120.0;
+/// Names are shown above the riders closer than this, metres: fading
+/// out from [`NAMES_FADE_FROM_M`].
+pub const NAMES_WITHIN_M: f32 = 60.0;
+pub const NAMES_FADE_FROM_M: f32 = 42.0;
+/// A name is at its full size this close, metres, and smaller further,
+/// though much more slowly than a sign would be (four fifths of its size
+/// twice as far), down to [`NAMES_SMALLEST`] of it: the letters of a
+/// smaller one were too small to read.
+const NAMES_FULL_M: f32 = 10.0;
+const NAMES_SHRINK: f32 = 0.35;
+const NAMES_SMALLEST: f32 = 0.6;
+/// The steps its size takes: each makes its letters again.
+const NAME_STEPS: f32 = 20.0;
+
+/// How a rider's name shows `distance_m` from the camera: its size, a
+/// share of its full one, and how much of it shows (1 whole, fading to
+/// 0 at [`NAMES_WITHIN_M`]); none further.
+pub fn name_look(distance_m: f32) -> Option<(f32, f32)> {
+    if distance_m.is_nan() || distance_m >= NAMES_WITHIN_M {
+        return None;
+    }
+    let size = (NAMES_FULL_M / distance_m.max(0.1))
+        .powf(NAMES_SHRINK)
+        .clamp(NAMES_SMALLEST, 1.0);
+    let size = (size * NAME_STEPS).round() / NAME_STEPS;
+    let shown = ((NAMES_WITHIN_M - distance_m) / (NAMES_WITHIN_M - NAMES_FADE_FROM_M)).min(1.0);
+    Some((size, shown))
+}
 /// Where a rider's head is, from the ground between its wheels: up the
 /// bike and towards its front, metres.
 pub const HEAD_M: (f32, f32) = (1.5, 0.3);
@@ -1089,6 +1115,31 @@ mod tests {
     use tungstenite::handshake::server::{Request, Response};
 
     use super::*;
+
+    #[test]
+    fn names_shrink_further_and_fade_away() {
+        // Close: whole, and whole size.
+        assert_eq!(name_look(3.0), Some((1.0, 1.0)));
+        assert_eq!(name_look(NAMES_FULL_M), Some((1.0, 1.0)));
+        // Twice as far, four fifths of the size; four times, three fifths,
+        // which it keeps further; nearer always at least as large.
+        assert_eq!(name_look(20.0), Some((0.8, 1.0)));
+        assert_eq!(name_look(40.0), Some((NAMES_SMALLEST, 1.0)));
+        assert_eq!(name_look(55.0).map(|(size, _)| size), Some(NAMES_SMALLEST));
+        let mut before = 2.0;
+        for d in 1..60 {
+            let (size, shown) = name_look(d as f32).unwrap();
+            assert!(size <= before && size >= NAMES_SMALLEST, "{d} m");
+            assert!(shown > 0.0 && shown <= 1.0, "{d} m");
+            before = size;
+        }
+        // Fading out, then none.
+        let (_, half) = name_look((NAMES_FADE_FROM_M + NAMES_WITHIN_M) / 2.0).unwrap();
+        assert!((half - 0.5).abs() < 0.01, "{half}");
+        assert_eq!(name_look(NAMES_WITHIN_M), None);
+        assert_eq!(name_look(120.0), None);
+        assert_eq!(name_look(f32::NAN), None);
+    }
 
     /// Runs the thread against `address`, as the game does.
     fn linked(

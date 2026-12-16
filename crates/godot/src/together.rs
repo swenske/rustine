@@ -12,7 +12,7 @@ use godot::classes::base_material_3d::{BillboardMode, TextureFilter};
 use godot::classes::{Font, Label3D, Node3D, Sprite3D, StandardMaterial3D, ThemeDb};
 use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::presence::{
-    Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Placed, Presence, country_of, short,
+    Change, HEAD_M, NAME_ABOVE_M, Placed, Presence, country_of, name_look, short,
 };
 use rustine_game::ride::RideSession;
 use rustine_game::rider::{Colors, STANDS_BELOW_MPS, WHEEL_RADIUS, ease_stand, leaning};
@@ -22,11 +22,14 @@ use crate::convert::vector;
 use crate::flags;
 use crate::rider::{Body, Rig};
 
-/// The names' letters: how large, and how large a pixel of them is.
+/// The names' letters: how large, and how large a pixel of them is, as
+/// an angle seen from the camera, close by (`name_look`: smaller further).
 const NAME_SIZE: i32 = 28;
 /// A sign over a name, larger.
 const SIGN_SIZE: i32 = 56;
-const NAME_PIXEL: f32 = 0.0011;
+const NAME_PIXEL: f32 = 0.00085;
+/// The names' outline, a dark ink.
+const INK: (u8, u8, u8, f32) = (0x2b, 0x2d, 0x42, 190.0);
 /// A flag's height in the name's pixels, and how far it keeps from it.
 const FLAG_HIGH: f32 = 22.0;
 const FLAG_GAP: f32 = 9.0;
@@ -45,6 +48,9 @@ pub(crate) struct Other {
     /// rows of names up they are (`together`'s riders bunched).
     across: (f32, f32),
     rows: u32,
+    /// How large its name is now, a share of its size close by, and how
+    /// much of it shows (`name_look`).
+    look: (f32, f32),
 }
 
 /// A row of names, in the names' pixels, and as an angle seen from the
@@ -74,7 +80,7 @@ impl Other {
         name.set_font_size(NAME_SIZE);
         name.set_outline_size(10);
         name.set_modulate(Color::WHITE);
-        name.set_outline_modulate(Color::from_rgba8(0x2b, 0x2d, 0x42, 190));
+        name.set_outline_modulate(ink(1.0));
         name.set_visible(false);
         root.add_child(&name);
         // The flag beside it, as large as its letters.
@@ -94,7 +100,7 @@ impl Other {
         }
         sign.set_font_size(SIGN_SIZE);
         sign.set_outline_size(8);
-        sign.set_outline_modulate(Color::from_rgba8(0x2b, 0x2d, 0x42, 190));
+        sign.set_outline_modulate(ink(1.0));
         sign.set_visible(false);
         root.add_child(&sign);
         Self {
@@ -106,6 +112,7 @@ impl Other {
             said: None,
             across: (0.0, 0.0),
             rows: 0,
+            look: (1.0, 1.0),
         }
     }
 
@@ -156,7 +163,11 @@ impl Other {
             self.rows = rows;
             self.offsets();
         }
-        let near = eye.distance(above) <= NAMES_WITHIN_M;
+        let look = name_look(eye.distance(above));
+        if let Some(look) = look {
+            self.looks(look);
+        }
+        let near = look.is_some();
         self.name.set_visible(near);
         if near
             && let Some(font) = font
@@ -214,6 +225,27 @@ impl Other {
         self.said = Some((name, country));
     }
 
+    /// The name, its flag and its sign as large as `size` of their size
+    /// close by, the name and the flag `shown` (1 whole, 0 gone): their
+    /// letters made again only when that changes.
+    fn looks(&mut self, (size, shown): (f32, f32)) {
+        let shown = (shown * 16.0).round() / 16.0;
+        if size != self.look.0 {
+            self.name.set_pixel_size(NAME_PIXEL * size);
+            self.flag
+                .set_pixel_size(NAME_PIXEL * size * FLAG_HIGH / flags::HEIGHT);
+            self.sign.set_pixel_size(NAME_PIXEL * size);
+        }
+        if shown != self.look.1 {
+            self.name
+                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, shown));
+            self.name.set_outline_modulate(ink(shown));
+            self.flag
+                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, shown));
+        }
+        self.look = (size, shown);
+    }
+
     /// The name and the flag where they go across, and up.
     fn offsets(&mut self) {
         let up = self.rows as f32 * NAME_ROW;
@@ -223,6 +255,12 @@ impl Other {
         self.flag
             .set_offset(Vector2::new(self.across.1 * scale, up * scale));
     }
+}
+
+/// The names' outline, `shown` of it.
+fn ink(shown: f32) -> Color {
+    let (r, g, b, a) = INK;
+    Color::from_rgba8(r, g, b, (a * shown).round() as u8)
 }
 
 pub struct Together {

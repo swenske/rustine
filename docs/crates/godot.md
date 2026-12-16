@@ -24,7 +24,9 @@ still; the ride's camera kept out of what is built after it glides,
 `camera::Keeper`, by `game.rs`), life and traffic, the
 riders (`rider.rs`, leaning into the bends of a road as fast as they
 ride them, `ride::lean_into`; `together.rs` for the others, their
-names above them, their country's flag before: `flags.rs`, one picture
+names above them, smaller further and fading out, none beyond 60 m
+(`rustine_game::presence::name_look`, which `company.rs` lifts the
+rows of a bunch by), their country's flag before: `flags.rs`, one picture
 of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
 from flag-icons, MIT, whose licence the notices carry, and after them
 Listenbourg's, the game's own, `assets/listenbourg.svg`: never by

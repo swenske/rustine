@@ -10,6 +10,7 @@ use glam::Vec3;
 use godot::classes::{Font, Node3D, StandardMaterial3D, ThemeDb};
 use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::company::Company;
+use rustine_game::presence::name_look;
 use rustine_game::ride::RideSession;
 use rustine_world::Route;
 
@@ -31,15 +32,17 @@ const NAME_UP_M: f32 = 1.95;
 
 /// How many rows of names up each of `placed` has its name, for a camera
 /// at `eye`: the nearest lowest, each as low as no nearer one covers it.
-/// A name keeps its size on the screen however far: a row is as high an
-/// angle seen from anywhere.
+/// A name is smaller further (`name_look`), its rows as much lower and
+/// itself as much narrower, seen from the camera; one too far for its
+/// name covers none.
 fn lifts(placed: &[rustine_game::presence::Placed], eye: Vec3) -> Vec<u32> {
     let row = crate::together::ROW_RADIANS;
-    let seen: Vec<(f32, f32)> = placed
+    let seen: Vec<(f32, f32, Option<f32>)> = placed
         .iter()
         .map(|p| {
             let to = p.position + Vec3::Y * NAME_UP_M - eye;
-            (to.z.atan2(to.x), to.y.atan2(to.x.hypot(to.z)))
+            let size = name_look(to.length()).map(|(size, _)| size);
+            (to.z.atan2(to.x), to.y.atan2(to.x.hypot(to.z)), size)
         })
         .collect();
     let mut order: Vec<usize> = (0..placed.len()).collect();
@@ -49,11 +52,18 @@ fn lifts(placed: &[rustine_game::presence::Placed], eye: Vec3) -> Vec<u32> {
     });
     let mut rows = vec![0u32; placed.len()];
     for (n, &k) in order.iter().enumerate() {
-        let up = |j: usize, r: u32| seen[j].1 + r as f32 * row;
+        let Some(size) = seen[k].2 else {
+            continue;
+        };
+        let up = |j: usize, r: u32, size: f32| seen[j].1 + r as f32 * row * size;
         let covered = |r: u32| {
             order[..n].iter().any(|&j| {
+                let Some(theirs) = seen[j].2 else {
+                    return false;
+                };
                 let across = (seen[j].0 - seen[k].0 + PI).rem_euclid(TAU) - PI;
-                across.abs() < ACROSS && (up(j, rows[j]) - up(k, r)).abs() < row
+                let apart = (up(j, rows[j], theirs) - up(k, r, size)).abs();
+                across.abs() < ACROSS * (size + theirs) / 2.0 && apart < row * (size + theirs) / 2.0
             })
         };
         let mut r = 0;
