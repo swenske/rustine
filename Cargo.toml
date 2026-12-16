@@ -67,7 +67,7 @@ ksni = { version = "0.3.8", default-features = false, features = ["tokio", "bloc
 # connection the icon's crate brings.
 zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 # The menus' fonts: egui's, which the menus have had since the first one.
-epaint_default_fonts = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
+epaint_default_fonts = { version = "0.38.0", features = ["monochrome_emoji_fonts"] }
 sha2 = "0.11.1"
 # Sealing secrets (`crates/vault`): XChaCha20-Poly1305, keys made from
 # keys with HKDF, tags with HMAC, all RustCrypto's; the randomness comes
