@@ -4611,6 +4611,9 @@ impl RustineGame {
                 i18n::set_language(lang);
                 self.config.language = Some(lang.code().to_string());
                 let _ = self.config.save();
+                // Signed in, the account's too: their mails and their
+                // other devices follow.
+                self.menus.language_chosen(&self.config);
             }
         }
     }

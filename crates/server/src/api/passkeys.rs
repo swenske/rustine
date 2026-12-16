@@ -249,14 +249,14 @@ pub async fn sign_in_finish(
             None => Err(failed(&state, &conn, &user, ip)?),
         }
     };
-    let passed = match outcome {
+    let mut passed = match outcome {
         Ok(passed) => passed,
         Err(e) => {
             state.fail_slowly().await;
             return Err(e);
         }
     };
-    speaks(&state, &passed.user, asked_language(&headers))?;
+    speaks(&state, &mut passed.user, asked_language(&headers))?;
     let (device, grant) = match &passed.trusted {
         Some((id, grant)) => (Some(*id), Some(grant)),
         None => (None, None),
@@ -325,7 +325,7 @@ pub async fn wait(
     state.limit("sign-in-wait", &ip.to_string(), 400, 600)?;
     let now = db::now();
     let hash = auth::token_hash(req.challenge.trim());
-    let passed = {
+    let mut passed = {
         let conn = state.db();
         match db::approved(&conn, &hash, now)? {
             None => return Err(ApiError::invalid_token()),
@@ -346,7 +346,7 @@ pub async fn wait(
             }
         }
     };
-    speaks(&state, &passed.user, lang)?;
+    speaks(&state, &mut passed.user, lang)?;
     let mut session = state.new_session(&passed.user, passed.trusted.as_ref().map(|t| t.0))?;
     session.trusted = passed.trusted.map(|t| t.1);
     Ok(Json(SignedIn::Session(Box::new(session))))

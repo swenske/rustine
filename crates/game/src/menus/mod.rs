@@ -175,6 +175,8 @@ pub enum Reply {
     Directory(Result<(Vec<Instance>, Option<DirectoryList>), ApiError>),
     /// The rider's colours were saved with the account.
     Profile(Result<UserInfo, ApiError>),
+    /// The language chosen in the game was kept with the account.
+    Language(Result<UserInfo, ApiError>),
     /// The rider's latest rides.
     Rides(Result<Vec<ActivitySummary>, ApiError>),
     /// One of them, second by second.
@@ -1215,6 +1217,7 @@ impl Menus {
             }
             Reply::Profile(Ok(user)) => self.profile_saved(user),
             Reply::Profile(Err(e)) => self.error = Some(e.message()),
+            Reply::Language(answer) => self.language_kept(answer),
             Reply::Directory(Ok((instances, signed))) => {
                 self.directory = usable(instances);
                 self.signed = signed;

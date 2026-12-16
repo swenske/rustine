@@ -18,7 +18,7 @@ use tracing::{info, warn};
 use super::{Menus, Screen};
 use crate::api::normalize_server;
 use crate::config::Config;
-use crate::i18n::t;
+use crate::i18n::{Lang, language, set_language, t};
 use crate::recorder::Recorder;
 use crate::riders::Pin;
 use crate::secrets;
@@ -65,6 +65,19 @@ impl Menus {
         self.unlocking = None;
         let _ = self.riders.save();
         self.riders_here(config);
+        // The account's language is the rider's on every device: the game
+        // speaks it from now on, this computer's own until someone else
+        // comes in.
+        if let Some(lang) = spoken(user) {
+            if lang != language() {
+                info!(lang = lang.code(), "the game speaks the account's language");
+                set_language(lang);
+            }
+            if config.language.as_deref() != Some(lang.code()) {
+                config.language = Some(lang.code().to_string());
+                let _ = config.save();
+            }
+        }
     }
 
     /// What the news say of the riders: whether several ride here.
@@ -382,11 +395,29 @@ impl Menus {
     }
 }
 
+/// The language an account says its rider speaks, where it says one of
+/// the game's (a server before it, or an account that never said, none).
+fn spoken(user: &UserInfo) -> Option<Lang> {
+    user.lang.as_deref().and_then(Lang::from_tag)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::menus::{Reply, Who};
     use crate::update::Updater;
+
+    #[test]
+    fn the_game_speaks_the_language_an_account_says() {
+        let mut lea = user("lea", "Léa");
+        assert_eq!(spoken(&lea), None);
+        for (code, lang) in [("fr", Lang::Fr), ("en", Lang::En), ("de", Lang::De)] {
+            lea.lang = Some(code.to_string());
+            assert_eq!(spoken(&lea), Some(lang));
+        }
+        lea.lang = Some("xx".to_string());
+        assert_eq!(spoken(&lea), None);
+    }
 
     const SERVER: &str = "https://riders.example.org";
 

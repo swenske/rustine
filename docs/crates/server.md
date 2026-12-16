@@ -42,8 +42,11 @@ Its pages are templates rendered in the reader's language (`i18n.rs`:
 `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
 (`/de/compte`), else the browser's; `?lang=de` redirects there. A link
 inside a page starts with `{{base}}`. `users.lang`, set from
-`Accept-Language` when a user registers or logs in, is the language
-their mails are written in.
+`Accept-Language` when a user registers (or signs in, where an account
+older than it has none), then only by their choice (`PUT /me/profile`:
+the game's language, their profile, their account's page, "Langue"), is
+the language their mails are written in and their games speak: a device
+in another language never changes it.
 Schema changes are new entries of `MIGRATIONS` that only add (columns,
 tables). Docker files in `deploy/server/`.
 Accounts are asked for, verified by e-mail, then approved

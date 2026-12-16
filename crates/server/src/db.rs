@@ -91,8 +91,10 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE users ADD COLUMN appearance TEXT;
 ",
-    // The language to write to a user in: the one their game or their
-    // browser asked for last. Without one, the server's own.
+    // The language to write to a user in, which their games speak too:
+    // the one their game or their browser asked for at sign-up (a first
+    // sign-in for an older account), then the one they choose. Without
+    // one, the server's own.
     r"
     ALTER TABLE users ADD COLUMN lang TEXT;
 ",
@@ -793,8 +795,9 @@ pub struct User {
     pub state: AccountState,
     /// The rider's colours, once chosen.
     pub appearance: Option<Appearance>,
-    /// The language to write to them in, once their game or their browser
-    /// said one.
+    /// Their language, which mails are written in and their games speak:
+    /// the one their game or their browser said at sign-up (or at a first
+    /// sign-in, for an account older than it), then the one they chose.
     pub lang: Option<Lang>,
     /// The country they say they are from, once they said.
     pub country: Option<String>,

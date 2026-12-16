@@ -1,2 +1,4 @@
+🔐 Your language follows your account, on all your devices and in your mails; change it in the game or in “My account” on the website.
 👥 The names above the riders are smaller, shrink with distance and fade away far off.
+🔧 Fixed: signing in from a device set to another language no longer changes the language of your mails.
 🔧 Fixed: riders no longer show as a salmon-pink silhouette through the scenery.

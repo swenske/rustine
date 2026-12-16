@@ -1049,7 +1049,8 @@ async fn a_player_is_written_to_in_their_language() {
     assert_eq!(mails[0].subject, "Test: Dein Konto ist freigegeben");
     assert!(mails[0].body.contains(&format!("{SITE}/de/telecharger")));
 
-    // She then logs in from a game set to English: English from now on.
+    // She then logs in from a tablet set to English: a sign-in never
+    // changes the language an account has, German still.
     let login = json!({ "username": "lea", "password": PASSWORD });
     let answer = server
         .request(
@@ -1060,11 +1061,39 @@ async fn a_player_is_written_to_in_their_language() {
         )
         .await;
     assert_eq!(answer.status, StatusCode::OK);
+    let session: Session = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(session.user.lang.as_deref(), Some("de"));
     let forgot = json!({ "email": "lea@example.org" });
     let (status, _) = server
         .call("POST", "/password/forgot", None, Some(forgot.clone()))
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    let mails = server.new_mails();
+    assert_eq!(mails[0].subject, "Test: Neues Passwort wählen");
+    assert!(mails[0].body.contains(&format!("{SITE}/de/reset#token=")));
+    // She chooses English (in her game, or on her account's page):
+    // English from now on, whatever a sign-in asks for.
+    let (status, _) = server
+        .call(
+            "PUT",
+            "/me/profile",
+            Some(&session.token),
+            Some(json!({ "lang": "en" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/login",
+            &[("accept-language", "de")],
+            Some(login),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    server
+        .call("POST", "/password/forgot", None, Some(forgot.clone()))
+        .await;
     let mails = server.new_mails();
     assert_eq!(mails[0].subject, "Test: choose a new password");
     assert!(mails[0].body.contains(&format!("{SITE}/en/reset#token=")));
@@ -1075,6 +1104,23 @@ async fn a_player_is_written_to_in_their_language() {
         .call("POST", "/password/forgot", None, Some(forgot))
         .await;
     assert_eq!(server.new_mails()[0].subject, "Test: choose a new password");
+
+    // The administrator had none: their first sign-in from a page in
+    // English gives them one, English, which the next sign-in keeps.
+    for asked in ["en", "de"] {
+        let login = json!({ "username": "seb", "password": PASSWORD });
+        let answer = server
+            .request(
+                "POST",
+                "/api/v1/login",
+                &[("accept-language", asked)],
+                Some(login),
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let session: Session = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(session.user.lang.as_deref(), Some("en"), "{asked}");
+    }
 }
 
 pub(super) type Socket =

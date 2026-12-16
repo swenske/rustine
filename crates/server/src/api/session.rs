@@ -329,11 +329,17 @@ pub async fn kdf(
     })))
 }
 
-/// Remembers the language a user's game or browser asks for: the one to
-/// write to them in from now on.
-pub(super) fn speaks(state: &AppState, user: &User, lang: Option<Lang>) -> ApiResult<()> {
-    if let Some(lang) = lang.filter(|lang| user.lang != Some(*lang)) {
+/// Remembers the language a user's game or browser asks for, where the
+/// account has none yet: the one to write to them in, and the one their
+/// games speak. One it has (asked at sign-up, or chosen since) changes
+/// only by their choice (`PUT /me/profile`: the game's language, their
+/// profile, their account's page): a device in another language never
+/// changes it (a tablet in English had a French rider's mails written
+/// in English).
+pub(super) fn speaks(state: &AppState, user: &mut User, lang: Option<Lang>) -> ApiResult<()> {
+    if let Some(lang) = lang.filter(|_| user.lang.is_none()) {
         db::set_lang(&state.db(), user.id, lang)?;
+        user.lang = Some(lang);
     }
     Ok(())
 }
@@ -650,7 +656,8 @@ pub async fn login(
     Language(lang): Language,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<Session>> {
-    let (user, _) = active_user(&state, ip, &req.username, Secret::Password(req.password)).await?;
+    let (mut user, _) =
+        active_user(&state, ip, &req.username, Secret::Password(req.password)).await?;
     let has_factor = db::has_second_factor(&state.db(), user.id)?;
     if has_factor {
         return Err(update_required(
@@ -662,7 +669,7 @@ pub async fn login(
             "this server requires two-step verification: update your game to log in",
         ));
     }
-    speaks(&state, &user, lang)?;
+    speaks(&state, &mut user, lang)?;
     Ok(Json(state.new_session(&user, None)?))
 }
 
@@ -686,8 +693,8 @@ pub async fn sign_in(
     )
     .await?;
     Ok(Json(match step {
-        Step::Session { user, device } => {
-            speaks(&state, &user, lang)?;
+        Step::Session { mut user, device } => {
+            speaks(&state, &mut user, lang)?;
             // The version a game says when it signs in, which those
             // before 0.81 say nowhere else.
             let game = req.client.as_deref().and_then(version_said);
@@ -705,8 +712,8 @@ pub async fn sign_in_code(
     Language(lang): Language,
     Json(code): Json<Code>,
 ) -> ApiResult<Json<SignedIn>> {
-    let passed = second_step(&state, ip, &code, Through::Game).await?;
-    speaks(&state, &passed.user, lang)?;
+    let mut passed = second_step(&state, ip, &code, Through::Game).await?;
+    speaks(&state, &mut passed.user, lang)?;
     let mut session = state.new_session(&passed.user, passed.trusted.as_ref().map(|t| t.0))?;
     session.trusted = passed.trusted.map(|t| t.1);
     Ok(Json(SignedIn::Session(Box::new(session))))
@@ -808,8 +815,8 @@ pub async fn web_login(
     )
     .await?;
     match step {
-        Step::Session { user, device } => {
-            speaks(&state, &user, asked_language(&headers))?;
+        Step::Session { mut user, device } => {
+            speaks(&state, &mut user, asked_language(&headers))?;
             web_session(&state, &user, device, None)
         }
         Step::Challenge(challenge) => {
@@ -828,8 +835,8 @@ pub async fn web_login_code(
     if !same_origin(&headers, &state) {
         return Err(ApiError::forbidden());
     }
-    let passed = second_step(&state, ip, &code, Through::Web).await?;
-    speaks(&state, &passed.user, asked_language(&headers))?;
+    let mut passed = second_step(&state, ip, &code, Through::Web).await?;
+    speaks(&state, &mut passed.user, asked_language(&headers))?;
     let (device, grant) = match &passed.trusted {
         Some((id, grant)) => (Some(*id), Some(grant)),
         None => (None, None),

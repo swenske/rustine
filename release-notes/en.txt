@@ -1,2 +1,3 @@
+Your language follows your account, on all your devices and in your mails; change it in the game or in “My account” on the website.
 The names above the riders are smaller, shrink with distance and fade away far off.
 Fixed: riders no longer show as a silhouette through the scenery.

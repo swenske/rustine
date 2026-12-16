@@ -53,6 +53,7 @@
         <a href="#mfa">{{account.mfa_heading}}</a>
         <a href="#password">{{account.menu_password}}</a>
         <a href="#email">{{account.menu_email}}</a>
+        <a href="#language">{{account.language_heading}}</a>
         <a href="#services">{{account.services_heading}}</a>
         <a href="#security">{{account.security_heading}}</a>
         <a href="#proposals">{{account.propose_heading}}</a>
@@ -87,6 +88,21 @@
           <p class="error" hidden></p>
           <p class="note good" hidden>{{account.email_sent}}</p>
           <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
+        </form>
+
+        <form class="pane" id="language">
+          <h2>{{account.language_heading}}</h2>
+          <p>{{account.language_note}}</p>
+          <label>{{account.language_label}}
+            <select name="lang">
+              <option value="fr" lang="fr">Français</option>
+              <option value="en" lang="en">English</option>
+              <option value="de" lang="de">Deutsch</option>
+            </select>
+          </label>
+          <p class="error" hidden></p>
+          <p class="note good" hidden>{{account.language_saved}}</p>
+          <p><button class="button quiet" type="submit">{{account.language_save}}</button></p>
         </form>
 
         <section class="pane" id="mfa">

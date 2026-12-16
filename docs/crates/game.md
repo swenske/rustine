@@ -409,7 +409,12 @@ asked again. `riders.rs` is what is remembered (`riders.json`, beside
 the name they show, their code if they want one, and their own settings (`RiderSettings`: the
 first start's way round, their look, weight, zones, sessions, plans,
 achievements and pacers seen, HUD, news seen); the trainer, the
-picture, the sound, the language and the devices are the computer's.
+picture, the sound and the devices are the computer's. The language is
+the account's, on every device (`Menus::rider_in` speaks the one it
+says and keeps it as the computer's, which the Accueil speaks before
+anyone comes in; one chosen in the game while signed in goes to the
+account, `Menus::language_chosen`, for the mails and the other devices,
+which speak it from their next start).
 `config.json` keeps at its top the settings of who rode last, which is
 what an older game reads; a game that meets no `riders.json` makes it
 from them. Who signs in after a log out gets their own settings, or a

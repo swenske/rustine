@@ -151,6 +151,48 @@ impl Menus {
         self.run(move || Reply::Profile(Client::new(&server).update_profile(&token, &profile)));
     }
 
+    /// The language the player chose in the game, while signed in: the
+    /// account's too, for their mails and their other devices, which
+    /// speak it from their next start (`Menus::rider_in`). Quietly: the
+    /// game speaks it already.
+    pub fn language_chosen(&mut self, config: &Config) {
+        let (Some(user), Some(token)) = (&self.user, config.token.clone()) else {
+            return;
+        };
+        let code = language().code();
+        if user.lang.as_deref() == Some(code) {
+            return;
+        }
+        let profile = Profile {
+            lang: Some(code.to_string()),
+            ..Profile::default()
+        };
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Language(Client::new(&server).update_profile(&token, &profile))
+        });
+    }
+
+    /// The account, the language chosen in the game kept with it.
+    pub(super) fn language_kept(&mut self, answer: Result<UserInfo, ApiError>) {
+        match answer {
+            Ok(user) => {
+                info!(lang = ?user.lang, "the account's language: the game's");
+                if self
+                    .user
+                    .as_ref()
+                    .is_some_and(|u| u.username == user.username)
+                {
+                    self.user = Some(user);
+                }
+            }
+            Err(e) => warn!(
+                "the game's language not kept with the account: {}",
+                e.message()
+            ),
+        }
+    }
+
     /// The account as the server keeps it now, the profile saved.
     pub(super) fn profile_saved(&mut self, user: UserInfo) {
         self.country = user.country.clone();

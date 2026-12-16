@@ -1,6 +1,6 @@
-//! The language the game speaks: French, English or German. What the
-//! player chose in the menus, else the computer's own language, else
-//! English. The texts are in `locales/`, one catalogue per language, and
+//! The language the game speaks: French, English or German. Signed in,
+//! the account's (`Menus::rider_in`); before, what was chosen on this
+//! computer last, else its own language, else English. The texts are in `locales/`, one catalogue per language, and
 //! are asked for with [`t`], [`tr!`](crate::tr) and [`trn!`](crate::trn).
 //! On a touch screen ([`crate::TOUCH`]: Android), a text that says it
 //! otherwise there has its own, its key with `_touch` after

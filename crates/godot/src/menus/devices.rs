@@ -11,7 +11,7 @@ use godot::classes::text_server::AutowrapMode;
 use godot::classes::{Button, Label, PanelContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::devices::{Devices, Uses};
-use rustine_game::i18n::t;
+use rustine_game::i18n::{Lang, language, t};
 
 use super::ui::{
     ACCENT, FOUND, INK, QUIET, QUIET_HOVER, SOFT, TEXT, column, paint, rgb, rgba, row, strong,
@@ -20,8 +20,17 @@ use super::ui::{
 
 /// What the corner was last told to show: how many kinds are found,
 /// their names, the status, a silent heart rate monitor, what the rider
-/// rides with, what the Bluetooth lacks.
-type Shown = (usize, [Option<String>; 3], String, bool, Uses, Option<Lack>);
+/// rides with, what the Bluetooth lacks, and in which language (an
+/// account's, taken as the rider is chosen, after the corner was made).
+type Shown = (
+    usize,
+    [Option<String>; 3],
+    String,
+    bool,
+    Uses,
+    Option<Lack>,
+    Lang,
+);
 
 /// A status longer than this, in characters, goes on several lines (what
 /// the Bluetooth lacks, a silent heart rate monitor), at least this wide,
@@ -53,6 +62,7 @@ fn lack() -> Option<Lack> {
 pub struct DevicesView {
     pub root: Gd<PanelContainer>,
     count: Gd<Label>,
+    title: Gd<Label>,
     ring: Gd<PanelContainer>,
     lines: [Gd<Label>; 3],
     status: Gd<Label>,
@@ -80,7 +90,8 @@ impl DevicesView {
         ring.set_v_size_flags(godot::classes::control::SizeFlags::SHRINK_CENTER);
         inside.add_child(&ring);
         let mut text: Gd<VBoxContainer> = column(1);
-        text.add_child(&strong(&t("devices.title").to_uppercase(), 14, TEXT));
+        let title = strong(&t("devices.title").to_uppercase(), 14, TEXT);
+        text.add_child(&title);
         let lines = [word("", 14, SOFT), word("", 14, SOFT), word("", 14, SOFT)];
         for line in &lines {
             text.add_child(line);
@@ -103,6 +114,7 @@ impl DevicesView {
         Self {
             root,
             count,
+            title,
             ring,
             lines,
             status,
@@ -142,9 +154,18 @@ impl DevicesView {
             None if devices.heart_silent => t("devices.heart_silent_hint").to_string(),
             None => devices.status.clone(),
         };
-        let now = (devices.found(), names, status, silent, uses, lacks);
+        let now = (
+            devices.found(),
+            names,
+            status,
+            silent,
+            uses,
+            lacks,
+            language(),
+        );
         if self.shown.as_ref() != Some(&now) {
-            let (found, names, status, silent, uses, lacks) = &now;
+            let (found, names, status, silent, uses, lacks, _) = &now;
+            self.title.set_text(&t("devices.title").to_uppercase());
             match lacks {
                 Some(Lack::Permission) => self.fix.set_text(t("devices.allow")),
                 Some(Lack::Off) => self.fix.set_text(t("devices.turn_on")),

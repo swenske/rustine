@@ -508,7 +508,8 @@ pub struct UserInfo {
     /// game asks for it by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i64>,
-    /// The language their mails are written in.
+    /// Their language: their mails are written in it, and their games
+    /// speak it, on every device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     /// When they may choose another display name, if not now (once in
@@ -593,7 +594,7 @@ pub struct Profile {
     /// Empty: they no longer say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strava_url: Option<String>,
-    /// The language their mails are to be written in (`fr`, `en`, `de`).
+    /// Their language (`fr`, `en`, `de`): their mails', and their games'.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     /// The year they were born; 0, they no longer say.

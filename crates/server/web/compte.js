@@ -1,4 +1,5 @@
-// "Mon compte": logging in, then changing one's password or address,
+// "Mon compte": logging in, then changing one's password, address or
+// language,
 // linking the services rides go on to, proposing a track for a route,
 // reading again what one reported and proposed and what the
 // administrators answered, reading what happened to the account, or
@@ -27,6 +28,7 @@ async function start() {
   section("username").textContent = me.body.username;
   username = me.body.username;
   section("address").textContent = me.body.email || t("account.no_email");
+  showLanguage(me.body.lang);
   show("account");
   opened(true);
   await Promise.all([proposals(), reports(), events(), mfa(), services()]);
@@ -489,6 +491,30 @@ accountForm("password", async (form) => {
 accountForm("email", async (form) => {
   const answer = await api("POST", "/me/email", await typed(form, "password", { email: form.get("email").trim() }));
   return answer.status === 204 ? null : refusal(answer);
+});
+
+// The account's language: its mails', and the one its games speak on
+// every device. The page goes over to it once it is chosen.
+function showLanguage(lang) {
+  const picker = section("language").elements.lang;
+  const chosen = lang || LANG;
+  for (const option of picker.options) option.defaultSelected = option.value === chosen;
+  picker.value = chosen;
+}
+
+onSubmit(section("language"), async (form) => {
+  const good = section("language").querySelector(".good");
+  good.hidden = true;
+  const lang = form.get("lang");
+  const answer = await api("PUT", "/me/profile", { lang });
+  if (answer.status !== 200) return refusal(answer);
+  showLanguage(answer.body.lang);
+  if (lang !== LANG) {
+    location.assign(`/${lang}/compte#language`);
+    return null;
+  }
+  good.hidden = false;
+  return null;
 });
 
 accountForm("proposal", async (form) => {
