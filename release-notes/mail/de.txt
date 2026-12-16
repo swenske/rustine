@@ -1,4 +1,1 @@
-🔐 Deine Sprache folgt deinem Konto, auf allen deinen Geräten und in deinen E-Mails; ändern kannst du sie im Spiel oder unter „Mein Konto“ auf der Website.
-👥 Die Namen über den Radfahrern sind kleiner, schrumpfen mit der Entfernung und verblassen in der Ferne.
-🔧 Behoben: Die Anmeldung auf einem Gerät in einer anderen Sprache ändert die Sprache deiner E-Mails nicht mehr.
-🔧 Behoben: Radfahrer sind nicht mehr als lachsrosa Umriss durch die Landschaft zu sehen.
+🗺️ Neue Strecke: Troisfontaines, 32,6 km rund um Sarrebourg, auf dem Radweg durch das Tal der Saar und am Fuß der Vogesen, mit ihrem Plakat Nr. 16.

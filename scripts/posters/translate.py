@@ -103,6 +103,9 @@ T_EN = {
  'Voyage-15-Astreinte': kicker('15') + climb('11,3', 98) + [
     ('>LA BOUCLE D’ASTREINTE<', '>THE ON-CALL LOOP<'),
     ('Jamais loin de la maison', 'Never far from home')],
+ 'Voyage-16-Troisfontaines': kicker('16') + climb('32,6', 248) + [
+    ('>AU PAYS DE SARREBOURG<', '>AROUND SARREBOURG<'),
+    ('Une boucle au pied des Vosges', 'A loop at the foot of the Vosges')],
  'Velodrome': [
     ('LES ROUTES DU LISTENBOURG · N° 1', 'THE ROADS OF LISTENBOURG · NO. 1'),
     ('Rustine · Le vélodrome</title>', 'Rustine · The velodrome</title>'),
@@ -409,6 +412,9 @@ T_DE = {
  'Voyage-15-Astreinte': kicker_de('15') + climb_de('11,3', 98) + [
     ('>LA BOUCLE D’ASTREINTE<', '>DIE BEREITSCHAFTSRUNDE<'),
     ('Jamais loin de la maison', 'Nie weit von zu Hause')],
+ 'Voyage-16-Troisfontaines': kicker_de('16') + climb_de('32,6', 248) + [
+    ('>AU PAYS DE SARREBOURG<', '>RUND UM SARREBOURG<'),
+    ('Une boucle au pied des Vosges', 'Eine Runde am Fuß der Vogesen')],
 }
 
 
