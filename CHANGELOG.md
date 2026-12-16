@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.98.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.97.0...v0.98.0) (2026-12-16)
+
+### Features
+
+* Troisfontaines, N° 16 of the routes of Rustine, on the website ([4f1bcd0](https://gitlab.sw-servers.net/swenske/rustine/commit/4f1bcd081110ed642a13774f12da0711ad50b0d5))
+
 ## [0.97.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.96.0...v0.97.0) (2026-12-16)
 
 ### Features
