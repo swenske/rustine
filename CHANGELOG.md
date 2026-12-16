@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.97.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.96.0...v0.97.0) (2026-12-16)
+
+### Features
+
+* a player's language is their account's, on every device ([27a3aad](https://gitlab.sw-servers.net/swenske/rustine/commit/27a3aad39c91227a0ca4898e5cd45c378f84bacf))
+
+### Bug Fixes
+
+* **deps:** TLS and signatures by aws-lc-rs, with a post-quantum key exchange ([f2e38a2](https://gitlab.sw-servers.net/swenske/rustine/commit/f2e38a28a2052b1c36df2c6e4c1f1250962b127a))
+* **deps:** update rust crate epaint_default_fonts to 0.38.0 ([e7caeb4](https://gitlab.sw-servers.net/swenske/rustine/commit/e7caeb47d734cd8d9c805ac2bec3de3bd38a7d74))
+* **deps:** update rust crate rusqlite to 0.44.0 ([111bb7d](https://gitlab.sw-servers.net/swenske/rustine/commit/111bb7d01a3fae4d8fac57dab2495b3f83f9ab55))
+* **deps:** update tokio-tracing monorepo ([191f780](https://gitlab.sw-servers.net/swenske/rustine/commit/191f780af0a272360313f17f778160f9512a86b7))
+* **game:** riders' names smaller, shrinking further and fading out ([fbc8549](https://gitlab.sw-servers.net/swenske/rustine/commit/fbc8549ab63bb19df750d08372e1b6b75153402d))
+* **godot:** no silhouette of the riders through the scenery ([b5fa7d2](https://gitlab.sw-servers.net/swenske/rustine/commit/b5fa7d2724ed773ef8c76258f68fe6f1aeb82dad))
+
 ## [0.96.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.95.0...v0.96.0) (2026-12-15)
 
 ### Features
