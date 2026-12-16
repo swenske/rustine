@@ -36,14 +36,15 @@ directories = "6.0.0"
 futures = "0.3.34"
 http-body-util = "0.1.5"
 include_dir = "0.7.4"
-lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 minisign-verify = "0.3.0"
 getrandom = "0.4.3"
 # The GPX tracks players propose (`rustine_world::gpx`): read only.
 roxmltree = "0.21.2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-# Its provider of cryptography, chosen once for the game: ring, like ureq.
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+# Its provider of cryptography, chosen once for the game: aws-lc-rs, like
+# ureq's, which has a post-quantum key exchange (ring has none).
+rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # The game's vectors, which Godot's are made from.
@@ -85,9 +86,9 @@ zeroize = "1.9.2"
 keyring-core = "1.1.0"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
-# Who a server is (`rustine_net::identity`): Ed25519, ring's, which
-# rustls already brings.
-ring = "0.17.14"
+# Who a server is (`rustine_net::identity`): Ed25519, aws-lc-rs', which
+# rustls already brings (its assembly for Windows ready made: no NASM).
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # Security keys and passkeys (WebAuthn), without OpenSSL; and, for the
 # tests, a passkey in software.
 webauthn-rs = "0.6.2"
@@ -121,7 +122,7 @@ tracing-logcat = "0.1.0"
 # Java's machine on Android, which btleplug's Android part takes: the
 # version btleplug is built with.
 jni = "0.22.4"
-ureq = "3.5.1"
+ureq = "3.6.0"
 uuid = "1.29.0"
 
 [workspace.lints.rust]

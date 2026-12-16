@@ -25,6 +25,7 @@
 use crate::connections::Export;
 use rustine_proto::fit;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// The longest ride kept: twelve hours, a sample a second.
 pub const MAX_SAMPLES: usize = 12 * 3600;
@@ -182,10 +183,7 @@ impl Samples {
 
     /// What names them: the SHA-256 of [`Samples::canonical`].
     pub fn digest(&self) -> [u8; 32] {
-        let digest = ring::digest::digest(&ring::digest::SHA256, &self.canonical());
-        let mut out = [0u8; 32];
-        out.copy_from_slice(digest.as_ref());
-        out
+        Sha256::digest(self.canonical()).into()
     }
 
     /// How many seconds the ride has.
