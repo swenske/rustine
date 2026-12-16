@@ -41,7 +41,7 @@ minisign-verify = "0.3.0"
 getrandom = "0.4.3"
 # The GPX tracks players propose (`rustine_world::gpx`): read only.
 roxmltree = "0.21.2"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 # Its provider of cryptography, chosen once for the game: ring, like ureq.
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
