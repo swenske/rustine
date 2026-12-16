@@ -1,2 +1,1 @@
-Rustine arrive sur tablette Android : à télécharger sur le site, il se joue au doigt et installe lui-même ses mises à jour.
-Corrigé : sur un écran 16:10, le bandeau des chiffres ne passe plus sous la carte ni sous la liste des coureurs ; le mail d'un nouvel appareil de confiance ne montre plus un nom vide.
+Corrigé : les cyclistes ne se voient plus en silhouette à travers le décor.

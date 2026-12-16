@@ -140,10 +140,11 @@ surface's), another for what sways in the wind (`swaying`,
 `shaders/swaying.gdshader`, which moves the corners: only the trees
 and the small undergrowth are drawn with it), others for what is
 painted (an aircraft, the rain)
-and what glows; the riders' own (the rider's, those riding together,
-the pacers: `mesh::riders`), whose silhouette shows in a light coral through
-a tree or a house that hides one (Godot's stencil, X-ray), but in the
-photo mode. The velodrome's big screens (`big_screen.rs`,
+and what glows; the riders (the rider's, those riding together, the
+pacers) are drawn with the plain one: nothing shows them through what
+hides them (their silhouette in a light coral through trees and houses,
+Godot's stencil in X-ray, from 0.78 to 0.96, looked like a fault). The
+velodrome's big screens (`big_screen.rs`,
 `rustine_game::big_screen`'s, three showing one picture) are quads
 whose shader,
 `shaders/led.gdshader`, draws each pixel of its picture as a round

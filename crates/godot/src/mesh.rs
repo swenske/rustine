@@ -150,29 +150,6 @@ pub fn material() -> Gd<StandardMaterial3D> {
     material
 }
 
-/// The riders' (the rider's own, those riding together, the pacers): the
-/// one material, and where a tree or a house hides one, its silhouette
-/// in a light coral seen through it (Godot's stencil, in X-ray), so
-/// that nobody is lost from sight; off in the photo mode ([`see_through`]).
-pub fn riders() -> Gd<StandardMaterial3D> {
-    let mut material = material();
-    see_through(&mut material, true);
-    // A light coral, against the greens of the woods and the reds of a
-    // brick wall alike.
-    material.set_stencil_effect_color(godot::builtin::Color::from_rgba(1.0, 0.72, 0.6, 0.8));
-    material
-}
-
-/// Whether the riders show through what hides them.
-pub fn see_through(material: &mut Gd<StandardMaterial3D>, on: bool) {
-    use godot::classes::base_material_3d::StencilMode;
-    material.set_stencil_mode(if on {
-        StencilMode::XRAY
-    } else {
-        StencilMode::DISABLED
-    });
-}
-
 /// A ghost's: the colours in the corners, pale, seen through, glowing a
 /// little so that it shows at night too.
 pub fn ghost() -> Gd<StandardMaterial3D> {

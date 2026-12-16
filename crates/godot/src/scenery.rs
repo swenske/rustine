@@ -37,9 +37,6 @@ pub struct Scenery {
     /// What the world is lit with.
     pub materials: Materials,
     pub models: Models,
-    /// What the riders are drawn with, and whether they show through what
-    /// hides them now.
-    pub riders: (Gd<StandardMaterial3D>, bool),
     /// The velodrome, its land and who walks around it: there always,
     /// hidden during a ride on a route.
     pub velodrome: (Drawn, Life),
@@ -116,7 +113,6 @@ impl Scenery {
             mut root,
             materials: _,
             models: _,
-            riders: _,
             velodrome: _,
             scoreboard: _,
             big_screen: _,

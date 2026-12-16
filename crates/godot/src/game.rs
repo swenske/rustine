@@ -1207,14 +1207,6 @@ impl INode3D for RustineGame {
             self.menus.screen == Screen::Ride && !self.menus.ending,
         );
 
-        // The riders seen through what hides them, but in a photo.
-        if let Some((riders, through)) = self.scenery.as_mut().map(|s| &mut s.riders) {
-            let wanted = self.photo.is_none();
-            if *through != wanted {
-                crate::mesh::see_through(riders, wanted);
-                *through = wanted;
-            }
-        }
         // What the player did on the menus, and what the server answered.
         let actions = self.view.as_mut().map(MenusView::take).unwrap_or_default();
         for action in actions {
@@ -3272,7 +3264,11 @@ impl RustineGame {
         // A storm's bolts of lightning, glowing, far off.
         let bolts = Scenery::bolts(weather::BOLTS, |node| root.add_child(node));
         let look = self.config.appearance.unwrap_or_default();
-        let riders = crate::mesh::riders();
+        // The riders (the rider's own, those riding together, the pacers)
+        // are drawn as the rest; nothing shows them through what hides
+        // them (a silhouette seen through trees and houses, 0.78 to 0.96,
+        // looked like a fault).
+        let riders = crate::mesh::material();
         let body = Body::new(&Colors::from(&look), &riders);
         root.add_child(&body.root);
 
@@ -3309,7 +3305,6 @@ impl RustineGame {
             root,
             materials,
             models,
-            riders: (riders, true),
             velodrome: (drawn, life),
             scoreboard,
             big_screen,
