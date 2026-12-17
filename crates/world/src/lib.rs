@@ -1936,8 +1936,10 @@ impl Route {
         route.worked = worked(&route);
         junction::tidy(&mut route);
         rounded::round(&mut route);
+        tidy::decks(&mut route);
         tidy::trees(&mut route);
         route.mouths = junction::mouths(&route);
+        fine::ramps(&mut route);
         Ok(route)
     }
 
@@ -2020,6 +2022,12 @@ impl Route {
     /// What the road is made of `distance` metres from its start.
     pub fn surface(&self, distance: f64) -> Surface {
         self.surfaces[self.segment(distance).0]
+    }
+
+    /// Whether the road is a greenway `distance` metres from its start,
+    /// where no car goes.
+    pub fn greenway(&self, distance: f64) -> bool {
+        self.on_greenway(self.segment(distance).0)
     }
 
     /// What kind of road it is `distance` metres from its start.
@@ -2106,6 +2114,23 @@ impl Route {
         } else {
             index.min(self.decks.len() - 1)
         }]
+    }
+
+    /// Whether a point of the line is on one of its greenways, where no
+    /// car goes (`greenways`).
+    pub fn on_greenway(&self, index: usize) -> bool {
+        let index = if self.closed {
+            index % self.line.len().max(1)
+        } else {
+            index
+        };
+        self.greenways.iter().any(|g| {
+            if g.from <= g.to {
+                (g.from..=g.to).contains(&index)
+            } else {
+                index >= g.from || index <= g.to
+            }
+        })
     }
 
     /// Whether a point of the line is in a tunnel.
@@ -2211,7 +2236,8 @@ impl Route {
 
     /// What lies beside the road at a point of the line, on either side.
     /// On a bridge, its footway, and nowhere to park nor to pull over; in a
-    /// tunnel, its walkway along the wall.
+    /// tunnel, its walkway along the wall; on a greenway, nowhere to park
+    /// (no car comes there).
     pub fn beside(&self, index: usize) -> Beside {
         let edge = self.half_width_at(index);
         if self.in_tunnel(index) {
@@ -2249,7 +2275,7 @@ impl Route {
             pass,
             walk,
             raised: if street { PAVEMENT_UP_M } else { -0.05 },
-            park: paved.then_some((park, park + Beside::PARK_M)),
+            park: (paved && !self.on_greenway(index)).then_some((park, park + Beside::PARK_M)),
         }
     }
 
@@ -2848,6 +2874,47 @@ mod tests {
             assert_eq!(beside.park, None);
             assert_eq!(route.shoulder_at(k), FOOTWAY_M);
             assert_eq!(deck, beside.edge + FOOTWAY_M);
+        }
+    }
+
+    #[test]
+    fn a_deck_rests_on_the_ground_at_its_ends() {
+        // The ground rises a metre every ten eastwards: 24 m at the
+        // deck's west end, 29 m at its east end. Ends the file has under
+        // the ground come up to it, as far as the deck's top; ends over
+        // it stay as they were said.
+        let ways = r#"{"kind":0,"width":5,"points":[[140,50],[160,50],[190,50]],"heights":[18,30,20]},
+                      {"kind":0,"width":5,"points":[[140,60],[160,60],[190,60]],"heights":[24,26,29]},
+                      {"kind":0,"width":5,"points":[[140,70],[160,70],[190,70]],"heights":[18,21,20]}"#;
+        let route = square_of("", "[]", ways, 0.0);
+        let heights = |n: usize| route.ways[n].heights.clone().unwrap();
+        let ground = |x: f32| route.grid.height(x, 50.0);
+        assert!((ground(140.0) - 24.0).abs() < 0.01 && (ground(190.0) - 29.0).abs() < 0.01);
+        let first = heights(0);
+        assert!(
+            (first[0] - 24.0).abs() < 0.01 && (first[2] - 29.0).abs() < 0.01,
+            "{first:?}"
+        );
+        assert_eq!(first[1], 30.0);
+        assert_eq!(heights(1), vec![24.0, 26.0, 29.0]);
+        // A deck all under the ground at its ends is left as said.
+        assert_eq!(heights(2), vec![18.0, 21.0, 20.0]);
+    }
+
+    #[test]
+    fn nobody_parks_beside_a_greenway() {
+        let route = square_with(r#""greenways":[{"from":90,"to":10}],"#, "[]");
+        let plain = square();
+        assert!(route.on_greenway(95) && route.on_greenway(0) && route.on_greenway(10));
+        assert!(!route.on_greenway(11) && !route.on_greenway(89));
+        for k in 0..100 {
+            let (beside, there) = (route.beside(k), plain.beside(k));
+            if route.on_greenway(k) {
+                assert_eq!(beside.park, None, "{k}");
+                assert_eq!((beside.edge, beside.walk), (there.edge, there.walk));
+            } else {
+                assert_eq!(beside, there);
+            }
         }
     }
 

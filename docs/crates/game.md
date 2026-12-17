@@ -1139,16 +1139,20 @@ then in the woods by the road (`Watcher`: an owl's up a tree, a fox's,
 a boar's or a deer's lower), drawn larger further away to stay a few
 pixels across. A car parked on a slope leans as the road and the verge
 do; none is parked where the ground under it falls away or rises into
-it.
+it, nor with any of it on another road, its shoulder or its pavement,
+nor beside a greenway (`Route::beside`: no strip to park on there).
 The other roads of asphalt (`route::ways`) are drawn as roads are made, on a
 profile of their own (`way_line`: level across, the ground's height
 smoothed along, never under the ground, a dip narrower than some
 twenty metres between two rises filled so that the edge of a band
 brushing a bank makes no bumps, and brought to the road's
-height over the last 25 m where they open onto it: roads meet on the
-level; one profile along the pieces the data cut a street in, end to
-end where nothing else meets them, `chain_of`: no step from one to the
-next), with a bank where they stand above it, grown over as the
+height over the last 25 m where they open onto it, down a cutting
+where they come from higher ground, which reading the route cut for
+them (`rustine_world::fine::ramps`): roads meet on the
+level, as they do at the end of another road's bridge, its deck's
+height, `onto_decks`; one profile along the pieces the data cut a
+street in, end to end where nothing else meets them, `chain_of`: no
+step from one to the next), with a bank where they stand above it, grown over as the
 ground at its foot is; cars on them follow the same profile. Within
 100 m of the route (`DRESSED_M`) a road of asphalt is built as the
 route's own: its asphalt in pieces of slightly different shades, a
@@ -1165,7 +1169,9 @@ the corners of every way but a bridge (`crates/world`'s `rounded.rs`):
 an arc as wide as its kind is built round, leaving the data's line by
 a metre (a street, a path) or two and a half at most, its ends where
 they were. So does
-the route's road where it stands above the ground beside it. The
+the route's road where it stands above the ground beside it, but over
+the band of a way that comes in beside it (`off_bands`: a street that
+comes in nearly along it). The
 tracks, the paths and the roads of stones or earth are painted on the
 ground (`paint_way`, laid by
 `drape.rs` on the ground's triangles as they are drawn, cut only where
@@ -1176,7 +1182,8 @@ and fade, ragged, into the ground's own colour (`ground_at`, under
 every way's band), and within 100 m a track keeps grass between its
 wheels and a path a darker worn line; further, a plain band. Beyond the shoulders of the
 route's own road of stones or earth, its colour fades into the ground
-the same way. Where the route turns off
+the same way, never over the band of a way that comes in beside it
+(a street nearly along it, its pavements). Where the route turns off
 a road whose lines go on along another way, or onto one, the lines are
 that road's and the route's own stop at the mouth (`turning_off`). A track or a path stops at the edge of the route's road and of
 the other roads, square to the edge, and goes on beyond them; nothing
@@ -1195,16 +1202,31 @@ concrete poles, its three bare wires on insulators along a crossarm; a
 low line's lower poles of concrete or wood, its one black twisted
 cable, and the brackets that hook it to a wall, tight along it; a pole
 the data put on the rider's road or its shoulder moved back from it,
-the wires sagging less where they would come too near the ground.
+one it put in a house a hook on its wall (a medium line's beside it),
+the wires sagging less where they would come too near the ground or a
+roof they pass over. No wire goes through a house: where the data's
+line runs into one lower than its cable (its walls and roof as
+`route::building` draws them, `route::walls_of`), the cable goes round
+it the shorter way along its walls, on hooks under its eaves (`Houses`,
+`spots_of`; the hook of one house in the next one's wall let go, the
+cable going on along their fronts).
 
 `bridge.rs` holds up the road where the route says it is on a bridge:
 the deck's sides and underside (as thick as the importer reckoned),
 parapets, piers never on a way nor in the middle of a stream, and an
-abutment at each end; beyond an end where the road still stands high
+abutment at each end, with, beside the road, the deck's face to what
+lies beyond from the top of its footway into the ground (`ends`:
+where the bank beyond is lower than the deck, nothing under the end of
+the footway to see the water through); beyond an end where the road
+still stands high
 above the ground, the parapets go on along it on a wall down to the
 ground (`approaches`); nothing is placed by the road there, and what
 passes under (a stream, a towpath) is drawn under it. Another road's
-bridge (a way with heights) gets a lighter one. An old bridge
+bridge (a way with heights) gets a lighter one. Beyond a bridge's
+end, its approach's wall is drawn in from the deck's parapet to the
+edge of the road's shoulder over the one point the footway narrows
+over (`approach_inner`): nothing between the two to see the bank
+through. An old bridge
 (`BridgeStyle::Arches`) is of masonry (`Masonry`): arches some 14 m
 apart, as high as the ground under them leaves room for, between piers
 of stone, walls up to its parapets, a ring of lighter stones round
@@ -1373,8 +1395,9 @@ comes back, `Car::indicates`),
 and is never run into from behind; on a single lane it pulls over
 onto the verge and waits for the rider to go by, and does not overtake
 at all; and it drives onto the rider's road only where that is a road
-for cars long enough to drive and turn about on. A change there keeps
-those true.
+for cars long enough to drive and turn about on (asphalt, and none of
+the route's greenways, `Route::greenway`). A change there keeps those
+true.
 
 `vehicles.rs` is what drives and is parked: cars of seven kinds (a
 small car, a hatchback, a saloon, an estate, an SUV, a sports coupé, a

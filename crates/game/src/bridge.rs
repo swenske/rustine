@@ -85,8 +85,19 @@ pub fn bridges(route: &Route) -> FlatMesh {
             })
             .collect();
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
+        let roads: Vec<f32> = at.iter().map(|&k| route.half_width_at(k)).collect();
         if bridge.style == BridgeStyle::Arches {
             arches(&mut m, route, &points, &across, &inner);
+            let outer: Vec<f32> = inner.iter().map(|w| w + MASONRY_PARAPET_M).collect();
+            ends(
+                &mut m,
+                route,
+                &points,
+                &across,
+                &roads,
+                &outer,
+                rgb(MASONRY),
+            );
             continue;
         }
         let span = route.step() * (at.len() - 1) as f32;
@@ -101,6 +112,16 @@ pub fn bridges(route: &Route) -> FlatMesh {
             PARAPET_M,
             finish,
         );
+        let outer: Vec<f32> = inner.iter().map(|w| w + PARAPET_M).collect();
+        ends(
+            &mut m,
+            route,
+            &points,
+            &across,
+            &roads,
+            &outer,
+            rgb(finish[0]),
+        );
         for pier in piers(route, &ways, &points, &across, &inner, thickness(span)) {
             slim(pier, skyway).draw(&mut m);
         }
@@ -109,6 +130,46 @@ pub fn bridges(route: &Route) -> FlatMesh {
         approach_wall(&mut m, route, &approach);
     }
     m
+}
+
+/// At each end of a deck, beside the road (from its edge, `roads[k]`
+/// across, out to the deck's side, `outer[k]`), its face to what lies
+/// beyond the bridge, from the top of its footway down into the ground:
+/// where the bank beyond is lower than the deck, nothing under the end
+/// of the footway to see the water through.
+fn ends(
+    m: &mut FlatMesh,
+    route: &Route,
+    points: &[Vec3],
+    across: &[Vec3],
+    roads: &[f32],
+    outer: &[f32],
+    colour: [f32; 4],
+) {
+    let n = points.len();
+    let g = &route.grid;
+    for (k, out) in [
+        (0, points[0] - points[1]),
+        (n - 1, points[n - 1] - points[n - 2]),
+    ] {
+        let out = out.with_y(0.0).normalize_or(Vec3::X);
+        for s in [-1.0f32, 1.0] {
+            let (a, b) = (
+                points[k] + across[k] * s * roads[k],
+                points[k] + across[k] * s * outer[k],
+            );
+            let bottom = g.height(a.x, a.z).min(g.height(b.x, b.z)).min(points[k].y) - 0.5;
+            let top = points[k].y + PAVEMENT_UP_M;
+            m.quad_facing(
+                a.with_y(top),
+                b.with_y(top),
+                b.with_y(bottom),
+                a.with_y(bottom),
+                out,
+                colour,
+            );
+        }
+    }
 }
 
 /// Where the road stands well above the ground beyond an end of one of
@@ -175,6 +236,19 @@ pub fn approaches(route: &Route) -> Vec<Approach> {
     out
 }
 
+/// How far from the road's middle the face of an approach's wall is at
+/// its `j`th point: at the deck's parapet at the bridge's end, then at
+/// the edge of the road's shoulder, drawn in as the footway narrows to it
+/// over one point (over two, a gap opened between the two that showed
+/// the bank and the water under it).
+fn approach_inner(route: &Route, k: usize, j: usize) -> f32 {
+    if j == 0 {
+        route.deck_half_width_at(k)
+    } else {
+        route.half_width_at(k) + route.shoulder_at(k)
+    }
+}
+
 /// The parapet going on beyond a bridge's end, on a wall down to the
 /// ground: from the deck's parapet, drawn in to the edge of the road, as
 /// high, and closed at its far end.
@@ -194,14 +268,7 @@ fn approach_wall(m: &mut FlatMesh, route: &Route, approach: &Approach) {
         .map(|(j, &k)| {
             let p = route.line[k];
             let h = heading(route, k);
-            let deck = route.deck_half_width_at(k);
-            let road = route.half_width_at(k) + route.shoulder_at(k);
-            // From the deck's parapet to the road's edge, over two points.
-            let inner = if j == 0 {
-                deck
-            } else {
-                road + (deck - road) * (1.0 - j as f32 / 2.0).max(0.0)
-            };
+            let inner = approach_inner(route, k, j);
             (
                 Vec3::new(p[0], p[2], p[1]),
                 Vec3::new(-h.y, 0.0, h.x) * s,
@@ -1012,6 +1079,36 @@ mod tests {
     }
 
     #[test]
+    fn an_approach_s_wall_leaves_no_gap_beside_the_road() {
+        // The village's road raised beyond its bridge, as the importer
+        // brings a road up to a deck: the parapets go on along it, from
+        // the deck's to the edge of the road's shoulder over the one
+        // point the footway narrows over, and along that edge after
+        // (nothing to see the bank through between the two).
+        let mut route = village();
+        let last = *on_the_bridge(&route).last().unwrap();
+        for point in &mut route.line[last + 1..last + 5] {
+            point[2] += 3.0;
+        }
+        let walls = approaches(&route);
+        assert!(!walls.is_empty());
+        for approach in &walls {
+            for (j, &k) in approach.points.iter().enumerate() {
+                let inner = approach_inner(&route, k, j);
+                let edge = if j == 0 {
+                    route.deck_half_width_at(k)
+                } else {
+                    route.half_width_at(k) + route.shoulder_at(k)
+                };
+                assert_eq!(inner, edge, "{j}");
+                if j == 1 {
+                    assert!(!route.on_bridge(k));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_road_without_bridges_has_none() {
         let route = made_up();
         assert_eq!(bridges(&route).triangle_count(), 0);
@@ -1091,6 +1188,33 @@ mod tests {
                     .any(|p| (p.x - end[0]).abs() < 0.5 && p.y < route.grid.height(p.x, p.z))
             });
             assert!(reaches, "no abutment at x = {}", end[0]);
+        }
+        // And at each end, beside the road, its face to what lies beyond,
+        // from the top of the footway into the ground: nothing to see
+        // under the end of the footway, wherever the bank beyond is.
+        for (k, end) in [(at[0], first), (at[at.len() - 1], last)] {
+            let h = heading(&route, k);
+            let across = Vec2::new(-h.y, h.x);
+            for s in [-1.0f32, 1.0] {
+                let side = |out: f32| Vec2::new(end[0], end[1]) + across * s * out;
+                let (from, to) = (
+                    side(route.half_width_at(k)),
+                    side(route.deck_half_width_at(k)),
+                );
+                let closed = of(SIDE).any(|(corners, _)| {
+                    let near = |p: &&Vec3| {
+                        let p = Vec2::new(p.x, p.z);
+                        let t = (p - from).dot(to - from) / from.distance_squared(to);
+                        (-0.1..=1.5).contains(&t) && p.distance(from.lerp(to, t)) < 0.05
+                    };
+                    corners.iter().filter(near).count() == 3
+                        && corners.iter().any(|p| p.y >= end[2] + PAVEMENT_UP_M - 0.01)
+                        && corners
+                            .iter()
+                            .any(|p| p.y < route.grid.height(p.x, p.z) - 0.2)
+                });
+                assert!(closed, "the end at x = {} is open on side {s}", end[0]);
+            }
         }
     }
 

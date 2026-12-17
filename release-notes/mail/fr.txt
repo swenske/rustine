@@ -1,1 +1,2 @@
-🗺️ Nouveau parcours : Troisfontaines, 32,6 km au pays de Sarrebourg, par la voie verte de la vallée de la Sarre et le pied des Vosges, avec son affiche N° 16.
+🛠️ Une clé d'API peut maintenant lire les parcours proposés et télécharger leurs traces.
+🔧 Corrigé : des câbles électriques à travers les maisons, des voitures sur les voies vertes, des ponts et des carrefours mal raccordés à leur route.

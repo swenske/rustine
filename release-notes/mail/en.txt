@@ -1,1 +1,2 @@
-🗺️ New route: Troisfontaines, 32.6 km around Sarrebourg, along the greenway of the Sarre valley and the foot of the Vosges, with its poster, No. 16.
+🛠️ An API key can now read the proposed routes and download their tracks.
+🔧 Fixed: power cables through houses, cars on greenways, bridges and junctions that did not meet their road.

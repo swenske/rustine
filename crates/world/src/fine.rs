@@ -14,10 +14,12 @@
 //! always was, and a game that does not know it reads the grid alone.
 //!
 //! Reading a route puts right what is under the road and its strips
-//! ([`carve`]): no ground stands there above the road.
+//! ([`carve`]): no ground stands there above the road. So it does where
+//! a road opens onto the route from higher ground ([`ramps`]): it comes
+//! down to the route over its last metres, in a cutting.
 
 use crate::near::Line;
-use crate::{Grid, Route};
+use crate::{Grid, Mouth, Route, Surface, Way};
 
 /// No fine ground in a cell.
 const NONE: u32 = u32::MAX;
@@ -391,6 +393,215 @@ pub(crate) fn carve(route: &mut Route) {
     route.grid.fine = Some(fine);
 }
 
+/// Over how far a way comes to the height of the road it opens onto,
+/// from two metres beyond where its middle meets the road's edge.
+pub const MEETS_M: f32 = 25.0;
+
+/// How much of its own height a way keeps `d` metres from where its
+/// middle meets the road's edge, the rest the road's: none for two
+/// metres, all from `MEETS_M` further on, smoothly between.
+pub fn meeting(d: f32) -> f32 {
+    let off = ((d - 2.0).max(0.0) / MEETS_M).min(1.0);
+    off * off * (3.0 - 2.0 * off)
+}
+
+/// How far beyond its asphalt a way's cutting is level: a pavement or a
+/// verge.
+const CUT_BESIDE_M: f32 = 1.5;
+/// How deep a way's cutting goes under the ground, at most.
+const CUT_DEEPEST_M: f32 = 4.0;
+
+/// A road that opens onto the route from higher ground, on its last
+/// metres: the line of its middle from where it meets the road's edge,
+/// a point a metre, how high the ground may stand under it at each, and
+/// how much lower that is than the ground was.
+struct Ramp {
+    line: Vec<[f32; 2]>,
+    tops: Vec<f32>,
+    cuts: Vec<f32>,
+    half: f32,
+}
+
+impl Ramp {
+    /// The ramp of a way's mouth, where the ground at its band stands
+    /// above the height it comes down to the road by (the game's profile
+    /// of it): none where the way comes up to the road, nor for a way
+    /// laid on the ground (a track, a path) or with its own heights.
+    fn of(route: &Route, mouth: &Mouth) -> Option<Self> {
+        let way = &route.ways[mouth.way];
+        let profiled = matches!(way.kind, Way::ROAD | Way::MOTORWAY)
+            && way.surface() == Surface::Paved
+            && way.heights.is_none();
+        if !profiled {
+            return None;
+        }
+        let g = &route.grid;
+        let (at, away) = (mouth.at, mouth.away);
+        let outward = |p: [f32; 2]| (p[0] - at[0]) * away[0] + (p[1] - at[1]) * away[1];
+        // Its middle from the road's edge outwards, out to where it keeps
+        // all its own height.
+        let dense = crate::junction::densely(&way.points, 1.0);
+        let nearest = (0..dense.len()).min_by(|&a, &b| {
+            let d = |k: usize| (dense[k][0] - at[0]).hypot(dense[k][1] - at[1]);
+            d(a).total_cmp(&d(b))
+        })?;
+        let forward = dense
+            .get(nearest + 1)
+            .is_some_and(|p| outward(*p) > outward(dense[nearest]));
+        let order: Box<dyn Iterator<Item = usize>> = if forward {
+            Box::new(nearest..dense.len())
+        } else {
+            Box::new((0..=nearest).rev())
+        };
+        let mut line = vec![at];
+        for k in order {
+            let p = dense[k];
+            if outward(p) <= 0.0 || (p[0] - at[0]).hypot(p[1] - at[1]) < 0.5 {
+                continue;
+            }
+            line.push(p);
+            if (p[0] - at[0]).hypot(p[1] - at[1]) > MEETS_M + 2.0 {
+                break;
+            }
+        }
+        if line.len() < 3 {
+            return None;
+        }
+        let road = route.line[mouth.index][2];
+        let half = way.width / 2.0;
+        let (mut tops, mut cuts) = (Vec::new(), Vec::new());
+        for (n, p) in line.iter().enumerate() {
+            let (a, b) = (line[n.saturating_sub(1)], line[(n + 1).min(line.len() - 1)]);
+            let runs = [b[0] - a[0], b[1] - a[1]];
+            let length = runs[0].hypot(runs[1]).max(1e-4);
+            let across = [-runs[1] / length * half, runs[0] / length * half];
+            let ground = [-1.0f32, -0.5, 0.0, 0.5, 1.0]
+                .iter()
+                .map(|t| g.height(p[0] + across[0] * t, p[1] + across[1] * t))
+                .fold(f32::MIN, f32::max);
+            let keep = meeting((p[0] - at[0]).hypot(p[1] - at[1]));
+            let ramp = road + (ground - road) * keep;
+            let top = (ramp - UNDER_ROAD_M * (4.0 * (1.0 - keep)).min(1.0))
+                .max(g.height(p[0], p[1]) - CUT_DEEPEST_M);
+            tops.push(top);
+            cuts.push((ground - top).max(0.0));
+        }
+        cuts.iter().any(|c| *c > 0.05).then_some(Self {
+            line,
+            tops,
+            cuts,
+            half,
+        })
+    }
+
+    /// How high the ground at `(x, z)` may stand, where it was `was` high,
+    /// on squares of `side` metres: under the way, the ramp's; beside it,
+    /// as it was but as deep as the cutting there, no lower than the ramp
+    /// out to a square beyond its pavements (the ground between two
+    /// nodes rises across a square: not over them), its banks rising a
+    /// metre a metre beyond. None where it is not the ramp's.
+    fn top(&self, x: f32, z: f32, was: f32, side: f32) -> Option<f32> {
+        let mut best: Option<(f32, usize, f32)> = None;
+        for (n, pair) in self.line.windows(2).enumerate() {
+            let (dx, dz) = (pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]);
+            let t = ((x - pair[0][0]) * dx + (z - pair[0][1]) * dz) / (dx * dx + dz * dz).max(1e-9);
+            // Not on the road's side of where it begins, nor beyond its end.
+            let last = n + 2 == self.line.len();
+            if (n == 0 && t < 0.0) || (last && t > 1.0) {
+                continue;
+            }
+            let t = t.clamp(0.0, 1.0);
+            let d = (x - pair[0][0] - dx * t).hypot(z - pair[0][1] - dz * t);
+            if best.is_none_or(|(best, _, _)| d < best) {
+                best = Some((d, n, t));
+            }
+        }
+        let (d, n, t) = best?;
+        let top = self.tops[n] + (self.tops[n + 1] - self.tops[n]) * t;
+        let cut = self.cuts[n] + (self.cuts[n + 1] - self.cuts[n]) * t;
+        let beside = self.half + CUT_BESIDE_M + side;
+        if d <= self.half {
+            Some(top)
+        } else if d <= beside + cut {
+            let bank = top + (d - beside).max(0.0);
+            Some(bank.max(was - cut))
+        } else {
+            None
+        }
+    }
+
+    /// How far from its start its cutting may reach.
+    fn reach(&self) -> f32 {
+        let start = self.line[0];
+        let far = self
+            .line
+            .iter()
+            .map(|p| (p[0] - start[0]).hypot(p[1] - start[1]))
+            .fold(0.0, f32::max);
+        far + self.half + CUT_BESIDE_M + CUT_DEEPEST_M
+    }
+}
+
+/// Where a road opens onto the route from higher ground, its last metres
+/// come down to the road, smoothly: the fine ground under it is lowered
+/// to the height the game's profile of it comes down by (`MEETS_M`,
+/// `meeting`), and beside it as deep, its banks rising beyond its
+/// pavements. The ground never stood under a way, which rested on the
+/// highest of it: such a road stayed up and fell at its last metres, the
+/// ground through its asphalt, its kerbs standing up as walls.
+pub(crate) fn ramps(route: &mut Route) {
+    let ramps: Vec<Ramp> = route
+        .mouths
+        .iter()
+        .filter_map(|mouth| Ramp::of(route, mouth))
+        .collect();
+    if ramps.is_empty() {
+        return;
+    }
+    let Some(mut fine) = route.grid.fine.take() else {
+        return;
+    };
+    let grid = &route.grid;
+    let was = fine.heights.clone();
+    let mut heights = fine.heights.clone();
+    for ramp in &ramps {
+        let (start, reach) = (ramp.line[0], ramp.reach() + grid.cell);
+        let (i0, i1) = (
+            ((start[0] - reach - grid.x0) / grid.cell).floor().max(0.0) as usize,
+            (((start[0] + reach - grid.x0) / grid.cell).ceil().max(0.0) as usize).min(grid.nx),
+        );
+        let (j0, j1) = (
+            ((start[1] - reach - grid.z0) / grid.cell).floor().max(0.0) as usize,
+            (((start[1] + reach - grid.z0) / grid.cell).ceil().max(0.0) as usize).min(grid.nz),
+        );
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let cell = j * grid.nx + i;
+                let n = fine.slot[cell];
+                if n == NONE {
+                    continue;
+                }
+                let s = usize::from(fine.steps[n as usize]);
+                let side = grid.cell / s as f32;
+                for b in 0..=s {
+                    for a in 0..=s {
+                        if !free(grid, &fine, i, j, s, a, b) {
+                            continue;
+                        }
+                        let at = fine.at[cell] as usize + b * (s + 1) + a;
+                        let (x, z) = position(grid, i, j, s, a, b);
+                        if let Some(top) = ramp.top(x, z, was[at], side) {
+                            heights[at] = heights[at].min(top);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fine.heights = heights;
+    route.grid.fine = Some(fine);
+}
+
 /// How low each node near the road may come, by its place on the finest
 /// lattice: its floor, and whether it is under the road; None where it
 /// may not move.
@@ -717,6 +928,76 @@ mod tests {
                 assert!((g.height(x - 1e-3, z) - g.height(x + 1e-3, z)).abs() < 0.01);
             }
         }
+    }
+
+    /// Eight cells of 10 m by eight, all cut in squares of 2.5 m, flat at
+    /// 0 south of z = 25 and `high` metres high from there on (a
+    /// terrace); the road along z = 15, at 0.5, and a street from it north
+    /// along x = 40, up onto the terrace.
+    pub(crate) fn terrace(high: f32) -> String {
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let heights: Vec<u8> = (0..81).flat_map(|_| 0i16.to_le_bytes()).collect();
+        let (mut cells, mut offsets) = (Vec::new(), Vec::new());
+        for cell in 0..64u32 {
+            cells.extend(cell.to_le_bytes());
+            for b in 0..5 {
+                let z = (cell / 8) as f32 * 10.0 + b as f32 * 2.5;
+                let up = if z >= 25.0 { (high * 100.0) as i16 } else { 0 };
+                for _a in 0..5 {
+                    offsets.extend(up.to_le_bytes());
+                }
+            }
+        }
+        let line: Vec<String> = (0..=40)
+            .map(|k| format!("[{},15,0.5]", k as f32 * 2.0))
+            .collect();
+        format!(
+            r#"{{"format":1,"name":"Terrasse","closed":false,"length":80,"base":100,
+               "line":[{}],
+               "roads":[{{"kind":0,"width":3,"street":true,"points":[[40,15],[40,75]]}}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":8,"nz":8,"heights":"{}","cover":"{}","detail":"{}",
+                        "fine":{{"cells":"{}","steps":"{}","offsets":"{}"}}}}}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&[0u8; 64]),
+            encode(&[0u8; 64]),
+            encode(&cells),
+            encode(&[4u8; 64]),
+            encode(&offsets),
+        )
+    }
+
+    #[test]
+    fn a_street_from_higher_ground_comes_down_to_the_road_in_a_cutting() {
+        let route = Route::parse(&terrace(2.0)).unwrap();
+        let g = &route.grid;
+        let mouth = route.mouths.iter().find(|m| m.way == 0).unwrap();
+        let start = mouth.at[1];
+        // Along its middle, from the road's edge up onto the terrace: no
+        // step (the terrace's edge rose 2 m over 2.5 m, 80 %), and
+        // nowhere above the height it comes down to the road by.
+        let mut z = start;
+        while z < start + 35.0 {
+            let (here, next) = (g.height(40.0, z), g.height(40.0, z + 0.5));
+            assert!((next - here).abs() <= 0.15, "{here} to {next} at z = {z}");
+            let ramp = 0.5 + (2.0 - 0.5) * meeting(z - start);
+            assert!(here <= ramp + 1e-3, "{here} over {ramp} at z = {z}");
+            z += 0.5;
+        }
+        // Level across its asphalt and pavements, which nothing buries;
+        // its banks beyond, and the terrace as it was further.
+        for z in [22.0f32, 27.5, 33.0, 38.0] {
+            let middle = g.height(40.0, z);
+            for x in [37.0f32, 38.5, 41.5, 43.0] {
+                assert!(g.height(x, z) <= middle + 0.15, "{x}, {z}");
+            }
+        }
+        assert_eq!(g.height(48.0, 30.0), 2.0);
+        assert_eq!(g.height(10.0, 40.0), 2.0);
+        assert_eq!(g.height(40.0, 60.0), 2.0);
+        // A street that comes up to the road: the ground is left as it is.
+        let route = Route::parse(&terrace(0.0)).unwrap();
+        assert_eq!(route.grid.height(40.0, 30.0), 0.0);
     }
 
     #[test]

@@ -243,7 +243,7 @@ impl Corridor {
         )
     }
 
-    fn of(route: &Route) -> Self {
+    pub fn of(route: &Route) -> Self {
         let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let mut corridor = Self {
             points,
@@ -1969,8 +1969,9 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     // Beyond the shoulders of stones or earth, the road's colour fades on
     // into the ground, painted on it (`drape`): from the middle of the
     // shoulder, further here and less there, ragged as worn ground is.
-    // Not across a mouth, nor on another stretch of the road, nor on the
-    // water.
+    // Not across a mouth, nor over the band of a way that comes in beside
+    // it (aslant, a corner of its pavement), nor on another stretch of the
+    // road, nor on the water.
     let g = &route.grid;
     let segments = if route.closed { count } else { count - 1 };
     for side in [-1.0f32, 1.0] {
@@ -2009,6 +2010,8 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                 again.clear(k, Vec3::new(p.x, y, p.y)) > 0.3
                     && g.cover_at(p.x, p.y) != Some(Cover::Water)
             };
+            let coming = coming_in(route, k);
+            let off_ways = |p: Vec2| off_bands(&coming, p) > 0.0;
             let ground = |p: Vec2| (p, ground_at(route, look, p));
             let row = |piece: usize| {
                 let t = piece as f32 / pieces as f32;
@@ -2039,7 +2042,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                     [(q, cq), oq, tooth],
                 ] {
                     let middle = (triangle[0].0 + triangle[1].0 + triangle[2].0) / 3.0;
-                    if clear(middle) {
+                    if clear(middle) && triangle.iter().all(|(p, _)| off_ways(*p)) {
                         crate::drape::triangle(&mut m, g, triangle, FADE_LIFT_M);
                     }
                 }
@@ -2049,7 +2052,8 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     // Where the road stands above the ground beside it (on a bank, near
     // a bridge, over a dip), a bank down to the ground: nothing is seen
     // under its edge. Not on a bridge, nor where a bridge's wall goes on
-    // along it (`bridge::approaches`), nor across a mouth.
+    // along it (`bridge::approaches`), nor across a mouth, nor over the
+    // band of a way that comes in beside it.
     let walled: std::collections::HashSet<(usize, i8)> = crate::bridge::approaches(route)
         .into_iter()
         .flat_map(|approach| {
@@ -2101,6 +2105,8 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                 };
                 (p, mix(beside, ground(foot), 0.6))
             };
+            // Not over the band of a way that comes in beside it.
+            let coming = coming_in(route, k);
             fan_clear_shaded(
                 &mut m,
                 &[
@@ -2109,7 +2115,11 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                     (foot_b, ground(foot_b)),
                     (foot_a, ground(foot_a)),
                 ],
-                &|p| again.clear(k, p),
+                &|p| {
+                    again
+                        .clear(k, p)
+                        .min(off_bands(&coming, Vec2::new(p.x, p.z)))
+                },
                 None,
             );
         }
@@ -3019,9 +3029,10 @@ fn dress(
 /// its width. It goes over a dip rather than into it, and up a rise.
 /// Where it meets the route's road (a mouth), it comes to the road's
 /// height over the last twenty-five metres, as far as the ground lets it:
-/// two roads meet on the level. A road the data cut in pieces (one street,
-/// piece after piece, where nothing else comes in) has one profile along
-/// them all: no step where one piece meets the next.
+/// two roads meet on the level; so it does where it ends at the end of
+/// another road's bridge, to its deck. A road the data cut in pieces (one
+/// street, piece after piece, where nothing else comes in) has one
+/// profile along them all: no step where one piece meets the next.
 pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
     way_line_in(route, way, &mut None)
 }
@@ -3071,7 +3082,8 @@ pub fn way_line_in(route: &Route, way: &Way, ends: &mut Option<Ends>) -> Vec<Vec
         all.extend(points.into_iter().skip(skip));
     }
     let members: Vec<usize> = chain.iter().map(|(m, _)| *m).collect();
-    let heights = profile(route, &all, &halves, &members);
+    let mut heights = profile(route, &all, &halves, &members);
+    onto_decks(route, ends, &all, &mut heights);
     let mut heights = heights[mine.0..mine.1].to_vec();
     if mine.2 {
         heights.reverse();
@@ -3286,11 +3298,12 @@ fn profile(route: &Route, flat: &[Vec2], halves: &[f32], members: &[usize]) -> V
     {
         let (at, road) = (Vec2::from(mouth.at), route.line[mouth.index][2]);
         for (k, p) in flat.iter().enumerate() {
-            let off = (p.distance(at) - 2.0).max(0.0) / MEETS_M;
-            if off >= 1.0 {
+            // As the ground was cut for it, where it comes from higher
+            // ground (`rustine_world::fine::ramps`).
+            let keep = rustine_world::fine::meeting(p.distance(at));
+            if keep >= 1.0 {
                 continue;
             }
-            let keep = off * off * (3.0 - 2.0 * off);
             let level = road + (heights[k] - road) * keep;
             heights[k] = level.max(g.height(p.x, p.y));
         }
@@ -3298,11 +3311,85 @@ fn profile(route: &Route, flat: &[Vec2], halves: &[f32], members: &[usize]) -> V
     heights
 }
 
+/// Where a road ends at the end of another road's bridge (a way with
+/// heights), it comes to the deck's height over its last `MEETS_M`, as
+/// far as the ground lets it: no step up onto a deck that stands over the
+/// ground at its end.
+fn onto_decks(route: &Route, ends: &Ends, flat: &[Vec2], heights: &mut [f32]) {
+    let g = &route.grid;
+    let (Some(&first), Some(&last)) = (flat.first(), flat.last()) else {
+        return;
+    };
+    for end in [first, last] {
+        let deck = ends.near(end).into_iter().find_map(|m| {
+            let way = &route.ways[m];
+            let own = way.heights.as_ref()?;
+            if own.len() != way.points.len() {
+                return None;
+            }
+            let (a, b) = (Vec2::from(way.points[0]), Vec2::from(*way.points.last()?));
+            if a.distance(end) < JOINED_M {
+                own.first().copied()
+            } else if b.distance(end) < JOINED_M {
+                own.last().copied()
+            } else {
+                None
+            }
+        });
+        let Some(deck) = deck else {
+            continue;
+        };
+        for (k, p) in flat.iter().enumerate() {
+            let off = p.distance(end) / MEETS_M;
+            if off >= 1.0 {
+                continue;
+            }
+            let keep = off * off * (3.0 - 2.0 * off);
+            let level = deck + (heights[k] - deck) * keep;
+            heights[k] = level.max(g.height(p.x, p.y));
+        }
+    }
+}
+
+/// How many points of the line either way of a mouth what lies beside the
+/// road (its shoulder's fading, its bank) keeps off the band of the way
+/// that comes in there.
+const COMING_POINTS: usize = 12;
+
+/// The ways that open onto the road within `COMING_POINTS` of point `k`.
+fn coming_in(route: &Route, k: usize) -> Vec<&Way> {
+    route
+        .mouths
+        .iter()
+        .filter(|mouth| mouth.index.abs_diff(k) <= COMING_POINTS)
+        .map(|mouth| &route.ways[mouth.way])
+        .collect()
+}
+
+/// How far a point is outside the bands of `ways` (their asphalt and
+/// their pavements or verges): negative inside one.
+fn off_bands(ways: &[&Way], p: Vec2) -> f32 {
+    ways.iter()
+        .map(|way| {
+            let beside = if way.street {
+                WAY_PAVEMENT_M
+            } else {
+                WAY_SHOULDER_M
+            };
+            way.points
+                .windows(2)
+                .map(|pair| to_segment(p, Vec2::from(pair[0]), Vec2::from(pair[1])))
+                .fold(f32::INFINITY, f32::min)
+                - (way.width / 2.0 + beside)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
 /// How many points of a way's profile each way a dip is filled within.
 const FILLED: usize = 2;
 
 /// Over how far a way comes to the height of the road it opens onto.
-const MEETS_M: f32 = 25.0;
+const MEETS_M: f32 = rustine_world::fine::MEETS_M;
 
 /// Whether a way is painted on the ground (`paint_way`) rather than made
 /// on a profile of its own: a track, a path, a road of stones or earth;
@@ -3327,9 +3414,9 @@ const PAINTED_CLOSE_M: f32 = DRESSED_M;
 /// path's middle, `PAINTED_CLOSE_M`).
 const DRESSED_M: f32 = 100.0;
 /// How wide a road's shoulder is, beyond its asphalt, metres.
-const WAY_SHOULDER_M: f32 = 0.6;
+pub const WAY_SHOULDER_M: f32 = 0.6;
 /// How wide a street's pavements are, beyond its kerbs, metres.
-const WAY_PAVEMENT_M: f32 = 1.4;
+pub const WAY_PAVEMENT_M: f32 = 1.4;
 
 /// How much of a track or a path is painted (`paint_way`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -5114,6 +5201,127 @@ fn ground_of<'a>(g: &'a Grid, road: &'a Corridor) -> impl Fn(f32, f32) -> f32 + 
 /// least.
 const SHOWN_UPHILL: f32 = 0.8;
 
+/// The frame a building is built in: the way of its longest wall
+/// (`axis`) and across it, how far its outline goes along each, its area
+/// and which way its outline turns.
+struct Frame {
+    axis: Vec2,
+    across: Vec2,
+    u: [f32; 2],
+    v: [f32; 2],
+    area: f32,
+    clockwise: bool,
+}
+
+impl Frame {
+    fn of(outline: &[Vec2]) -> Self {
+        let count = outline.len();
+        let (mut axis, mut longest) = (Vec2::X, 0.0f32);
+        for k in 0..count {
+            let (a, c) = (outline[k], outline[(k + 1) % count]);
+            if a.distance(c) > longest {
+                longest = a.distance(c);
+                axis = (c - a) / longest.max(1e-3);
+            }
+        }
+        let area = twice_area(outline);
+        let across = Vec2::new(-axis.y, axis.x);
+        let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+        for p in outline {
+            u = [u[0].min(p.dot(axis)), u[1].max(p.dot(axis))];
+            v = [v[0].min(p.dot(across)), v[1].max(p.dot(across))];
+        }
+        Self {
+            axis,
+            across,
+            u,
+            v,
+            area: area.abs() / 2.0,
+            clockwise: area < 0.0,
+        }
+    }
+}
+
+/// Whether a house is drawn as a box under two slopes (`corners`): its
+/// outline is one, or nearly (`filled` of the box), and the box keeps
+/// off the road.
+fn boxed(outline: &[Vec2], corners: &[Vec2; 4], filled: f32, road: &Corridor) -> bool {
+    filled >= 0.72
+        && corners
+            .iter()
+            .all(|corner| to_outline(outline, *corner) < BOX_SLACK_M)
+        && !(0..4).any(|k| road.covers_wall(corners[k], corners[(k + 1) % 4], 0.2))
+}
+
+/// Where a building's walls stand as `building` draws them, and how high.
+pub struct Walls {
+    /// Its walls, a corner after the other: the box under two slopes a
+    /// house whose outline is one is drawn as, else its outline.
+    pub ring: Vec<Vec2>,
+    /// Its eaves, and the top of its roof (as high as it rises, else a
+    /// likely rise).
+    pub eaves: f32,
+    pub top: f32,
+}
+
+/// The walls of a building as they are drawn (`building`): None for one
+/// that is not drawn.
+pub fn walls_of(g: &Grid, road: &Corridor, b: &Building) -> Option<Walls> {
+    let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
+    if outline.len() < 3 {
+        return None;
+    }
+    let Frame {
+        axis,
+        across,
+        u,
+        v,
+        area,
+        ..
+    } = Frame::of(&outline);
+    let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
+    if hu < 0.8 || hv < 0.8 {
+        return None;
+    }
+    let tall = if matches!(b.0, Building::CHURCH | Building::CHAPEL) {
+        b.1.min(10.5)
+    } else {
+        b.1
+    };
+    let heights = outline.iter().map(|c| g.height(c.x, c.y));
+    let lowest = heights.clone().fold(f32::MAX, f32::min);
+    let middle = middle_of(&outline);
+    let highest = heights
+        .chain(std::iter::once(g.height(middle.x, middle.y)))
+        .fold(f32::MIN, f32::max);
+    let (_, _, eaves) = standing(lowest, highest, tall);
+    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
+    let corners = [
+        centre - axis * hu - across * hv,
+        centre + axis * hu - across * hv,
+        centre + axis * hu + across * hv,
+        centre - axis * hu + across * hv,
+    ];
+    let filled = area / (4.0 * hu * hv);
+    let ring = if !matches!(b.0, Building::SILO | Building::BUNKER)
+        && boxed(&outline, &corners, filled, road)
+    {
+        corners.to_vec()
+    } else {
+        outline
+    };
+    let rise = match b.3.rise {
+        _ if b.3.shape == Some(RoofShape::Flat) => 0.0,
+        Some(rise) => rise.max(0.0),
+        None => (hu.min(hv) * 1.15).min(6.0),
+    };
+    Some(Walls {
+        ring,
+        eaves,
+        top: eaves + rise,
+    })
+}
+
 /// How a house `tall` metres to its eaves stands on ground from `lowest`
 /// to `highest`: where its walls start (under the lowest of its ground),
 /// how much higher its floors start (on a slope, where its downhill side
@@ -5152,23 +5360,14 @@ pub fn building(
         return None;
     }
     let count = outline.len();
-    let (mut axis, mut longest) = (Vec2::X, 0.0f32);
-    for k in 0..count {
-        let (a, c) = (outline[k], outline[(k + 1) % count]);
-        if a.distance(c) > longest {
-            longest = a.distance(c);
-            axis = (c - a) / longest.max(1e-3);
-        }
-    }
-    let area = twice_area(&outline);
-    let clockwise = area < 0.0;
-    let area = area.abs() / 2.0;
-    let across = Vec2::new(-axis.y, axis.x);
-    let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
-    for p in &outline {
-        u = [u[0].min(p.dot(axis)), u[1].max(p.dot(axis))];
-        v = [v[0].min(p.dot(across)), v[1].max(p.dot(across))];
-    }
+    let Frame {
+        axis,
+        across,
+        u,
+        v,
+        area,
+        clockwise,
+    } = Frame::of(&outline);
     let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
     if hu < 0.8 || hv < 0.8 {
         return None;
@@ -5301,11 +5500,7 @@ pub fn building(
     // nearly, as long as the box keeps off the road. Any other house has
     // its walls where they really are.
     let compact = filled >= 0.72;
-    let boxed = compact
-        && corners
-            .iter()
-            .all(|corner| to_outline(&outline, *corner) < BOX_SLACK_M)
-        && !(0..4).any(|k| road.covers_wall(corners[k], corners[(k + 1) % 4], 0.2));
+    let boxed = boxed(&outline, &corners, filled, road);
     if !boxed {
         for k in 0..count {
             let (a, c) = (outline[k], outline[(k + 1) % count]);
@@ -8492,6 +8687,107 @@ pub mod tests {
     }
 
     #[test]
+    fn a_street_comes_up_onto_the_deck_it_ends_at() {
+        // Level ground, a street from the west to x = 60 and there
+        // another road's bridge, its deck three metres up at its end: the
+        // street rises to it over its last metres, and is on the ground
+        // further back.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let level = |_: usize, _: usize| 0i16;
+        let route = made_up_ground(
+            r#""roads":[{"kind":0,"width":4,"points":[[5,70],[35,70],[60,70]]},
+                        {"kind":0,"width":4,"points":[[60,70],[80,70],[100,70]],"heights":[3,4,3]}],"#,
+            &grass,
+            &grass,
+            10,
+            &level,
+        );
+        assert_eq!(route.ways[1].heights.as_deref(), Some(&[3.0, 4.0, 3.0][..]));
+        let street = way_line(&route, &route.ways[0]);
+        let (end, ground) = (*street.last().unwrap(), route.grid.height(60.0, 70.0));
+        assert!((end.y - (ground + 3.0)).abs() < 0.05, "{end}");
+        let back = street.iter().find(|p| (p.x - 25.0).abs() < 0.5).unwrap();
+        assert!(
+            (back.y - route.grid.height(back.x, back.z)).abs() < 0.3,
+            "{back}"
+        );
+        // Up all the way, never down.
+        assert!(street.windows(2).all(|w| w[1].y >= w[0].y - 0.01));
+    }
+
+    #[test]
+    fn a_street_from_higher_ground_comes_down_to_the_road_smoothly() {
+        // Ground flat at 0 south of z = 25 and 2 m high from there on (a
+        // terrace), finely; the road along z = 15, at 0.5; a street from
+        // it north along x = 40, up onto the terrace.
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let heights: Vec<u8> = (0..81).flat_map(|_| 0i16.to_le_bytes()).collect();
+        let (mut cells, mut offsets) = (Vec::new(), Vec::new());
+        for cell in 0..64u32 {
+            cells.extend(cell.to_le_bytes());
+            for b in 0..5 {
+                let z = (cell / 8) as f32 * 10.0 + b as f32 * 2.5;
+                let up: i16 = if z >= 25.0 { 200 } else { 0 };
+                for _a in 0..5 {
+                    offsets.extend(up.to_le_bytes());
+                }
+            }
+        }
+        let line: Vec<String> = (0..=40)
+            .map(|k| format!("[{},15,0.5]", k as f32 * 2.0))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Terrasse","closed":false,"length":80,"base":100,
+               "line":[{}],
+               "roads":[{{"kind":0,"width":3,"street":true,"points":[[40,15],[40,75]]}}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":8,"nz":8,"heights":"{}","cover":"{}","detail":"{}",
+                        "fine":{{"cells":"{}","steps":"{}","offsets":"{}"}}}}}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&[0u8; 64]),
+            encode(&[0u8; 64]),
+            encode(&cells),
+            encode(&[4u8; 64]),
+            encode(&offsets),
+        );
+        let route = Route::parse(&json).unwrap();
+        let g = &route.grid;
+        let street = way_line(&route, &route.ways[0]);
+        let start = route.mouths[0].at[1];
+        let ramp: Vec<Vec3> = street
+            .iter()
+            .copied()
+            .filter(|p| p.z >= start && p.z <= start + 40.0)
+            .collect();
+        // Up from the road to the terrace, a little at a time, never down;
+        // and the ground never through its asphalt (lifted over its line),
+        // between its points either.
+        let lift = lift_of(Way::ROAD) / 2.0;
+        assert!((ramp[0].y - 0.5).abs() < 0.05, "{}", ramp[0]);
+        assert!(ramp.last().unwrap().y > 1.9, "{}", ramp.last().unwrap());
+        for pair in ramp.windows(2) {
+            let rise = pair[1].y - pair[0].y;
+            let run = pair[0].distance(pair[1]);
+            assert!(
+                (-0.01..=0.12 * run).contains(&rise),
+                "{} to {}",
+                pair[0],
+                pair[1]
+            );
+            for t in 0..=10 {
+                let p = pair[0].lerp(pair[1], t as f32 / 10.0);
+                let ground = g.height(p.x, p.z);
+                assert!(ground <= p.y + lift, "the ground at {ground} over {p}");
+            }
+        }
+        // On the ground where it comes down to the road in a cutting.
+        let mid = ramp.iter().find(|p| (p.z - 30.0).abs() < 2.6).unwrap();
+        assert!(mid.y - g.height(mid.x, mid.z) < 0.3, "{mid}");
+    }
+
+    #[test]
     fn a_bank_at_the_edge_of_a_side_road_makes_no_bumps() {
         // Level ground, but for mounds now and then just north of a road
         // along z = 70: its edge brushes them, and its profile goes over
@@ -9166,6 +9462,54 @@ pub mod tests {
             "{across:?}"
         );
         assert!(asphalt_across(&made_up_with(r#""surfaces":[[0,1]],"#)).is_empty());
+    }
+
+    #[test]
+    fn nothing_beside_the_road_lies_over_a_street_that_comes_in() {
+        // The made-up road, of stones, and a street that comes into it
+        // from the south-west, nearly along it: the stones' colour fades
+        // into the ground beside the road, never over the street's band.
+        let route = made_up_with(
+            r#""surfaces":[[0,1]],"roads":[{"kind":0,"width":4,"street":true,"points":[[14,30],[50,39]]}],"#,
+        );
+        assert_eq!(route.mouths.len(), 1);
+        let (a, b) = (Vec2::new(14.0, 30.0), Vec2::new(50.0, 39.0));
+        let band = 2.0 + WAY_PAVEMENT_M;
+        let k = route.mouths[0].index;
+        let edge = route.half_width_at(k) + route.shoulder_at(k) + 0.05;
+        let drawn = road(&route);
+        let beyond: Vec<Vec3> = drawn
+            .corners()
+            .filter(|p| (p.z - 40.0).abs() > edge)
+            .collect();
+        assert!(!beyond.is_empty(), "no fading beside the road");
+        for p in beyond {
+            let d = to_segment(Vec2::new(p.x, p.z), a, b);
+            assert!(d > band - 0.01, "the road's fading over the street at {p}");
+        }
+        // Nor its bank, where it stands above the ground (paved, here,
+        // a metre up).
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let raised = made_up_ground(
+            r#""roads":[{"kind":0,"width":4,"street":true,"points":[[14,30],[50,39]]}],"#,
+            &grass,
+            &grass,
+            10,
+            &|i, _| (i * 12) as i16 - 10,
+        );
+        assert_eq!(raised.mouths.len(), 1);
+        let k = raised.mouths[0].index;
+        let edge = raised.half_width_at(k) + raised.shoulder_at(k) + 0.05;
+        let beyond: Vec<Vec3> = road(&raised)
+            .corners()
+            .filter(|p| (p.z - 40.0).abs() > edge)
+            .collect();
+        assert!(!beyond.is_empty(), "no bank beside the road");
+        for p in beyond {
+            let d = to_segment(Vec2::new(p.x, p.z), a, b);
+            assert!(d > band - 0.01, "the road's bank over the street at {p}");
+        }
     }
 
     #[test]

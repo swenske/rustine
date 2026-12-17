@@ -1859,7 +1859,19 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
             .iter()
             .all(|p| line.off(p.x, p.y).is_none_or(|(d, ..)| d >= beside.walk.1));
         let in_a_wall = outline.iter().any(|p| built.within(*p, 0.3));
-        let on_a_way = ways.within(at.x, at.y, |way| Some(way.width / 2.0 + 1.2));
+        // None of it on another road's asphalt, its shoulder or its
+        // pavement: a car whose middle was off a street once stood half
+        // on its bank.
+        let on_a_way = outline.iter().chain([&at]).any(|p| {
+            ways.within(p.x, p.y, |way| {
+                let beyond = if way.street {
+                    rustine_world::KERB_M + crate::route::WAY_PAVEMENT_M
+                } else {
+                    crate::route::WAY_SHOULDER_M
+                };
+                Some(way.width / 2.0 + beyond + 0.2)
+            })
+        });
         let in_a_tree = trees
             .around(at.x, at.y)
             .any(|(tree, keep)| tree.distance(at) < keep);
@@ -3037,6 +3049,39 @@ mod tests {
             }
         }
         assert!(on_pavement > 20, "{on_pavement}");
+    }
+
+    #[test]
+    fn nobody_parks_on_another_road_nor_beside_a_greenway() {
+        let mut route = village();
+        let (roadside, built) = (Roadside::of(&route), Built::of(&route));
+        let cars = parked_cars(&route, &roadside, &built);
+        assert!(!cars.is_empty());
+        // No part of a car on another road, its shoulder or its pavement.
+        for car in &cars {
+            for p in car.outline() {
+                for way in &route.ways {
+                    let beyond = if way.street {
+                        rustine_world::KERB_M + crate::route::WAY_PAVEMENT_M
+                    } else {
+                        crate::route::WAY_SHOULDER_M
+                    };
+                    for piece in way.points.windows(2) {
+                        let d = rustine_world::to_segment(p.x, p.y, piece[0], piece[1]).0;
+                        assert!(
+                            d >= way.width / 2.0 + beyond,
+                            "a car at {} on a way",
+                            car.at
+                        );
+                    }
+                }
+            }
+        }
+        // Where no car comes, none is parked.
+        let last = route.line.len() - 1;
+        route.greenways = vec![rustine_world::Greenway { from: 0, to: last }];
+        let (roadside, built) = (Roadside::of(&route), Built::of(&route));
+        assert!(parked_cars(&route, &roadside, &built).is_empty());
     }
 
     #[test]

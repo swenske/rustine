@@ -295,7 +295,16 @@ its nodes too: where a square's triangle would rise across them, its
 nodes come down, those under the asphalt and the shoulder by a metre
 at most, then the foot of the bank beside, never under the road (the
 strip where cars park counts only in front of houses, where they
-park); what
+park). Where a road opens onto the route from higher ground (a street
+off a terrace, the route in a cutting), the ground under its last
+metres comes down to the height its profile in the game comes down to
+the road by (`fine::ramps`, `fine::meeting`: smoothly over 25 m from
+two metres beyond the road's edge, as `route::way_line` does), level
+out to a square beyond its pavements, its banks rising a metre a metre
+beyond, four metres deep at most: the game's ways rest on the highest
+ground under them, and such a road stayed up and fell over its last
+metres, the ground through its asphalt and its kerbs standing as walls.
+What
 stands on the ground stands on it (`Grid::height`), and `route.rs`
 draws each square (`fine_cell`), a corner another field takes cut
 along the same line as in a cell of the grid's;
@@ -347,7 +356,11 @@ up), for the menus and the HUD's map. A route made from someone's
 track is personal data: never in the repository, nor in a test (but
 the simplified line and profile on its poster, see Conventions).
 Reading a route also puts right what a file says that is not to be
-drawn as said (trees on a way, in water or in a house, or at a tunnel's
+drawn as said (the ends of the other roads' bridges, a way with
+heights, under the ground they rest on: the importer took it from the
+relief's pixels, which an embankment's steep side pulled down by
+metres; each is raised to it as far as its deck's top, `tidy::decks`;
+trees on a way, in water or in a house, or at a tunnel's
 mouth, where the game opens the ground for its portal and stands its
 block of stone, `Route::at_a_portal`: `tidy.rs`, the importer keeping
 them off the same; side roads that
@@ -365,7 +378,8 @@ road, more than its middle says where it comes in aslant; on each
 stretch of a street the route rides twice; across the start of a
 loop), and the strips beside it (`Route::beside`: one for a
 car to pull over on a single lane, one for people, one for parked cars,
-which share no ground). Where the route comes by again (back along the
+which share no ground; none to park on beside a greenway,
+`Route::on_greenway`, where no car comes). Where the route comes by again (back along the
 same street, onto it from another), what lies beside one stretch of its
 road (verge, kerb, pavement, bank, lines) stops at the other's asphalt,
 a pavement in a kerb down to it (`route::Again`); and the corners of

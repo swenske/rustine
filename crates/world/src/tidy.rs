@@ -10,10 +10,50 @@
 //! and its vault). They are taken out when a route is read, by the rule
 //! the importer now applies itself (`scripts/import-route.py`, "trees
 //! keep off the ways", "no tree at a tunnel's mouth"), which is a few
-//! centimetres stricter: nothing is taken from a file it made.
+//! centimetres stricter: nothing is taken from a file it made. And the
+//! decks of the other roads' bridges rest on the ground at their ends.
 
 use crate::near::{Houses, Line, Rails, Ways};
 use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
+
+/// Raises the ends of the other roads' bridges (a way with heights) to
+/// the ground they rest on, where the file has them lower: from that end
+/// up to the deck's highest point. The importer took the ground at an
+/// end from the relief's pixels of five metres, which the steep side of
+/// an embankment pulled down by metres: the deck ended in the bank, under
+/// the road that goes on from it. A deck the ground at an end stands
+/// above all of is left as said there (the file and the ground do not
+/// agree on what it is).
+pub(crate) fn decks(route: &mut Route) {
+    let (grid, ways) = (&route.grid, &mut route.ways);
+    for way in ways.iter_mut() {
+        let Some(heights) = way.heights.as_mut() else {
+            continue;
+        };
+        let count = heights.len();
+        if count != way.points.len() || count < 2 {
+            continue;
+        }
+        let (peak_at, peak) =
+            heights
+                .iter()
+                .copied()
+                .enumerate()
+                .fold(
+                    (0, f32::MIN),
+                    |best, (k, h)| if h > best.1 { (k, h) } else { best },
+                );
+        for (end, from, to) in [(0, 0, peak_at), (count - 1, peak_at, count - 1)] {
+            let [x, z] = way.points[end];
+            let level = grid.height(x, z);
+            if level > heights[end] && level <= peak {
+                for height in &mut heights[from..=to] {
+                    *height = height.max(level);
+                }
+            }
+        }
+    }
+}
 
 /// How far around its middle a tree stands at the height of a rider: a
 /// trunk, or a bush down to the ground.

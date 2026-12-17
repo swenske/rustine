@@ -1,1 +1,2 @@
-🗺️ Neue Strecke: Troisfontaines, 32,6 km rund um Sarrebourg, auf dem Radweg durch das Tal der Saar und am Fuß der Vogesen, mit ihrem Plakat Nr. 16.
+🛠️ Ein API-Schlüssel kann jetzt die vorgeschlagenen Strecken lesen und ihre Tracks herunterladen.
+🔧 Behoben: Stromkabel durch Häuser, Autos auf Radwegen, Brücken und Kreuzungen, die nicht an ihre Straße anschlossen.

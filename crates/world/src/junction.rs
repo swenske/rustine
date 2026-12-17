@@ -232,7 +232,7 @@ fn goes(route: &Route, line: &Line, points: &[[f32; 2]], from_last: bool, d: f32
 
 /// The points of a line and as many between them as it takes for none to
 /// be further than `step` from the next.
-fn densely(points: &[[f32; 2]], step: f32) -> Vec<[f32; 2]> {
+pub(crate) fn densely(points: &[[f32; 2]], step: f32) -> Vec<[f32; 2]> {
     let mut dense = Vec::new();
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);

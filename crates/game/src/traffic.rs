@@ -242,7 +242,9 @@ fn paved(route: &Route, d: f32) -> bool {
     } else {
         d
     };
-    (0.0..=route.length).contains(&d) && route.surface(f64::from(d)) == Surface::Paved
+    (0.0..=route.length).contains(&d)
+        && route.surface(f64::from(d)) == Surface::Paved
+        && !route.greenway(f64::from(d))
 }
 
 /// How long the stretch of the rider's road for cars is around `d`, up to
@@ -1061,6 +1063,24 @@ mod tests {
         // And it is a road for cars like the rest of it.
         assert!(network.paved(600.0) && network.paved(100.0));
         assert!(!network.paved(-5.0) && !network.paved(route.length + 5.0));
+    }
+
+    #[test]
+    fn no_car_drives_the_route_s_greenway() {
+        let mut route = crate::route::tests::village();
+        let k = (600.0 / route.step()) as usize;
+        route.greenways = vec![rustine_world::Greenway {
+            from: k - 30,
+            to: k + 10,
+        }];
+        let route = Arc::new(route);
+        assert!(!paved(&route, 600.0) && paved(&route, 100.0));
+        let network = Network::of(route.clone(), &Roadside::of(&route));
+        for car in cars(&network) {
+            if let Place::WithRider { d, .. } = car.place {
+                assert!(!route.greenway(f64::from(d)), "a car at {d} m");
+            }
+        }
     }
 
     #[test]
