@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.99.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.98.0...v0.99.0) (2026-12-17)
+
+### Features
+
+* **server:** an API key may read the proposed routes and download their tracks ([b346d3d](https://gitlab.sw-servers.net/swenske/rustine/commit/b346d3ddc3d1af19fa84a30154398bf66f2f3d15))
+
+### Bug Fixes
+
+* cables round houses, no cars on greenways, bridges and junctions that meet their road ([6607be5](https://gitlab.sw-servers.net/swenske/rustine/commit/6607be56558186778ebc0f9805d21d2f5b80ad28))
+
 ## [0.98.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.97.0...v0.98.0) (2026-12-16)
 
 ### Features
