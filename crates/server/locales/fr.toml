@@ -448,6 +448,7 @@ no_keys = "Aucune clé pour l'instant."
 key_name = "À quoi elle sert"
 key_scope = "Ce qu'elle peut faire"
 key_scope_feedback = "Lire les retours des joueurs et y répondre"
+key_scope_proposals = "Lire les parcours proposés et télécharger leurs traces"
 key_make = "Créer la clé"
 key_shown_once = "Voici la clé : copie-la maintenant, elle ne sera plus montrée. Garde-la comme un mot de passe."
 mails = "Mes mails"
@@ -1585,3 +1586,4 @@ other = "coups de pédale"
 
 [js.admin.scope]
 feedback = "retours des joueurs"
+proposals = "parcours proposés"

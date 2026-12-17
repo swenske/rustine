@@ -44,7 +44,9 @@ the server they chose, beyond telling them what happens to their account.
   (`rustine_net::keys`): 32 random bytes behind `rk_`, shown once, kept
   as its SHA-256, sent as a bearer token. It does one kind of thing only
   (`Scope::Feedback`: read the players' reports, their logs and pictures,
-  and answer them; never delete one), and stands for the administrator
+  and answer them; never delete one; `Scope::Proposals`: list the tracks
+  members propose and download them; never publish nor decline one), and
+  stands for the administrator
   who made it while they are one and their account is active: a key never
   logs in, never makes a key, never reaches an account's pages.
 - Its making goes in its maker's security journal and is mailed to them;

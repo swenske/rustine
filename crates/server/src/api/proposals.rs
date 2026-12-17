@@ -4,7 +4,8 @@
 //! mailed of each; one downloads the track, makes the route of it with
 //! the importer, out of the server, and publishes it from the admin page
 //! (`POST /admin/routes?proposal=`, `routes.rs`), the route then saying
-//! whose track it was; or declines it. Either way the track is let go and
+//! whose track it was; or declines it. A tool of theirs may list and
+//! download them with a key (`Scope::Proposals`), never decide. Either way the track is let go and
 //! its member told by mail.
 
 use std::io::{Read, Write};
@@ -24,7 +25,7 @@ use rustine_net::routes::{
 use super::{clean, written};
 use crate::db;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Admin, Auth};
+use crate::extract::{Admin, Auth, ProposalReader};
 use crate::state::AppState;
 
 /// The largest body a proposal comes in: its file, written as JSON text
@@ -144,8 +145,11 @@ pub async fn mine(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<V
     Ok(Json(db::proposals_of(&state.db(), auth.user.id)?))
 }
 
-/// Every proposal, for an administrator.
-pub async fn list(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Vec<Proposal>>> {
+/// Every proposal, for an administrator or their key that reads them.
+pub async fn list(
+    State(state): State<AppState>,
+    _admin: ProposalReader,
+) -> ApiResult<Json<Vec<Proposal>>> {
     open(&state)?;
     Ok(Json(db::all_proposals(&state.db(), LISTED)?))
 }
@@ -169,11 +173,11 @@ fn file_name(name: &str) -> String {
     }
 }
 
-/// A proposal's track, as it was sent, for an administrator to make the
-/// route of it.
+/// A proposal's track, as it was sent, for an administrator (or their
+/// key that reads them) to make the route of it.
 pub async fn gpx(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: ProposalReader,
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
     open(&state)?;

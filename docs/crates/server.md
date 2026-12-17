@@ -144,8 +144,10 @@ anyone is in.
 `api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
 `docs/security.md`, "API keys"): made on the admin page for a tool,
 shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
-read and answer the reports, `extract::FeedbackReader`), worth what
-their maker is.
+read and answer the reports, `extract::FeedbackReader`;
+`Scope::Proposals`: list the proposed tracks and download them, never
+publish nor decline one, `extract::ProposalReader`), worth what their
+maker is.
 
 What waits for the administrators is counted for them, and nothing
 more (`GET /admin/waiting`, `rustine_net::api::AdminWaiting`, a server

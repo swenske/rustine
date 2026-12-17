@@ -442,6 +442,7 @@ no_keys = "No key yet."
 key_name = "What it is for"
 key_scope = "What it may do"
 key_scope_feedback = "Read the players' reports and answer them"
+key_scope_proposals = "Read the proposed routes and download their tracks"
 key_make = "Make the key"
 key_shown_once = "Here is the key: copy it now, it will not be shown again. Keep it as you would a password."
 mails = "My emails"
@@ -1579,3 +1580,4 @@ other = "pedal strokes"
 
 [js.admin.scope]
 feedback = "players' reports"
+proposals = "proposed routes"

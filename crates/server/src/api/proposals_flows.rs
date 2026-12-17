@@ -4,6 +4,7 @@
 
 use axum::http::StatusCode;
 use rustine_net::api::{ErrorCode, Registration, ServerInfo};
+use rustine_net::keys::MadeKey;
 use rustine_net::routes::{Proposal, ProposalState, SharedRoute};
 use serde_json::json;
 
@@ -226,6 +227,92 @@ async fn a_member_proposes_a_track_and_an_administrator_publishes_it() {
         .await;
     let list: Vec<SharedRoute> = parse(list);
     assert_eq!((list.len(), list[0].author.as_ref()), (1, None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_key_reads_and_downloads_the_proposals_and_decides_nothing() {
+    let dir = temp_dir("proposals-key");
+    let server = sharing(&dir);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let gpx = track("Ma boucle", 3.0);
+    let (_, proposed) = server
+        .call(
+            "POST",
+            "/routes/proposals",
+            Some(&lea.token),
+            Some(json!({ "name": "Tour du lac", "gpx": gpx })),
+        )
+        .await;
+    let proposed: Proposal = parse(proposed);
+    let make = |scope: &str| json!({ "name": format!("Outil {scope}"), "scope": scope });
+    let (status, made) = server
+        .call(
+            "POST",
+            "/admin/keys",
+            Some(&admin.token),
+            Some(make("proposals")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let key: MadeKey = parse(made);
+    let (_, made) = server
+        .call(
+            "POST",
+            "/admin/keys",
+            Some(&admin.token),
+            Some(make("feedback")),
+        )
+        .await;
+    let reports_key: MadeKey = parse(made);
+
+    // The key lists them, as the admin page does, and downloads a track
+    // as it was sent.
+    let (status, all) = server
+        .call("GET", "/admin/proposals", Some(&key.api_key), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let all: Vec<Proposal> = parse(all);
+    assert_eq!(all[0].from.as_ref().unwrap().username, "lea");
+    let download = server
+        .request(
+            "GET",
+            &format!("/api/v1/admin/proposals/{}/gpx", proposed.id),
+            &[("authorization", &format!("Bearer {}", key.api_key))],
+            None,
+        )
+        .await;
+    assert_eq!(download.status, StatusCode::OK);
+    assert_eq!(String::from_utf8(download.body).unwrap(), gpx);
+
+    // It decides nothing and reads no report; a key of the reports reads
+    // no proposal.
+    let decline = format!("/admin/proposals/{}/decline", proposed.id);
+    let publish = format!("/admin/routes?proposal={}", proposed.id);
+    let (status, _) = server
+        .call("POST", &decline, Some(&key.api_key), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let published = server
+        .send("POST", &publish, &key.api_key, VILLAGE.to_vec())
+        .await;
+    assert_eq!(published.status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call("GET", "/admin/feedback", Some(&key.api_key), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call("GET", "/admin/proposals", Some(&reports_key.api_key), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, mine) = server
+        .call("GET", "/routes/proposals/mine", Some(&lea.token), None)
+        .await;
+    assert_eq!(
+        parse::<Vec<Proposal>>(mine)[0].state,
+        ProposalState::Waiting
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

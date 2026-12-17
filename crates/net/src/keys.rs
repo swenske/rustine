@@ -2,8 +2,11 @@
 //! tool to do one kind of thing without a session (`Authorization: Bearer
 //! <key>`), as long as they are an administrator: read the players'
 //! reports and answer them (`Scope::Feedback`, `crate::feedback`'s
-//! `/admin/feedback` but deleting). A key is shown once, when it is made,
-//! and kept as its SHA-256.
+//! `/admin/feedback` but deleting), or read the tracks members propose
+//! for routes and download them (`Scope::Proposals`, `crate::routes`'
+//! `GET /admin/proposals` and `GET /admin/proposals/{id}/gpx`: never a
+//! decision). A key is shown once, when it is made, and kept as its
+//! SHA-256.
 //!
 //! Under [`crate::api::PREFIX`], an administrator's session only:
 //!
@@ -26,6 +29,9 @@ pub const MAX_NAME_CHARS: usize = 60;
 pub enum Scope {
     /// Read the reports, their logs and pictures, and answer them.
     Feedback,
+    /// Read the proposed tracks and download them: never publish nor
+    /// decline one.
+    Proposals,
     /// What a newer server knows.
     #[default]
     #[serde(other)]
@@ -37,6 +43,7 @@ impl Scope {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Feedback => "feedback",
+            Self::Proposals => "proposals",
             Self::Unknown => "unknown",
         }
     }
@@ -44,6 +51,7 @@ impl Scope {
     pub fn from_text(text: &str) -> Self {
         match text {
             "feedback" => Self::Feedback,
+            "proposals" => Self::Proposals,
             _ => Self::Unknown,
         }
     }
@@ -85,7 +93,9 @@ mod tests {
 
     #[test]
     fn a_scope_reads_as_it_is_kept_and_a_newer_one_as_unknown() {
-        assert_eq!(Scope::from_text(Scope::Feedback.as_str()), Scope::Feedback);
+        for scope in [Scope::Feedback, Scope::Proposals] {
+            assert_eq!(Scope::from_text(scope.as_str()), scope);
+        }
         let newer: NewKey = serde_json::from_str(r#"{"name":"x","scope":"everything"}"#).unwrap();
         assert_eq!(newer.scope, Scope::Unknown);
     }
