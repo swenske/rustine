@@ -58,7 +58,7 @@ ash = { version = "0.38.0", default-features = false, features = ["loaded", "std
 # The same cards as Windows lists them for Direct3D 12 (DXGI), and the
 # game's notifications (toasts, WinRT): on Windows only, where the
 # Bluetooth already brings this crate.
-windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+windows = { version = "0.101.0", features = ["Win32_Graphics_Dxgi", "Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 # The game's icon in the notification area of a Linux desktop, where
 # Godot draws none (`crates/godot`'s `tray.rs`): freedesktop's
 # StatusNotifierItem over D-Bus, on a thread of its own.
