@@ -21,6 +21,12 @@
       "groupName": "godot-rust"
     },
     {
+      "description": "webauthn-rs and webauthn-authenticator-rs pin the same webauthn-rs-core (=X.Y.Z): one moves only with the other",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["webauthn-rs", "webauthn-authenticator-rs", "/^webauthn-rs-/"],
+      "groupName": "webauthn-rs"
+    },
+    {
       "description": "What the pipeline runs in and with releases nothing",
       "matchManagers": ["gitlabci", "gitlabci-include", "custom.regex"],
       "semanticCommitType": "ci"
