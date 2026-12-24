@@ -158,6 +158,10 @@ stays short (Claude Code warns past 150k characters of instructions).
   sees; a data key wrapped by it and by a recovery key). No I/O and
   nothing drawn at random (the caller gives it); it builds for
   WebAssembly. Secrets are zeroized and their `Debug` says nothing.
+- `crates/push`: Web Push as a server sends it and a phone opens it
+  (`rustine_push`): a message encrypted for one subscription (RFC
+  8291), and the server's word that it is the one subscribed to
+  (VAPID). No I/O; its test is the RFC's own example.
 - `crates/vault-wasm`: `password.rs` for the website's pages,
   `crates/server/web/vault.wasm`, made by `scripts/make-vault-wasm.sh`
   and committed (again after a change to `crates/vault`: a test of the
@@ -198,7 +202,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   is not re-entrant: a function that takes it says so). The directory
   never fetches an address it is given; a phone's remote (`remote.rs`)
   is relayed between an account's own game and phones, and kept
-  nowhere; riding together relays and
+  nowhere; a notification (`push.rs`) says what happened, never words,
+  goes encrypted for the phone alone and only to a known push
+  service's address; riding together relays and
   simulates nothing (its virtual riders, `virtual_riders.rs`, play back
   members' rides kept in clear, or laps of the boards, once each, under
   made-up names and countries, anonymous: the owner's wish of

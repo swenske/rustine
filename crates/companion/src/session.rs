@@ -31,6 +31,10 @@ pub struct Kept {
     /// The account's language, which the app speaks from its start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// The address Android's push service gave this phone, while it is
+    /// subscribed to the account's notifications (`push.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<String>,
     /// What an app newer than this one wrote there, kept as it is.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, serde_json::Value>,

@@ -176,6 +176,10 @@ pub struct ServerInfo {
     /// for the ride on (`crate::remote`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remote: bool,
+    /// Where it pushes notifications to its riders' phones
+    /// (`crate::push`): its key, which a phone subscribes with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {

@@ -12,6 +12,8 @@
 //! owner's choice of 2026-12-24).
 
 pub mod ask;
+pub mod places;
+pub mod push;
 pub mod remote;
 pub mod session;
 pub mod texts;

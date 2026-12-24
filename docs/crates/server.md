@@ -272,6 +272,41 @@ is said again in a moment, not its seat. With a cookie, only this
 site's own pages get there, as on the track. The privacy page says it
 (`connections_remote`). Whole journeys in `api/remote_flows.rs`.
 
+`push.rs` and `api/push.rs` push notifications to riders' phones
+(`rustine_net::push`, `rustine_push`; the companion subscribes,
+`docs/crates/companion.md`), on a server that has somebody to answer
+for them (`Settings::push_contact`: the sender of its mails,
+`--mail-from`, else its website where it is encrypted; else nothing is
+pushed, and `ServerInfo::push` says no key). A phone subscribes
+(`PUT /me/push/subscription`: the address its system's push service
+gave it, its public key and its secret, checked before anything is
+kept; a few phones an account, an address one phone's, whoever
+subscribes it last) and its rider says of what they are told so, a
+kind at a time (`GET`/`PUT /me/push`: follows, bravos, first places,
+who rides). Every few seconds, what riders are told of that was not
+pushed yet goes to their phones (`db::take_unpushed`: the notices and
+the first places lost, `pushed`; never twice whatever becomes of it,
+not what was taken back, seen in the game first or turned off, and
+nothing that happened before a phone subscribed), and now and then who
+started riding goes to those who follow them (`started_riding`, from
+who is on the track and the routes: once a rider, again an hour later
+at least, nobody for two minutes after a start, when every game comes
+back having started nothing). A notification says what happened, never
+words (`Pushed`: the notice, or who rides and in which room): the phone
+words it. It is encrypted for the phone alone (RFC 8291), signed as the
+server the phone subscribed to (VAPID, the key pair `keys/push.key`,
+made at the first start), and sent to the phone's push service, which
+cannot read it: only to a known push service's address
+(`rustine_net::push::audience`: Google's, Mozilla's, Apple's,
+Microsoft's, in https), an address being what whoever subscribes
+gives; never anywhere else. A subscription its service knows no more
+is forgotten. Nothing of a subscription nor of what is sent is logged
+(`endpoint` and `auth` are among the tests' secrets). Pushing blocks:
+on the blocking pool, never while holding the database. The privacy
+page says it (`account_push`). The tests talk to a push service of
+their own (`--push-url`, hidden, as Strava's), which a phone of theirs
+opens what it was handed with (`api/push_flows.rs`).
+
 `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
 each ride itself, so one sent twice is kept once; the session it
 followed judged again on its samples as they come, sealed or not

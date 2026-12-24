@@ -263,3 +263,22 @@ data class RemoteSeen(
     val ride: RemoteRide? = null,
     val done: String? = null,
 )
+
+// Notifications (`crates/companion/src/push.rs`).
+
+/** The server's key where it pushes notifications, and whether this phone subscribed. */
+@Serializable
+data class PushState(val key: String? = null, val on: Boolean = false)
+
+/** What Android's push service is to be asked with. */
+@Serializable
+data class PushBegun(val key: String, val name: String)
+
+/** Of what the rider's phones are told, a kind at a time. */
+@Serializable
+data class PushKinds(
+    val follows: Boolean = true,
+    val bravos: Boolean = true,
+    val firsts: Boolean = true,
+    val riding: Boolean = true,
+)

@@ -16,6 +16,7 @@ use rustine_net::fitness::{Decline, Fitness, SetFitness};
 use rustine_net::identity::{InstanceProof, SignedDirectory};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
 use rustine_net::proof::{Kdf, KdfAsk};
+use rustine_net::push::{Gone, NewSubscription, PushChange, PushSettings};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices, RidingNow,
@@ -1184,6 +1185,54 @@ impl Client {
     /// `admin_waiting`.
     pub fn admin_waiting(&self, token: &str) -> Result<AdminWaiting, ApiError> {
         self.get("/admin/waiting", Some(token))
+    }
+
+    /// Of what the player's phones are told by notifications
+    /// (`rustine_net::push`; the companion's).
+    pub fn push_settings(&self, token: &str) -> Result<PushSettings, ApiError> {
+        self.get("/me/push", Some(token))
+    }
+
+    pub fn set_push_settings(
+        &self,
+        token: &str,
+        change: &PushChange,
+    ) -> Result<PushSettings, ApiError> {
+        let json = serde_json::to_string(change).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/push"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// A phone subscribes to its rider's notifications.
+    pub fn push_subscribe(&self, token: &str, new: &NewSubscription) -> Result<(), ApiError> {
+        let json = serde_json::to_string(new).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/push/subscription"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::done(resp)
+    }
+
+    /// It subscribes no more.
+    pub fn push_unsubscribe(&self, token: &str, gone: &Gone) -> Result<(), ApiError> {
+        let json = serde_json::to_string(gone).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/me/push/unsubscribe"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::done(resp)
     }
 
     /// Of what the player is told by mail.

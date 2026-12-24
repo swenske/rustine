@@ -3233,10 +3233,12 @@ dependencies = [
 name = "rustine-companion"
 version = "0.99.0"
 dependencies = [
+ "base64 0.23.1",
  "jni",
  "rustine-game",
  "rustine-i18n",
  "rustine-net",
+ "rustine-push",
  "rustine-world",
  "serde",
  "serde_json",
@@ -3350,11 +3352,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustine-push"
+version = "0.99.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "zeroize",
+]
+
+[[package]]
 name = "rustine-server"
 version = "0.99.0"
 dependencies = [
  "anyhow",
  "argon2 0.6.0",
+ "aws-lc-rs",
  "axum",
  "base64 0.23.1",
  "clap",
@@ -3369,6 +3381,7 @@ dependencies = [
  "rusqlite",
  "rustine-i18n",
  "rustine-net",
+ "rustine-push",
  "rustine-vault",
  "rustine-workout",
  "rustine-world",

@@ -281,6 +281,10 @@ struct Watch {
 /// `state` only in what is sent: an answer's `code` is an error's.)
 const SECRET_FIELDS: &[&str] = &[
     "password",
+    // A phone's subscription to notifications: where to send them, and
+    // its secret (`rustine_net::push`).
+    "endpoint",
+    "auth",
     "current_password",
     "new_password",
     "proof",

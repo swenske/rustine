@@ -1,0 +1,17 @@
+[package]
+name = "rustine-push"
+description = "Web Push as Rustine speaks it: a message encrypted for one subscription, and the server's word that it is the one subscribed to."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

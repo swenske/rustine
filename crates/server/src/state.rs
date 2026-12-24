@@ -59,6 +59,13 @@ pub struct Settings {
     pub home_dir: Option<PathBuf>,
     /// What is asked of the accounts without a second factor.
     pub mfa: crate::mfa::Settings,
+    /// Who answers for the notifications this server pushes to its
+    /// riders' phones, as the push services are told (a `mailto:` or an
+    /// `https:` address): none pushes nothing (`crate::push`).
+    pub push_contact: Option<String>,
+    /// Where notifications go instead of the phones' own push services:
+    /// only ever something in tests.
+    pub push_via: Option<String>,
 }
 
 #[derive(Clone)]
@@ -79,6 +86,8 @@ struct Inner {
     limiter: Limiter,
     room: Room,
     remotes: Remotes,
+    /// Who was riding when the notifications last looked (`crate::push`).
+    push_riding: Mutex<crate::push::Riding>,
     /// Wakes what sends rides on when one is put on its way.
     exports: Notify,
     /// The server's own secret key.
@@ -108,6 +117,7 @@ impl AppState {
                 limiter: Limiter::default(),
                 room: Room::default(),
                 remotes: Remotes::default(),
+                push_riding: Mutex::default(),
                 exports: Notify::new(),
                 keys,
                 passkeys,
@@ -123,6 +133,11 @@ impl AppState {
     /// The games and the phones that are each other's remote.
     pub fn remotes(&self) -> &Remotes {
         &self.inner.remotes
+    }
+
+    /// Who was riding when the notifications last looked.
+    pub fn push_riding(&self) -> &Mutex<crate::push::Riding> {
+        &self.inner.push_riding
     }
 
     /// Told when a ride is put on its way to a training site.

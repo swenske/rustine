@@ -219,6 +219,10 @@ pub struct Options {
         global = true
     )]
     pub strava_url: String,
+    /// Where notifications go instead of the phones' push services: only
+    /// ever something in tests.
+    #[arg(long, env = "RUSTINE_PUSH_URL", hide = true, global = true)]
+    pub push_url: Option<String>,
 }
 
 impl Options {

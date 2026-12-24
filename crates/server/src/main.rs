@@ -21,6 +21,7 @@ mod notices;
 mod passkeys;
 mod picture;
 mod presence;
+mod push;
 mod ratelimit;
 mod remote;
 mod security;
@@ -194,6 +195,16 @@ async fn serve(options: Options) -> Result<()> {
         tracing::info!("players can link their Strava account");
     }
 
+    // Who answers for the notifications pushed to the riders' phones: the
+    // sender of the mails, else the website where it is encrypted.
+    let push_contact = push::contact(options.mail_from.as_deref(), site.as_deref());
+    match &push_contact {
+        Some(_) => tracing::info!("notifications are pushed to the riders' phones"),
+        None => tracing::info!(
+            "no notification is pushed to phones: it takes --mail-from, or --public-url in https"
+        ),
+    }
+
     let settings = Settings {
         name: options.name,
         trusted_proxies: options.trusted_proxies,
@@ -209,6 +220,8 @@ async fn serve(options: Options) -> Result<()> {
         routes_dir: Some(options.data.join("routes")),
         home_dir: Some(options.data.join("home")),
         mfa,
+        push_contact,
+        push_via: options.push_url,
     };
     let state = AppState::new(conn, setup, settings, mailer, keys)?;
     // What this version brought, for the next Monday's mail.
@@ -216,6 +229,7 @@ async fn serve(options: Options) -> Result<()> {
     maintenance::spawn(state.clone(), backups);
     notices::spawn(state.clone());
     presence::spawn(state.clone());
+    push::spawn(state.clone());
     strava::spawn(state.clone());
     training::spawn(state.clone());
 

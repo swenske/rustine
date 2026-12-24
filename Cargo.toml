@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/workout", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm", "crates/companion"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/workout", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm", "crates/companion", "crates/push"]
 
 [workspace.package]
 version = "0.99.0"
@@ -20,6 +20,7 @@ rustine-i18n = { path = "crates/i18n" }
 rustine-world = { path = "crates/world" }
 rustine-game = { path = "crates/game" }
 rustine-vault = { path = "crates/vault" }
+rustine-push = { path = "crates/push" }
 anyhow = "1.0.104"
 # Passwords: the server's hashes (its own features), and the keys a game
 # or a page derives from them (`crates/vault`, which runs in a browser

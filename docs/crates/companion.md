@@ -92,6 +92,20 @@ once. `RemoteSend` asks the game for something
 (`rustine_net::remote::Command`, as the game reads it). Nothing of a
 ride is kept on the phone.
 
+`push.rs` is notifications on the phone (`rustine_net::push`): the
+phone's keys (`rustine_push::Keys`), drawn when the rider says yes and
+kept with the app's secrets, a pair an account, of which the server is
+given the public key and the secret that goes with it (`PushBegin`,
+then `PushSubscribe` with the address Android's push service gave);
+what that service hands the app is opened here and worded as the game
+words it (`PushOpen`, `views::pushed`: which kind it is, a few words
+above, what happened; nothing for what does not open or cannot be
+worded), without asking the server anything: where someone rides is
+named from what was last read of the server's roads, kept in the app's
+cache (`places.rs`). Saying no, or signing out, unsubscribes the phone
+and forgets its keys. `PushSettings` and `PushSet` are of what the
+account's phones are told, a kind at a time.
+
 `texts.rs` is the app's own texts, in French, English and German
 (`locales/`, as the game's and the server's): Kotlin is handed them
 whole in the language in use (`Ask::Texts`) and reads them with its own
@@ -146,3 +160,18 @@ the server's own pages and a rider's page at Strava
 (`https://www.strava.com/athletes/…`). Its colours are the website's
 (`ui/Theme.kt`), the same inks at night; its few icons are drawn in
 `ui/Icons.kt`, no library of icons comes with it.
+
+Notifications (`Push.kt`, the Profile's switches): the app holds none
+of Google's code. It asks the push service the phone already has
+(Google's, by Android's own intents: `com.google.android.c2dm.intent.REGISTER`
+with the server's key as its sender, which is how a browser subscribes
+to Web Push on Android) for this phone's address for the rider's
+server, under a name that is the same every time, and gives the server
+that address; asked again each time the app opens, as the service may
+change it. What the service hands over (`PushReceiver`, which only it
+may talk to) is what the server sent, encrypted for this phone: the
+library opens and words it, and Android shows it, in a channel a kind
+(the rider's to set in Android too), named in the account's language.
+Nothing is subscribed before the rider said yes on that phone, Android
+asking its own leave to show notifications the first time; a phone
+without that push service is told so, and gets none.

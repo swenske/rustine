@@ -58,6 +58,10 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         virtual_riders: true,
         admin_waiting: true,
         remote: true,
+        push: settings
+            .push_contact
+            .as_ref()
+            .map(|_| state.keys().push().public()),
     }))
 }
 

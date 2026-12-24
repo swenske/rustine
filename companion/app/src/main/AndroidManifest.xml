@@ -3,6 +3,17 @@
 
     <!-- The player's server, and nothing else. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Notifications, once the rider said yes: shown by Android, and
+         carried by its push service (Google's, already on the phone: the
+         app holds none of Google's code), which hands them over as it
+         got them from the rider's server, encrypted for this phone. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
+
+    <!-- Whether the phone has that push service at all. -->
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
 
     <!-- Nothing of the app is copied to Google's backups: its folder
          holds the session's token. -->
@@ -24,6 +35,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- What the push service says to the app, which nobody else may
+             say: the address it gave this phone, and a notification. -->
+        <receiver
+            android:name=".PushReceiver"
+            android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+                <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

@@ -23,6 +23,7 @@ lettre.workspace = true
 qrcode.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
+rustine-push.workspace = true
 rustine-workout.workspace = true
 rustine-vault.workspace = true
 rustine-world.workspace = true
@@ -42,6 +43,7 @@ webauthn-rs.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
 rustine-vault.workspace = true
 wasmi.workspace = true
 webauthn-authenticator-rs.workspace = true

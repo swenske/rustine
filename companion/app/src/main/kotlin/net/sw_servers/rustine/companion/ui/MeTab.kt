@@ -1,6 +1,12 @@
 package net.sw_servers.rustine.companion.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,10 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.sw_servers.rustine.companion.AppModel
 import net.sw_servers.rustine.companion.Page
+import net.sw_servers.rustine.companion.Push
 import net.sw_servers.rustine.companion.User
 import net.sw_servers.rustine.companion.t
 import net.sw_servers.rustine.companion.tr
@@ -73,6 +82,7 @@ fun MeTab(model: AppModel, user: User) {
             }
         }
     }
+    Notifications(model)
     OutlinedButton({ leaving = true }, Modifier.fillMaxWidth(), enabled = !model.busy) {
         Text(t("me.sign_out"))
     }
@@ -93,6 +103,62 @@ fun MeTab(model: AppModel, user: User) {
             },
             dismissButton = { TextButton({ leaving = false }) { Text(t("common.cancel")) } },
         )
+    }
+}
+
+/**
+ * Notifications on this phone, where the rider's server pushes any: yes
+ * or no, which is what subscribes the phone, then of what, a kind at a
+ * time. Android asks its own leave to show them the first time.
+ */
+@Composable
+private fun Notifications(model: AppModel) {
+    if (model.push.key == null) return
+    val context = LocalContext.current
+    val asking = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) model.pushOn() else model.say(t("push.denied"))
+    }
+    Section(t("push.title")) {
+        if (!Push.available(context)) {
+            Quiet(t("push.no_services"))
+            return@Section
+        }
+        Sheet {
+            Toggle(t("push.on"), model.push.on) { on ->
+                when {
+                    !on -> model.pushOff()
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED -> asking.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else -> model.pushOn()
+                }
+            }
+            Text(
+                t("push.hint"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (model.push.on) {
+                val kinds = model.pushKinds
+                Toggle(t("push.kind_follows"), kinds.follows) { model.pushKind("follows", it) }
+                Toggle(t("push.kind_bravos"), kinds.bravos) { model.pushKind("bravos", it) }
+                Toggle(t("push.kind_firsts"), kinds.firsts) { model.pushKind("firsts", it) }
+                Toggle(t("push.kind_riding"), kinds.riding) { model.pushKind("riding", it) }
+            }
+        }
+    }
+}
+
+/** A line with its switch. */
+@Composable
+private fun Toggle(label: String, on: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { change(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(on, change)
     }
 }
 

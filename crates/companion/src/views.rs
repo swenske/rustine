@@ -12,6 +12,7 @@ use rustine_game::i18n::t as game;
 use rustine_game::menus::{achievements, people, rides};
 use rustine_net::achievements::{Got, Key, Metal, Mine};
 use rustine_net::activity::ActivitySummary;
+use rustine_net::push::Pushed;
 use rustine_net::ride::{TRACK_ROUTE, route_room};
 use rustine_net::routes::SharedRoute;
 use rustine_net::social::{
@@ -20,7 +21,7 @@ use rustine_net::social::{
 };
 use serde_json::{Value, json};
 
-use crate::texts::tr;
+use crate::texts::{t, tr};
 
 /// A country's flag, from its code (`FR`): the two letters as the signs
 /// a phone draws a flag for.
@@ -204,6 +205,59 @@ pub fn riding(riding: &RidingNow, places: &[(String, String)]) -> Value {
         None => tr("riding.somewhere", &[("km", &km), ("kmh", &kmh)]),
     };
     json!({ "rider": rider(&riding.rider), "line": line })
+}
+
+/// A number for a notification of Android's, the same for the same
+/// thing, so that it is shown once.
+fn number_of(text: &str) -> i32 {
+    let hash = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    (hash & 0x7fff_ffff) as i32
+}
+
+/// What a notification says, opened (`rustine_net::push`): which kind it
+/// is (Android's channel), a few words above, and what happened as the
+/// game words it. Nothing for what this app cannot word.
+pub fn pushed(pushed: &Pushed, places: &[(String, String)]) -> Value {
+    match pushed {
+        Pushed::Notice { notice } => {
+            let (channel, title) = match notice.kind {
+                NoticeKind::Asked => ("follows", t("push.asked")),
+                NoticeKind::Accepted => ("follows", t("push.accepted")),
+                NoticeKind::Bravo => ("bravos", t("push.bravo")),
+                NoticeKind::FirstLost => ("firsts", t("push.first_lost")),
+                NoticeKind::Unknown => return Value::Null,
+            };
+            json!({
+                "channel": channel,
+                "title": title,
+                "text": people::notice_what(notice),
+                "id": number_of(&format!("notice {}", notice.id)),
+            })
+        }
+        Pushed::Riding { riding } => {
+            let name = &riding.rider.display_name;
+            let place = match &riding.room {
+                None => Some(game("routes.velodrome").to_string()),
+                Some(room) => places
+                    .iter()
+                    .find(|(known, _)| known == room)
+                    .map(|(_, name)| name.clone()),
+            };
+            let text = match place {
+                Some(place) => tr("push.riding_on", &[("name", name), ("place", &place)]),
+                None => tr("push.riding_somewhere", &[("name", name)]),
+            };
+            json!({
+                "channel": "riding",
+                "title": t("push.riding"),
+                "text": text,
+                "id": number_of(&format!("riding {}", riding.rider.username)),
+            })
+        }
+        Pushed::Unknown => Value::Null,
+    }
 }
 
 /// What a badge is cast in, as the app is told.

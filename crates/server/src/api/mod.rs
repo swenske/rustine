@@ -38,6 +38,9 @@ mod proof_flows;
 mod proposals;
 #[cfg(test)]
 mod proposals_flows;
+mod push;
+#[cfg(test)]
+mod push_flows;
 mod register;
 #[cfg(test)]
 mod remote_flows;
@@ -171,6 +174,9 @@ pub fn router() -> Router<AppState> {
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
         .route(rustine_net::ride::ROOMS_PATH, get(crate::presence::rooms))
         .route(rustine_net::remote::PATH, get(crate::remote::connect))
+        .route("/me/push", get(push::settings).put(push::set_settings))
+        .route("/me/push/subscription", put(push::subscribe))
+        .route("/me/push/unsubscribe", post(push::unsubscribe))
         // A ride is larger than anything else a game sends: this route
         // alone takes more than the server's small bodies.
         .route(

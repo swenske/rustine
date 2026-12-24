@@ -15,6 +15,7 @@ pub mod identity;
 pub mod keys;
 pub mod mfa;
 pub mod proof;
+pub mod push;
 pub mod remote;
 pub mod ride;
 pub mod routes;

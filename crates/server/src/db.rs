@@ -15,6 +15,7 @@ use rustine_net::feedback::{NewReport, OwnReport, Place, Report, ReportKind, Rep
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::identity::Rotation;
 use rustine_net::mfa::{self, DeviceKind};
+use rustine_net::push::{NewSubscription, PushChange, PushSettings};
 use rustine_net::routes::{
     BOARD_SIZE, Board, ClimbBoard, Proposal, ProposalState, RECENT_DAYS, Rating, Time,
 };
@@ -781,6 +782,29 @@ const MIGRATIONS: &[&str] = &[
     UPDATE achievements SET tier = 4 WHERE key = 'regular' AND tier = 3;
     UPDATE achievements SET tier = 3 WHERE key = 'sessions' AND tier >= 4;
     DELETE FROM achievements WHERE tier = 0;
+",
+    // Notifications pushed to riders' phones (`rustine_net::push`): the
+    // phones subscribed, of what each rider is told so, a kind at a time,
+    // and what was pushed already of what they are told of (all of it
+    // before there was any push: nothing old is pushed).
+    r"
+    CREATE TABLE push_subscriptions (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint   TEXT NOT NULL UNIQUE,
+        p256dh     TEXT NOT NULL,
+        auth       TEXT NOT NULL,
+        device     TEXT,
+        created_at INTEGER NOT NULL,
+        used_at    INTEGER
+    );
+    CREATE INDEX push_subscriptions_user ON push_subscriptions(user_id);
+    ALTER TABLE users ADD COLUMN push_follows INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN push_bravos INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN push_firsts INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN push_riding INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE notices ADD COLUMN pushed INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE firsts_lost ADD COLUMN pushed INTEGER NOT NULL DEFAULT 1;
 ",
 ];
 
@@ -1741,8 +1765,8 @@ pub fn tell(
     now: i64,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO notices (user_id, kind, from_id, activity_id, created_at, mailed) \
-         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        "INSERT OR IGNORE INTO notices (user_id, kind, from_id, activity_id, created_at, mailed, pushed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, 0)",
         params![user_id, kind.as_str(), from_id, activity_id, now],
     )?;
     conn.execute(
@@ -1871,8 +1895,8 @@ pub fn first_lost(
     now: i64,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO firsts_lost (user_id, from_id, activity_id, route, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR IGNORE INTO firsts_lost (user_id, from_id, activity_id, route, created_at, pushed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
         params![user_id, from_id, activity_id, route, now],
     )?;
     Ok(())
@@ -2125,6 +2149,223 @@ pub fn set_mail_settings(conn: &Connection, user_id: i64, change: MailChange) ->
         )?;
     }
     Ok(())
+}
+
+/// A phone subscribed to its rider's notifications
+/// (`rustine_net::push`): where its push service takes them, and what
+/// they are encrypted with.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Subscription {
+    pub id: i64,
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+}
+
+impl std::fmt::Debug for Subscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Subscription")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Subscribes a phone of `user_id`. An address is one phone's: subscribed
+/// again, or by another account on that phone, it is this account's from
+/// now on. A few phones an account: the oldest go.
+pub fn push_subscribe(
+    conn: &Connection,
+    user_id: i64,
+    new: &NewSubscription,
+    now: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+         ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, \
+             p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device",
+        params![user_id, new.endpoint, new.p256dh, new.auth, new.device, now],
+    )?;
+    conn.execute(
+        "DELETE FROM push_subscriptions WHERE user_id = ?1 AND id NOT IN \
+         (SELECT id FROM push_subscriptions WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
+        params![user_id, rustine_net::push::PHONES as i64],
+    )?;
+    Ok(())
+}
+
+/// A phone of `user_id` subscribes no more.
+pub fn push_unsubscribe(conn: &Connection, user_id: i64, endpoint: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2",
+        params![user_id, endpoint],
+    )?;
+    Ok(())
+}
+
+/// A subscription its push service knows no more.
+pub fn push_gone(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM push_subscriptions WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// A subscription that took a notification, now.
+pub fn push_used(conn: &Connection, id: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE push_subscriptions SET used_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )?;
+    Ok(())
+}
+
+/// The phones of a rider.
+pub fn push_subscriptions(conn: &Connection, user_id: i64) -> Result<Vec<Subscription>> {
+    let mut query = conn.prepare(
+        "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?1 ORDER BY id",
+    )?;
+    let rows = query.query_map([user_id], |r| {
+        Ok(Subscription {
+            id: r.get(0)?,
+            endpoint: r.get(1)?,
+            p256dh: r.get(2)?,
+            auth: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn push_settings(conn: &Connection, user_id: i64) -> Result<PushSettings> {
+    Ok(conn.query_row(
+        "SELECT push_follows, push_bravos, push_firsts, push_riding, \
+             (SELECT COUNT(*) FROM push_subscriptions s WHERE s.user_id = users.id) \
+         FROM users WHERE id = ?1",
+        [user_id],
+        |r| {
+            Ok(PushSettings {
+                follows: r.get(0)?,
+                bravos: r.get(1)?,
+                firsts: r.get(2)?,
+                riding: r.get(3)?,
+                phones: r.get(4)?,
+            })
+        },
+    )?)
+}
+
+pub fn set_push_settings(conn: &Connection, user_id: i64, change: PushChange) -> Result<()> {
+    let kinds = [
+        ("push_follows", change.follows),
+        ("push_bravos", change.bravos),
+        ("push_firsts", change.firsts),
+        ("push_riding", change.riding),
+    ];
+    for (column, on) in kinds {
+        if let Some(on) = on {
+            conn.execute(
+                &format!("UPDATE users SET {column} = ?2 WHERE id = ?1"),
+                params![user_id, on],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// What is still to be pushed of what riders are told of, taken once:
+/// each with whom to tell, where they have a phone subscribed and want
+/// that kind, an active rider's doing, not taken back nor seen already.
+/// Whatever becomes of it, none of it is pushed twice.
+pub fn take_unpushed(conn: &Connection) -> Result<Vec<(i64, Notice)>> {
+    let mut all = Vec::new();
+    let mut query = conn.prepare(
+        "SELECT n.user_id, n.id, n.kind, u.username, u.display_name, u.country, n.activity_id, \
+             a.title, n.created_at \
+         FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
+         JOIN users t ON t.id = n.user_id AND t.state = 'active' \
+         LEFT JOIN activities a ON a.id = n.activity_id \
+         WHERE n.pushed = 0 AND NOT n.gone AND NOT n.seen \
+           AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = n.user_id) \
+           AND CASE n.kind WHEN 'bravo' THEN t.push_bravos ELSE t.push_follows END \
+         ORDER BY n.id",
+    )?;
+    let rows = query.query_map([], |r| {
+        let ride: Option<i64> = r.get(6)?;
+        let title: Option<String> = r.get(7)?;
+        Ok((
+            r.get::<_, i64>(0)?,
+            Notice {
+                id: r.get(1)?,
+                kind: match r.get::<_, String>(2)?.as_str() {
+                    "asked" => NoticeKind::Asked,
+                    "accepted" => NoticeKind::Accepted,
+                    "bravo" => NoticeKind::Bravo,
+                    _ => NoticeKind::Unknown,
+                },
+                rider: rider_from(r, 3)?,
+                ride: ride.zip(title),
+                route: None,
+                at: r.get(8)?,
+                seen: false,
+            },
+        ))
+    })?;
+    for row in rows {
+        all.push(row?);
+    }
+    let mut query = conn.prepare(
+        "SELECT f.user_id, f.id, u.username, u.display_name, u.country, f.route, f.created_at \
+         FROM firsts_lost f JOIN users u ON u.id = f.from_id AND u.state = 'active' \
+         JOIN users t ON t.id = f.user_id AND t.state = 'active' AND t.push_firsts \
+         WHERE f.pushed = 0 AND NOT f.seen \
+           AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = f.user_id) \
+         ORDER BY f.id",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            Notice {
+                id: -r.get::<_, i64>(1)?,
+                kind: NoticeKind::FirstLost,
+                rider: rider_from(r, 2)?,
+                ride: None,
+                route: r.get(5)?,
+                at: r.get(6)?,
+                seen: false,
+            },
+        ))
+    })?;
+    for row in rows {
+        all.push(row?);
+    }
+    conn.execute("UPDATE notices SET pushed = 1 WHERE pushed = 0", [])?;
+    conn.execute("UPDATE firsts_lost SET pushed = 1 WHERE pushed = 0", [])?;
+    Ok(all)
+}
+
+/// Who is told that `username` rides: who they accepted as followers,
+/// active, wanting to hear of it and with a phone subscribed; and the
+/// rider as those see them. None for a name that is no active rider's.
+pub fn push_followers(conn: &Connection, username: &str) -> Result<Option<(Rider, Vec<i64>)>> {
+    let rider = conn
+        .query_row(
+            "SELECT id, username, display_name, country FROM users \
+             WHERE username = ?1 AND state = 'active'",
+            [username],
+            |r| Ok((r.get::<_, i64>(0)?, rider_from(r, 1)?)),
+        )
+        .optional()?;
+    let Some((id, rider)) = rider else {
+        return Ok(None);
+    };
+    let mut query = conn.prepare(
+        "SELECT f.follower_id FROM follows f \
+         JOIN users t ON t.id = f.follower_id AND t.state = 'active' AND t.push_riding \
+         WHERE f.followed_id = ?1 AND f.accepted \
+           AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = f.follower_id)",
+    )?;
+    let followers = query
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some((rider, followers)))
 }
 
 /// The rides of those a rider follows, the latest first, with their
@@ -5856,9 +6097,14 @@ mod tests {
     /// scales.
     #[test]
     fn the_tiers_kept_go_on_the_new_scales() {
+        // The schema as it was before that migration, whatever came since.
+        let badges = MIGRATIONS
+            .iter()
+            .position(|migration| migration.contains("ADD COLUMN gold"))
+            .unwrap();
         let conn = prepare(
             Connection::open_in_memory().unwrap(),
-            &MIGRATIONS[..MIGRATIONS.len() - 1],
+            &MIGRATIONS[..badges],
             None,
         )
         .unwrap();

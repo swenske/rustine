@@ -14,11 +14,18 @@
 //! the games that met it, which say so: back it up too. `rustine-server
 //! identity rotate` replaces it, the old key signing the new. A directory
 //! signs its list with a key of its own (`--directory-key`).
+//!
+//! And `push.key`: the key pair the riders' phones subscribe to their
+//! notifications with (`rustine_push::Vapid`, `crate::push`). Lost, the
+//! phones subscribed are told nothing more until their app subscribes
+//! them again, which it does by itself when it sees the server's key
+//! changed: nothing to restore, unlike the two others.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use rustine_net::identity::{Rotation, Signer};
+use rustine_push::Vapid;
 use rustine_vault::{KEY_LEN, Key};
 
 use crate::auth;
@@ -29,6 +36,8 @@ pub struct Keys {
     instance: Signer,
     /// What its directory signs with, when it keeps one and was given it.
     directory: Option<Signer>,
+    /// What the riders' phones subscribe to their notifications with.
+    push: Vapid,
 }
 
 impl Keys {
@@ -65,10 +74,12 @@ impl Keys {
             Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
         };
         let instance = seed_of(&Self::instance_path(data), true)?;
+        let push = vapid_of(&data.join("keys").join("push.key"))?;
         Ok(Self {
             root,
             instance,
             directory: None,
+            push,
         })
     }
 
@@ -79,6 +90,8 @@ impl Keys {
             root: Key::from_bytes(auth::random_bytes::<KEY_LEN>()?),
             instance: random_signer()?,
             directory: None,
+            push: Vapid::from_kept(&Vapid::generate().context("no push key")?)
+                .context("no push key")?,
         })
     }
 
@@ -107,6 +120,11 @@ impl Keys {
     /// What its directory signs with.
     pub fn directory(&self) -> Option<&Signer> {
         self.directory.as_ref()
+    }
+
+    /// What the riders' phones subscribe to their notifications with.
+    pub fn push(&self) -> &Vapid {
+        &self.push
     }
 
     /// What seals the secrets of authenticator apps.
@@ -140,6 +158,22 @@ impl Keys {
 #[cfg(test)]
 fn random_signer() -> Result<Signer> {
     Signer::from_seed(&auth::random_bytes::<32>()?).context("no Ed25519 key")
+}
+
+/// The key pair of the notifications at `path`, made there if it is
+/// missing.
+fn vapid_of(path: &Path) -> Result<Vapid> {
+    match std::fs::read(path) {
+        Ok(kept) => Vapid::from_kept(&kept)
+            .with_context(|| format!("{} is not a key pair of notifications", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let kept = Vapid::generate().context("no push key")?;
+            write_new(path, &kept)?;
+            tracing::info!(path = %path.display(), "key made");
+            Vapid::from_kept(&kept).context("no push key")
+        }
+        Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
+    }
 }
 
 /// The Ed25519 key whose seed is at `path`, made there if it is missing

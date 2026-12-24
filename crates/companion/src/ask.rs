@@ -25,13 +25,12 @@ use rustine_net::identity::{Standing, judge};
 use rustine_net::mfa::{Code, SignIn, SignedIn, ToBrowser, Wait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::session::{self, Second};
 use crate::texts::{self, t, tr};
-use crate::{remote, views};
+use crate::{places, push, remote, views};
 
 /// What the app asks.
 #[derive(Deserialize)]
@@ -145,6 +144,30 @@ pub enum Ask {
     },
     /// The remote is shown no more.
     RemoteClose,
+    /// Whether this phone subscribed to the account's notifications, and
+    /// the server's key where it pushes any (`push.rs`).
+    PushState,
+    /// The rider said yes: what Android's push service is to be asked
+    /// with.
+    PushBegin,
+    /// The address Android's push service gave the phone: the server is
+    /// told.
+    PushSubscribe {
+        endpoint: String,
+    },
+    /// The rider says no.
+    PushUnsubscribe,
+    /// What a notification says, opened: `body`, what the push service
+    /// handed over, in base64.
+    PushOpen {
+        body: String,
+    },
+    /// Of what the rider's phones are told, a kind at a time.
+    PushSettings,
+    PushSet {
+        #[serde(flatten)]
+        change: rustine_net::push::PushChange,
+    },
 }
 
 impl Ask {
@@ -181,6 +204,13 @@ impl Ask {
             Self::RemoteNext { .. } => "remote_next",
             Self::RemoteSend { .. } => "remote_send",
             Self::RemoteClose => "remote_close",
+            Self::PushState => "push_state",
+            Self::PushBegin => "push_begin",
+            Self::PushSubscribe { .. } => "push_subscribe",
+            Self::PushUnsubscribe => "push_unsubscribe",
+            Self::PushOpen { .. } => "push_open",
+            Self::PushSettings => "push_settings",
+            Self::PushSet { .. } => "push_set",
         }
     }
 }
@@ -288,6 +318,11 @@ fn now() -> i64 {
 /// As many rides as a page asks for at once.
 const PAGE: usize = 30;
 
+/// A type of `rustine_net` as a server says it.
+fn said<T: Serialize>(what: T) -> Answer {
+    serde_json::to_value(what).map_err(|_| Failure::of(Kind::Bad, t("error.bad_request")))
+}
+
 /// A call for who is signed in. A server that knows the session no more
 /// ends it here too.
 fn signed<T>(call: impl FnOnce(&Client, &str) -> Result<T, ApiError>) -> Result<T, Failure> {
@@ -386,6 +421,27 @@ impl Ask {
             Self::RemoteClose => {
                 remote::close();
                 Ok(Value::Null)
+            }
+            Self::PushState => Ok(push::state()),
+            Self::PushBegin => Ok(push::begin()?),
+            Self::PushSubscribe { endpoint } => {
+                signed(|client, token| push::subscribe(client, token, &endpoint))
+            }
+            Self::PushUnsubscribe => {
+                let signed_in = session::signed_in();
+                let client = signed_in
+                    .as_ref()
+                    .map(|(server, token)| (Client::new(server), token.as_str()));
+                Ok(push::unsubscribe(
+                    client.as_ref().map(|(client, token)| (client, *token)),
+                ))
+            }
+            Self::PushOpen { body } => Ok(push::open(&body)),
+            Self::PushSettings => {
+                signed(|client, token| client.push_settings(token)).and_then(said)
+            }
+            Self::PushSet { change } => {
+                signed(|client, token| client.set_push_settings(token, &change)).and_then(said)
             }
         }
     }
@@ -699,11 +755,14 @@ fn wait() -> Answer {
 }
 
 fn sign_out() -> Value {
-    if let Some((server, token)) = session::signed_in()
-        && let Err(e) = Client::new(&server).logout(&token)
-    {
-        // Forgotten here all the same: the server lets it end by itself.
-        warn!("sign-out: {}", e.message());
+    if let Some((server, token)) = session::signed_in() {
+        let client = Client::new(&server);
+        // Nothing more is pushed to this phone for the account it leaves.
+        push::unsubscribe(Some((&client, &token)));
+        if let Err(e) = client.logout(&token) {
+            // Forgotten here all the same: the server lets it end by itself.
+            warn!("sign-out: {}", e.message());
+        }
     }
     session::closed();
     Value::Null
@@ -741,45 +800,6 @@ fn me() -> Answer {
     Ok(json!({ "user": me, "lang": i18n::language().code(), "server": server_said() }))
 }
 
-/// The rooms of the roads the phone can name, as they were last read:
-/// when, of which server.
-struct Places {
-    at: Instant,
-    server: String,
-    rooms: Vec<(String, String)>,
-}
-
-/// The rooms of the roads the phone can name, with the server's shared
-/// routes, read again every ten minutes at most.
-fn places(client: &Client, token: &str) -> Vec<(String, String)> {
-    static KNOWN: Mutex<Option<Places>> = Mutex::new(None);
-    const AGAIN_AFTER: Duration = Duration::from_secs(600);
-    let server = session::with(|session| session.kept.server.clone()).unwrap_or_default();
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(known) = known.as_ref()
-        && known.server == server
-        && known.at.elapsed() < AGAIN_AFTER
-    {
-        return known.rooms.clone();
-    }
-    let shares = session::with(|s| s.info.as_ref().is_some_and(|info| info.routes));
-    let shared = if shares {
-        client
-            .shared_routes(token)
-            .map_err(|e| warn!("routes: {}", e.message()))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let rooms = views::places(&shared);
-    *known = Some(Places {
-        at: Instant::now(),
-        server,
-        rooms: rooms.clone(),
-    });
-    rooms
-}
-
 fn riding() -> Answer {
     if !session::with(|s| s.info.as_ref().is_some_and(|info| info.riding_now)) {
         return Ok(json!([]));
@@ -789,7 +809,7 @@ fn riding() -> Answer {
         if now.is_empty() {
             return Ok(json!([]));
         }
-        let places = places(client, token);
+        let places = places::of(client, token);
         Ok(json!(
             now.iter()
                 .map(|riding| views::riding(riding, &places))

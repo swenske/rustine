@@ -3,7 +3,8 @@ package net.sw_servers.rustine.companion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,7 +42,7 @@ sealed interface Page {
  * where, and the way there. It asks the library ([ask]) and the screens
  * draw what it says.
  */
-class AppModel : ViewModel() {
+class AppModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.Opening)
         private set
 
@@ -144,6 +145,13 @@ class AppModel : ViewModel() {
 
     private var listening: Job? = null
 
+    /** Whether this phone is told of what happens, and of what. */
+    var push by mutableStateOf(PushState())
+        private set
+
+    var pushKinds by mutableStateOf(PushKinds())
+        private set
+
     init {
         start()
     }
@@ -197,6 +205,55 @@ class AppModel : ViewModel() {
         page = null
         screen = Screen.Home
         refresh()
+        resubscribe()
+    }
+
+    /**
+     * The phone subscribed before asks its address again when the app
+     * opens: the push service may have changed it.
+     */
+    private fun resubscribe() = load {
+        push = ask("push_state")
+        if (push.on && push.key != null) {
+            try {
+                subscribe()
+            } catch (_: Exception) {
+                // The next time the app opens.
+            }
+        }
+    }
+
+    private suspend fun subscribe() {
+        val context = getApplication<Application>()
+        val begun = ask<PushBegun>("push_begin")
+        val address = Push.register(context, begun.key, begun.name)
+        push = ask("push_subscribe") { put("endpoint", address) }
+        Push.channels(context)
+        pushKinds = ask("push_settings")
+    }
+
+    /** The rider says yes to notifications on this phone. */
+    fun pushOn() = load {
+        try {
+            subscribe()
+        } catch (failed: Failed) {
+            throw failed
+        } catch (e: Exception) {
+            error = tr("push.failed", "why" to (e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    /** Or no. */
+    fun pushOff() = load { push = ask("push_unsubscribe") }
+
+    /** A kind of notification, on or off, for every phone of the account. */
+    fun pushKind(kind: String, on: Boolean) = load {
+        pushKinds = ask("push_set") { put(kind, on) }
+    }
+
+    /** Something the screens have to say that no request failed with. */
+    fun say(text: String) {
+        error = text
     }
 
     /** Asks without making the screens wait; what fails is said. */
@@ -219,6 +276,7 @@ class AppModel : ViewModel() {
         card = null
         achievements = null
         page = null
+        push = PushState()
         hangUp()
     }
 
