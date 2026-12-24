@@ -4,8 +4,9 @@
 //! Every few seconds, what riders are told of that was not pushed yet
 //! (`db::take_unpushed`: who asks to follow them, who said yes, a bravo,
 //! a first place taken; never twice, whatever becomes of it) goes to
-//! their phones, and now and then who started riding to those who follow
-//! them. A notification says what happened, never words: the phone words
+//! their phones, with what there is to say of the rides with friends
+//! (`db::take_meetup_news`: asked along, starting soon, called off), and
+//! now and then who started riding to those who follow them. A notification says what happened, never words: the phone words
 //! it. It is encrypted for the phone alone (`rustine_push::seal`), and
 //! goes to the phone's push service, which carries it without reading
 //! it: only a known push service's address is ever sent to
@@ -21,6 +22,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use anyhow::Result;
+use rustine_net::meetups::News;
 use rustine_net::push::{Pushed, audience};
 use rustine_net::social::{NoticeKind, RidingNow};
 
@@ -121,6 +123,14 @@ pub fn run(state: &AppState, started: i64, now: i64) -> Result<usize> {
         .collect();
     for (user, riding) in started_riding(state, started, now)? {
         due.push((user, Pushed::Riding { riding }, RIDING_KEPT_S, true));
+    }
+    for (user, news, meetup) in db::take_meetup_news(&state.db(), now)? {
+        // One that starts soon is news for as long as it has not started.
+        let (kept_s, urgent) = match news {
+            News::Soon => ((meetup.starts_at - now).clamp(60, 3600) as u32, true),
+            _ => (KEPT_S, false),
+        };
+        due.push((user, Pushed::Meetup { news, meetup }, kept_s, urgent));
     }
     let mut taken = 0;
     for (user, pushed, kept_s, urgent) in due {

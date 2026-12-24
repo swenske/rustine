@@ -14,6 +14,7 @@ use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::{NewReport, Sent, picture_type};
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
 use rustine_net::identity::{InstanceProof, SignedDirectory};
+use rustine_net::meetups::{Answer, Answered, Meetup, NewMeetup};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
 use rustine_net::proof::{Kdf, KdfAsk};
 use rustine_net::push::{Gone, NewSubscription, PushChange, PushSettings};
@@ -1185,6 +1186,29 @@ impl Client {
     /// `admin_waiting`.
     pub fn admin_waiting(&self, token: &str) -> Result<AdminWaiting, ApiError> {
         self.get("/admin/waiting", Some(token))
+    }
+
+    /// The rides with friends the player hosts or is asked along to
+    /// (`rustine_net::meetups`), the soonest first.
+    pub fn meetups(&self, token: &str) -> Result<Vec<Meetup>, ApiError> {
+        self.get("/meetups", Some(token))
+    }
+
+    /// Hosts one.
+    pub fn new_meetup(&self, token: &str, new: &NewMeetup) -> Result<Meetup, ApiError> {
+        Self::answer(self.send_as("POST", "/meetups", token, Some(new))?)
+    }
+
+    /// Says whether the player comes to one they are asked along to.
+    pub fn answer_meetup(&self, token: &str, id: i64, yes: bool) -> Result<Meetup, ApiError> {
+        let answer = if yes { Answer::Yes } else { Answer::No };
+        let path = format!("/meetups/{id}/answer");
+        Self::answer(self.send_as("PUT", &path, token, Some(&Answered { answer }))?)
+    }
+
+    /// Calls one of the player's own off.
+    pub fn call_off_meetup(&self, token: &str, id: i64) -> Result<(), ApiError> {
+        Self::done(self.send_as::<()>("DELETE", &format!("/meetups/{id}"), token, None)?)
     }
 
     /// Of what the player's phones are told by notifications

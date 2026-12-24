@@ -66,6 +66,7 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
         db::backup_to(&state.db(), &file)?;
         tracing::info!(file = %file.display(), "daily copy of the database written");
     }
+    db::forget_old_meetups(&state.db(), now)?;
     // Rides of older games whose route came to be shared since.
     if let Err(e) = crate::api::place_old_rides(state) {
         tracing::error!("old rides not put on their boards: {e:#}");

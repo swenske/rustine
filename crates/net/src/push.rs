@@ -24,6 +24,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::meetups::{Brief, News};
 use crate::social::{Notice, RidingNow};
 
 /// The longest address of a subscription a server keeps.
@@ -72,8 +73,17 @@ pub struct PushSettings {
     pub firsts: bool,
     /// Someone they follow starts riding.
     pub riding: bool,
+    /// The rides with friends they are asked along to, those that start
+    /// soon, those called off (`crate::meetups`); a server before them
+    /// says nothing of it.
+    #[serde(default = "yes")]
+    pub meetups: bool,
     #[serde(default)]
     pub phones: u32,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A change to them; what is absent stays as it is.
@@ -87,6 +97,8 @@ pub struct PushChange {
     pub firsts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub riding: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meetups: Option<bool>,
 }
 
 /// What a notification says, once the phone opened it.
@@ -97,6 +109,9 @@ pub enum Pushed {
     Notice { notice: Notice },
     /// Someone they follow rides now.
     Riding { riding: RidingNow },
+    /// A ride with friends: they are asked along, it starts soon, or it
+    /// was called off.
+    Meetup { news: News, meetup: Brief },
     /// Something a newer server tells: the phone says nothing of it.
     #[serde(other)]
     Unknown,
@@ -208,7 +223,7 @@ mod tests {
         assert_eq!(json["notice"]["kind"], "bravo");
         assert_eq!(serde_json::from_value::<Pushed>(json).unwrap(), pushed);
         // What a newer server tells reads, and says nothing.
-        let newer: Pushed = serde_json::from_str(r#"{"push":"meetup","at":1}"#).unwrap();
+        let newer: Pushed = serde_json::from_str(r#"{"push":"parade","at":1}"#).unwrap();
         assert_eq!(newer, Pushed::Unknown);
         assert_eq!(
             serde_json::to_string(&PushChange {

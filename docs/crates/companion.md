@@ -147,7 +147,14 @@ the first page (who asks to follow, who of those followed rides now,
 what the rider is told of, seen once shown a moment, so that the server
 mails no more of it), their rides and what each adds up to, the riders
 (the rides of those followed and the bravo to give them, who is
-followed, who follows, the search by name), the ride on in their game
+followed, who follows, the search by name), the rides with friends to
+come on the first page (`ui/Meetups.kt`, `rustine_net::meetups`: what,
+when on the phone's clock, where, who hosts it and how many come, a yes
+or a no for a guest, the calling off for its host once confirmed; and a
+page to plan one: its name, its road among the track, Listenbourg's own
+and the server's shared routes, its day and its hour, whether those
+riding it stay together, who is asked along among those followed and
+following), the ride on in their game
 (`ui/RemoteTab.kt`, where the server relays it: what its HUD shows, and
 what the Ride's pad would ask, a gear on buttons large enough for a
 hand on the bars, a camera, a sign, the next step of a session at a

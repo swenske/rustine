@@ -49,6 +49,9 @@ fun HomeTab(model: AppModel, user: User) {
     if (requests.isNotEmpty()) {
         Requests(model, requests)
     }
+    if (model.server.meetups && model.server.social) {
+        Meetups(model)
+    }
     if (model.server.ridingNow) {
         Section(t("home.riding")) {
             val riding = model.riding

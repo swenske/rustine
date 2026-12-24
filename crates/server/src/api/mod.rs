@@ -27,6 +27,9 @@ mod home_flows;
 mod keys;
 #[cfg(test)]
 mod keys_flows;
+mod meetups;
+#[cfg(test)]
+mod meetups_flows;
 mod mfa;
 #[cfg(test)]
 mod mfa_flows;
@@ -174,6 +177,9 @@ pub fn router() -> Router<AppState> {
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
         .route(rustine_net::ride::ROOMS_PATH, get(crate::presence::rooms))
         .route(rustine_net::remote::PATH, get(crate::remote::connect))
+        .route("/meetups", get(meetups::list).post(meetups::create))
+        .route("/meetups/{id}", delete(meetups::call_off))
+        .route("/meetups/{id}/answer", put(meetups::answer))
         .route("/me/push", get(push::settings).put(push::set_settings))
         .route("/me/push/subscription", put(push::subscribe))
         .route("/me/push/unsubscribe", post(push::unsubscribe))

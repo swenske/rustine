@@ -40,7 +40,7 @@ object Push {
     private const val ANSWER_WITHIN_MS = 20_000L
 
     /** The kinds of notifications, each a channel the rider sets in Android. */
-    private val CHANNELS = listOf("follows", "bravos", "firsts", "riding")
+    private val CHANNELS = listOf("follows", "bravos", "firsts", "riding", "meetups")
 
     /** The answer the push service owes the last asking. */
     @Volatile
@@ -103,6 +103,7 @@ object Push {
         "follows" -> t("push.channel_follows")
         "bravos" -> t("push.channel_bravos")
         "firsts" -> t("push.channel_firsts")
+        "meetups" -> t("push.channel_meetups")
         else -> t("push.channel_riding")
     }
 

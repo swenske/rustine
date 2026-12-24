@@ -22,21 +22,21 @@ use crate::state::Settings;
 use crate::testutil::{TestServer, parse};
 
 /// What a push service was handed.
-struct Handed {
-    path: String,
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
+pub(super) struct Handed {
+    pub path: String,
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
 }
 
 /// A push service of the tests' own: it keeps what it is handed, and
 /// knows no subscription whose address says `gone`.
-struct Service {
+pub(super) struct Service {
     addr: SocketAddr,
     handed: Arc<Mutex<Vec<Handed>>>,
 }
 
 impl Service {
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handed = Arc::new(Mutex::new(Vec::new()));
@@ -107,13 +107,13 @@ impl Service {
     }
 
     /// What it was handed since the last look.
-    fn handed(&self) -> Vec<Handed> {
+    pub(super) fn handed(&self) -> Vec<Handed> {
         std::mem::take(&mut *self.handed.lock().unwrap())
     }
 }
 
 /// A server that pushes, to this push service.
-fn pushing(service: &Service) -> TestServer {
+pub(super) fn pushing(service: &Service) -> TestServer {
     TestServer::with(Settings {
         name: "Test".into(),
         public_url: Some(SITE.into()),
@@ -125,20 +125,20 @@ fn pushing(service: &Service) -> TestServer {
 }
 
 /// A phone: its keys, and what it gives a server to subscribe.
-struct Phone {
+pub(super) struct Phone {
     keys: Keys,
     endpoint: String,
 }
 
 impl Phone {
-    fn new(token: &str) -> Self {
+    pub(super) fn new(token: &str) -> Self {
         Self {
             keys: Keys::generate().unwrap(),
             endpoint: format!("https://fcm.googleapis.com/fcm/send/{token}"),
         }
     }
 
-    fn subscription(&self) -> Value {
+    pub(super) fn subscription(&self) -> Value {
         json!({
             "endpoint": self.endpoint,
             "p256dh": encoded(self.keys.public()),
@@ -147,7 +147,7 @@ impl Phone {
         })
     }
 
-    fn opens(&self, handed: &Handed) -> Pushed {
+    pub(super) fn opens(&self, handed: &Handed) -> Pushed {
         let text = self
             .keys
             .open(&handed.body)
@@ -158,7 +158,7 @@ impl Phone {
 
 /// Pushes what is to be, as the server does every few seconds; enough
 /// looks for who started riding to be looked for.
-async fn push(server: &TestServer) -> usize {
+pub(super) async fn push(server: &TestServer) -> usize {
     let mut taken = 0;
     for _ in 0..4 {
         let state = server.state.clone();
@@ -171,7 +171,7 @@ async fn push(server: &TestServer) -> usize {
     taken
 }
 
-async fn follow(server: &TestServer, follower: &Session, followed: &Session) {
+pub(super) async fn follow(server: &TestServer, follower: &Session, followed: &Session) {
     let them = &followed.user.username;
     let us = &follower.user.username;
     let (status, _) = server

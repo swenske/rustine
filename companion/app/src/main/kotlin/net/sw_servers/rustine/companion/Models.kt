@@ -79,6 +79,8 @@ data class Server(
     val achievements: Boolean = false,
     /** It relays between the rider's game and this phone, its remote. */
     val remote: Boolean = false,
+    /** Its riders agree on rides with friends beforehand. */
+    val meetups: Boolean = false,
 )
 
 /** Where a sign-in stands: `in`, `code` (a second factor wanted) or `waiting`. */
@@ -281,4 +283,39 @@ data class PushKinds(
     val bravos: Boolean = true,
     val firsts: Boolean = true,
     val riding: Boolean = true,
+    val meetups: Boolean = true,
 )
+
+// Rides with friends (`rustine_net::meetups`, worded in `views.rs`).
+
+/** A rider asked along, and what they said: `invited`, `yes` or `no`. */
+@Serializable
+data class Guest(
+    val username: String,
+    val name: String,
+    val flag: String? = null,
+    val answer: String = "invited",
+)
+
+/** A ride with friends, as its host and its guests see it. */
+@Serializable
+data class Meetup(
+    val id: Long,
+    val title: String,
+    /** The road's name. */
+    val where: String = "",
+    @SerialName("starts_at") val startsAt: Long = 0,
+    val host: Rider,
+    val together: Boolean = false,
+    /** Whether the rider hosts it; else what they said, as a guest. */
+    val yours: Boolean = false,
+    val answer: String? = null,
+    val guests: List<Guest> = emptyList(),
+    val coming: Int = 1,
+    /** It is time to go there, for who goes. */
+    val open: Boolean = false,
+)
+
+/** A road a meetup may be on: its room, its name, and none for the track. */
+@Serializable
+data class Road(val room: String, val name: String, val route: String? = null)

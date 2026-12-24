@@ -35,6 +35,9 @@ sealed interface Page {
     data class OfRide(val ride: Ride) : Page
     data class OfRider(val username: String) : Page
     data object Achieved : Page
+
+    /** A ride with friends to plan. */
+    data object NewMeetup : Page
 }
 
 /**
@@ -134,6 +137,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var searching: Job? = null
+
+    /** The rides with friends the rider hosts or is asked along to. */
+    var meetups by mutableStateOf<List<Meetup>?>(null)
+        private set
+
+    /** The roads one may be on. */
+    var roads by mutableStateOf<List<Road>>(emptyList())
+        private set
 
     /** What the remote shows, while its tab is up. */
     var remote by mutableStateOf(RemoteSeen())
@@ -271,6 +282,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         notices = Notices()
         circle = Circle()
         rides = null
+        meetups = null
         feed = null
         found = null
         card = null
@@ -290,7 +302,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     circle = ask("circle")
                 }
                 when (tab) {
-                    Tab.Home -> riding = ask("riding")
+                    Tab.Home -> {
+                        if (server.meetups) meetups = ask("meetups")
+                        riding = ask("riding")
+                    }
                     Tab.Rides -> readRides()
                     Tab.People -> feed = ask("feed")
                     Tab.Me -> if (server.achievements) achievements = ask("achievements")
@@ -373,7 +388,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 load { card = ask("rider") { put("username", page.username) } }
             }
             Page.Achieved -> if (achievements == null) load { achievements = ask("achievements") }
+            Page.NewMeetup -> load {
+                roads = ask("meetup_roads")
+                circle = ask("circle")
+            }
         }
+    }
+
+    /** The rider plans a ride with friends. */
+    fun proposeMeetup(title: String, road: Road, startsAt: Long, together: Boolean, guests: List<String>) = load {
+        val made = ask<Meetup>("meetup_new") {
+            put("title", title)
+            put("room", road.room)
+            road.route?.let { put("route", it) }
+            put("starts_at", startsAt)
+            put("together", together)
+            put("guests", kotlinx.serialization.json.JsonArray(guests.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        meetups = (meetups.orEmpty() + made).sortedBy { it.startsAt }
+        page = null
+    }
+
+    /** They say whether they come to one. */
+    fun answerMeetup(id: Long, yes: Boolean) = load {
+        val said = ask<Meetup>("meetup_answer") {
+            put("id", id)
+            put("yes", yes)
+        }
+        meetups = meetups?.map { if (it.id == id) said else it }
+    }
+
+    /** They call one of their own off. */
+    fun callOffMeetup(id: Long) = load {
+        tell("meetup_call_off") { put("id", id) }
+        meetups = meetups?.filter { it.id != id }
     }
 
     fun close() {

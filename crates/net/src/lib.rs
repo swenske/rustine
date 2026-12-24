@@ -13,6 +13,7 @@ pub mod fitness;
 pub mod home;
 pub mod identity;
 pub mod keys;
+pub mod meetups;
 pub mod mfa;
 pub mod proof;
 pub mod push;

@@ -62,6 +62,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
             .push_contact
             .as_ref()
             .map(|_| state.keys().push().public()),
+        meetups: true,
     }))
 }
 

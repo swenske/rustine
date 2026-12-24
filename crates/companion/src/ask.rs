@@ -168,6 +168,25 @@ pub enum Ask {
         #[serde(flatten)]
         change: rustine_net::push::PushChange,
     },
+    /// The rides with friends the rider hosts or is asked along to
+    /// (`rustine_net::meetups`).
+    Meetups,
+    /// The roads one may be on.
+    MeetupRoads,
+    /// The rider hosts one.
+    MeetupNew {
+        #[serde(flatten)]
+        new: rustine_net::meetups::NewMeetup,
+    },
+    /// They say whether they come to one.
+    MeetupAnswer {
+        id: i64,
+        yes: bool,
+    },
+    /// They call one of their own off.
+    MeetupCallOff {
+        id: i64,
+    },
 }
 
 impl Ask {
@@ -211,6 +230,11 @@ impl Ask {
             Self::PushOpen { .. } => "push_open",
             Self::PushSettings => "push_settings",
             Self::PushSet { .. } => "push_set",
+            Self::Meetups => "meetups",
+            Self::MeetupRoads => "meetup_roads",
+            Self::MeetupNew { .. } => "meetup_new",
+            Self::MeetupAnswer { .. } => "meetup_answer",
+            Self::MeetupCallOff { .. } => "meetup_call_off",
         }
     }
 }
@@ -442,6 +466,28 @@ impl Ask {
             }
             Self::PushSet { change } => {
                 signed(|client, token| client.set_push_settings(token, &change)).and_then(said)
+            }
+            Self::Meetups => {
+                let meetups = signed(|client, token| client.meetups(token))?;
+                let now = now();
+                Ok(json!(
+                    meetups
+                        .iter()
+                        .map(|meetup| views::meetup(meetup, now))
+                        .collect::<Vec<Value>>()
+                ))
+            }
+            Self::MeetupRoads => {
+                signed(|client, token| Ok(views::roads(&places::of(client, token))))
+            }
+            Self::MeetupNew { new } => signed(|client, token| client.new_meetup(token, &new))
+                .map(|meetup| views::meetup(&meetup, now())),
+            Self::MeetupAnswer { id, yes } => {
+                signed(|client, token| client.answer_meetup(token, id, yes))
+                    .map(|meetup| views::meetup(&meetup, now()))
+            }
+            Self::MeetupCallOff { id } => {
+                signed(|client, token| client.call_off_meetup(token, id)).map(|()| Value::Null)
             }
         }
     }
@@ -782,6 +828,7 @@ fn server_said() -> Value {
             "follow_back": info.is_some_and(|info| info.follow_back),
             "achievements": info.is_some_and(|info| info.achievements),
             "remote": info.is_some_and(|info| info.remote),
+            "meetups": info.is_some_and(|info| info.meetups),
         })
     })
 }

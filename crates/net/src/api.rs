@@ -180,6 +180,10 @@ pub struct ServerInfo {
     /// (`crate::push`): its key, which a phone subscribes with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<String>,
+    /// Whether its riders agree on rides with friends beforehand
+    /// (`crate::meetups`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub meetups: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

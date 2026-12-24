@@ -144,6 +144,9 @@ private fun Notifications(model: AppModel) {
                 Toggle(t("push.kind_bravos"), kinds.bravos) { model.pushKind("bravos", it) }
                 Toggle(t("push.kind_firsts"), kinds.firsts) { model.pushKind("firsts", it) }
                 Toggle(t("push.kind_riding"), kinds.riding) { model.pushKind("riding", it) }
+                if (model.server.meetups) {
+                    Toggle(t("push.kind_meetups"), kinds.meetups) { model.pushKind("meetups", it) }
+                }
             }
         }
     }
@@ -151,7 +154,7 @@ private fun Notifications(model: AppModel) {
 
 /** A line with its switch. */
 @Composable
-private fun Toggle(label: String, on: Boolean, change: (Boolean) -> Unit) {
+fun Toggle(label: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { change(!on) },
         verticalAlignment = Alignment.CenterVertically,

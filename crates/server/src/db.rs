@@ -14,6 +14,9 @@ use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, OwnReport, Place, Report, ReportKind, ReportStatus};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::identity::Rotation;
+use rustine_net::meetups::{
+    Answer, Brief, Guest, Meetup, NewMeetup, News, OPEN_FOR_S, REMIND_BEFORE_S,
+};
 use rustine_net::mfa::{self, DeviceKind};
 use rustine_net::push::{NewSubscription, PushChange, PushSettings};
 use rustine_net::routes::{
@@ -805,6 +808,35 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN push_riding INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE notices ADD COLUMN pushed INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE firsts_lost ADD COLUMN pushed INTEGER NOT NULL DEFAULT 1;
+",
+    // Rides with friends, agreed on beforehand (`rustine_net::meetups`):
+    // each with its host, its road as riding together names it, its hour
+    // and who is asked along; what each was told of it so far (asked
+    // along, reminded, called off) is kept with it, to tell it once.
+    r"
+    CREATE TABLE meetups (
+        id         INTEGER PRIMARY KEY,
+        host_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title      TEXT NOT NULL,
+        route      TEXT,
+        room       TEXT NOT NULL,
+        starts_at  INTEGER NOT NULL,
+        together   INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        called_off INTEGER NOT NULL DEFAULT 0,
+        reminded   INTEGER NOT NULL DEFAULT 0,
+        told_off   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX meetups_start ON meetups(starts_at);
+    CREATE TABLE meetup_guests (
+        meetup_id INTEGER NOT NULL REFERENCES meetups(id) ON DELETE CASCADE,
+        user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answer    TEXT NOT NULL DEFAULT 'invited',
+        told      INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (meetup_id, user_id)
+    );
+    CREATE INDEX meetup_guests_user ON meetup_guests(user_id);
+    ALTER TABLE users ADD COLUMN push_meetups INTEGER NOT NULL DEFAULT 1;
 ",
 ];
 
@@ -2236,7 +2268,7 @@ pub fn push_subscriptions(conn: &Connection, user_id: i64) -> Result<Vec<Subscri
 
 pub fn push_settings(conn: &Connection, user_id: i64) -> Result<PushSettings> {
     Ok(conn.query_row(
-        "SELECT push_follows, push_bravos, push_firsts, push_riding, \
+        "SELECT push_follows, push_bravos, push_firsts, push_riding, push_meetups, \
              (SELECT COUNT(*) FROM push_subscriptions s WHERE s.user_id = users.id) \
          FROM users WHERE id = ?1",
         [user_id],
@@ -2246,7 +2278,8 @@ pub fn push_settings(conn: &Connection, user_id: i64) -> Result<PushSettings> {
                 bravos: r.get(1)?,
                 firsts: r.get(2)?,
                 riding: r.get(3)?,
-                phones: r.get(4)?,
+                meetups: r.get(4)?,
+                phones: r.get(5)?,
             })
         },
     )?)
@@ -2258,6 +2291,7 @@ pub fn set_push_settings(conn: &Connection, user_id: i64, change: PushChange) ->
         ("push_bravos", change.bravos),
         ("push_firsts", change.firsts),
         ("push_riding", change.riding),
+        ("push_meetups", change.meetups),
     ];
     for (column, on) in kinds {
         if let Some(on) = on {
@@ -2366,6 +2400,237 @@ pub fn push_followers(conn: &Connection, username: &str) -> Result<Option<(Rider
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(Some((rider, followers)))
+}
+
+/// The number of the active rider `username`, where `host_id` may ask
+/// them along (`rustine_net::meetups`): one of them follows the other,
+/// who said yes.
+pub fn meetup_linked(conn: &Connection, host_id: i64, username: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT u.id FROM users u WHERE u.username = ?2 AND u.state = 'active' AND u.id <> ?1 \
+             AND EXISTS (SELECT 1 FROM follows f WHERE f.accepted AND \
+                 ((f.follower_id = ?1 AND f.followed_id = u.id) \
+                  OR (f.follower_id = u.id AND f.followed_id = ?1)))",
+            params![host_id, username],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// How many meetups to come `host_id` hosts.
+pub fn meetups_hosted(conn: &Connection, host_id: i64, now: i64) -> Result<usize> {
+    let hosted: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM meetups WHERE host_id = ?1 AND NOT called_off AND starts_at > ?2",
+        params![host_id, now],
+        |r| r.get(0),
+    )?;
+    Ok(usize::try_from(hosted).unwrap_or(0))
+}
+
+/// Keeps a meetup of `host_id`, with those asked along: its number.
+pub fn new_meetup(
+    conn: &Connection,
+    host_id: i64,
+    new: &NewMeetup,
+    guests: &[i64],
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO meetups (host_id, title, route, room, starts_at, together, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            host_id,
+            new.title,
+            new.route,
+            new.room,
+            new.starts_at,
+            new.together,
+            now
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    for guest in guests {
+        conn.execute(
+            "INSERT OR IGNORE INTO meetup_guests (meetup_id, user_id) VALUES (?1, ?2)",
+            params![id, guest],
+        )?;
+    }
+    Ok(id)
+}
+
+fn answer_from(text: &str) -> Answer {
+    match text {
+        "yes" => Answer::Yes,
+        "no" => Answer::No,
+        _ => Answer::Invited,
+    }
+}
+
+/// The meetups `user_id` hosts or is asked along to, the soonest first:
+/// those to come and those begun not long ago, not those called off;
+/// `only`, that one alone.
+pub fn meetups_of(
+    conn: &Connection,
+    user_id: i64,
+    only: Option<i64>,
+    now: i64,
+) -> Result<Vec<Meetup>> {
+    let mut query = conn.prepare(
+        "SELECT m.id, h.username, h.display_name, h.country, m.title, m.route, m.room, \
+             m.starts_at, m.together, m.host_id = ?1, \
+             (SELECT g.answer FROM meetup_guests g WHERE g.meetup_id = m.id AND g.user_id = ?1) \
+         FROM meetups m JOIN users h ON h.id = m.host_id AND h.state = 'active' \
+         WHERE NOT m.called_off AND m.starts_at >= ?2 AND (?3 IS NULL OR m.id = ?3) \
+           AND (m.host_id = ?1 OR EXISTS \
+               (SELECT 1 FROM meetup_guests g WHERE g.meetup_id = m.id AND g.user_id = ?1)) \
+         ORDER BY m.starts_at, m.id",
+    )?;
+    let rows = query.query_map(params![user_id, now - OPEN_FOR_S, only], |r| {
+        let yours: bool = r.get(9)?;
+        let answer: Option<String> = r.get(10)?;
+        Ok(Meetup {
+            id: r.get(0)?,
+            host: rider_from(r, 1)?,
+            title: r.get(4)?,
+            route: r.get(5)?,
+            room: r.get(6)?,
+            starts_at: r.get(7)?,
+            together: r.get(8)?,
+            guests: Vec::new(),
+            yours,
+            answer: answer.as_deref().map(answer_from).filter(|_| !yours),
+        })
+    })?;
+    let mut meetups: Vec<Meetup> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut guests = conn.prepare(
+        "SELECT u.username, u.display_name, u.country, g.answer FROM meetup_guests g \
+         JOIN users u ON u.id = g.user_id AND u.state = 'active' \
+         WHERE g.meetup_id = ?1 ORDER BY u.display_name COLLATE NOCASE, u.username",
+    )?;
+    for meetup in &mut meetups {
+        let rows = guests.query_map([meetup.id], |r| {
+            Ok(Guest {
+                rider: rider_from(r, 0)?,
+                answer: answer_from(&r.get::<_, String>(3)?),
+            })
+        })?;
+        meetup.guests = rows.collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(meetups)
+}
+
+/// What `user_id` says of a meetup they are asked along to; whether they
+/// are, and it is still to be answered.
+pub fn answer_meetup(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+    yes: bool,
+    now: i64,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE meetup_guests SET answer = ?3 WHERE meetup_id = ?2 AND user_id = ?1 \
+         AND EXISTS (SELECT 1 FROM meetups m WHERE m.id = ?2 AND NOT m.called_off \
+             AND m.starts_at >= ?4)",
+        params![
+            user_id,
+            id,
+            if yes { "yes" } else { "no" },
+            now - OPEN_FOR_S
+        ],
+    )?;
+    Ok(changed > 0)
+}
+
+/// The host calls a meetup off; whether it was theirs to.
+pub fn call_off_meetup(conn: &Connection, host_id: i64, id: i64) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE meetups SET called_off = 1 WHERE id = ?2 AND host_id = ?1 AND NOT called_off",
+        params![host_id, id],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Meetups long past are forgotten; how many.
+pub fn forget_old_meetups(conn: &Connection, now: i64) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM meetups WHERE starts_at < ?1",
+        [now - 7 * 86_400],
+    )?)
+}
+
+/// What riders' phones are to be told of meetups at `now`, taken once:
+/// who is asked along, those that start soon (their host, and who said
+/// yes), those called off (who did not say no). Only who wants to hear
+/// of meetups and has a phone subscribed.
+pub fn take_meetup_news(conn: &Connection, now: i64) -> Result<Vec<(i64, News, Brief)>> {
+    const HEARS: &str = "t.state = 'active' AND t.push_meetups AND EXISTS \
+        (SELECT 1 FROM push_subscriptions s WHERE s.user_id = t.id)";
+    const BRIEF: &str =
+        "m.id, h.username, h.display_name, h.country, m.title, m.route, m.starts_at";
+    let brief = |r: &Row<'_>, first: usize| -> rusqlite::Result<Brief> {
+        Ok(Brief {
+            id: r.get(first)?,
+            host: rider_from(r, first + 1)?,
+            title: r.get(first + 4)?,
+            route: r.get(first + 5)?,
+            starts_at: r.get(first + 6)?,
+        })
+    };
+    let mut all = Vec::new();
+    // Asked along.
+    let mut query = conn.prepare(&format!(
+        "SELECT t.id, {BRIEF} FROM meetup_guests g \
+         JOIN meetups m ON m.id = g.meetup_id AND NOT m.called_off AND m.starts_at > ?1 \
+         JOIN users h ON h.id = m.host_id AND h.state = 'active' \
+         JOIN users t ON t.id = g.user_id AND {HEARS} \
+         WHERE g.told = 0 ORDER BY m.id"
+    ))?;
+    for row in query.query_map([now], |r| Ok((r.get::<_, i64>(0)?, brief(r, 1)?)))? {
+        let (user, meetup) = row?;
+        all.push((user, News::Invited, meetup));
+    }
+    conn.execute("UPDATE meetup_guests SET told = 1 WHERE told = 0", [])?;
+    // Soon: the host, and who said yes.
+    let mut query = conn.prepare(&format!(
+        "SELECT t.id, {BRIEF} FROM meetups m \
+         JOIN users h ON h.id = m.host_id AND h.state = 'active' \
+         JOIN users t ON {HEARS} AND (t.id = m.host_id OR EXISTS \
+             (SELECT 1 FROM meetup_guests g WHERE g.meetup_id = m.id AND g.user_id = t.id \
+                 AND g.answer = 'yes')) \
+         WHERE NOT m.called_off AND NOT m.reminded AND m.starts_at > ?1 AND m.starts_at <= ?2 \
+         ORDER BY m.id"
+    ))?;
+    let rows = query.query_map(params![now, now + REMIND_BEFORE_S], |r| {
+        Ok((r.get::<_, i64>(0)?, brief(r, 1)?))
+    })?;
+    for row in rows {
+        let (user, meetup) = row?;
+        all.push((user, News::Soon, meetup));
+    }
+    conn.execute(
+        "UPDATE meetups SET reminded = 1 WHERE NOT reminded AND starts_at <= ?1",
+        [now + REMIND_BEFORE_S],
+    )?;
+    // Called off: who was asked along and did not say no.
+    let mut query = conn.prepare(&format!(
+        "SELECT t.id, {BRIEF} FROM meetup_guests g \
+         JOIN meetups m ON m.id = g.meetup_id AND m.called_off AND NOT m.told_off \
+             AND m.starts_at > ?1 \
+         JOIN users h ON h.id = m.host_id AND h.state = 'active' \
+         JOIN users t ON t.id = g.user_id AND {HEARS} \
+         WHERE g.answer <> 'no' AND g.told ORDER BY m.id"
+    ))?;
+    for row in query.query_map([now], |r| Ok((r.get::<_, i64>(0)?, brief(r, 1)?)))? {
+        let (user, meetup) = row?;
+        all.push((user, News::CalledOff, meetup));
+    }
+    conn.execute(
+        "UPDATE meetups SET told_off = 1 WHERE called_off AND NOT told_off",
+        [],
+    )?;
+    Ok(all)
 }
 
 /// The rides of those a rider follows, the latest first, with their

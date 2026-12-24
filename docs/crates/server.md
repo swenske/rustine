@@ -272,6 +272,23 @@ is said again in a moment, not its seat. With a cookie, only this
 site's own pages get there, as on the track. The privacy page says it
 (`connections_remote`). Whole journeys in `api/remote_flows.rs`.
 
+`api/meetups.rs` is rides with friends, agreed on beforehand
+(`rustine_net::meetups`, on a server that says `meetups`; whole
+journeys in `api/meetups_flows.rs`): a rider hosts one (a title, a
+road as riding together names it, its room and its name, an hour, and
+whether those riding it stay together) and asks along riders linked
+with them, one following the other who said yes, either way: a
+stranger, nobody or oneself refuses the whole, with one answer for
+all. A guest says yes or no, and otherwise until it is long begun; the
+host calls it off (`called_off`: kept until its guests are told, then
+with the others a week past its hour, `forget_old_meetups`). Host and
+guests see it with who was asked and what each said, and nobody else:
+somebody else's is a 404. The phones of those concerned are told
+(`db::take_meetup_news`, `Pushed::Meetup`, a kind riders turn off,
+`push_meetups`): who is asked along, its host and who said yes a
+quarter of an hour before, who did not say no when it is called off,
+each once. The privacy page says it (`rides_meetups`).
+
 `push.rs` and `api/push.rs` push notifications to riders' phones
 (`rustine_net::push`, `rustine_push`; the companion subscribes,
 `docs/crates/companion.md`), on a server that has somebody to answer

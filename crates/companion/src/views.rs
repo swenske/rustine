@@ -12,8 +12,9 @@ use rustine_game::i18n::t as game;
 use rustine_game::menus::{achievements, people, rides};
 use rustine_net::achievements::{Got, Key, Metal, Mine};
 use rustine_net::activity::ActivitySummary;
+use rustine_net::meetups::{Answer, Meetup, News};
 use rustine_net::push::Pushed;
-use rustine_net::ride::{TRACK_ROUTE, route_room};
+use rustine_net::ride::{TRACK_ROUTE, route_room, track_room};
 use rustine_net::routes::SharedRoute;
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, Notice, NoticeKind, Notices, Relation, Rider, RiderCard,
@@ -207,6 +208,64 @@ pub fn riding(riding: &RidingNow, places: &[(String, String)]) -> Value {
     json!({ "rider": rider(&riding.rider), "line": line })
 }
 
+/// The roads a meetup may be on, for the app to choose from: the track
+/// first, then those the phone can name, by name.
+pub fn roads(places: &[(String, String)]) -> Value {
+    let mut named: Vec<&(String, String)> = places.iter().collect();
+    named.sort_by_key(|place| place.1.to_lowercase());
+    let track = json!({ "room": track_room(), "name": game("routes.velodrome"), "route": null });
+    let roads: Vec<Value> = std::iter::once(track)
+        .chain(
+            named
+                .into_iter()
+                .map(|(room, name)| json!({ "room": room, "name": name, "route": name })),
+        )
+        .collect();
+    json!(roads)
+}
+
+/// A ride with friends, as the app shows it at `now`: what it is called,
+/// where and when, who hosts it, who was asked along and what each said,
+/// and whether it is time to go.
+pub fn meetup(meetup: &Meetup, now: i64) -> Value {
+    let said = |answer: Answer| match answer {
+        Answer::Yes => "yes",
+        Answer::No => "no",
+        Answer::Invited | Answer::Unknown => "invited",
+    };
+    let guests: Vec<Value> = meetup
+        .guests
+        .iter()
+        .map(|guest| {
+            let mut one = rider(&guest.rider);
+            one["answer"] = json!(said(guest.answer));
+            one
+        })
+        .collect();
+    // The host comes, and who said yes.
+    let coming = 1 + meetup
+        .guests
+        .iter()
+        .filter(|guest| guest.answer == Answer::Yes)
+        .count();
+    json!({
+        "id": meetup.id,
+        "title": meetup.title,
+        "where": meetup
+            .route
+            .clone()
+            .unwrap_or_else(|| game("routes.velodrome").to_string()),
+        "starts_at": meetup.starts_at,
+        "host": rider(&meetup.host),
+        "together": meetup.together,
+        "yours": meetup.yours,
+        "answer": meetup.answer.map(said),
+        "guests": guests,
+        "coming": coming,
+        "open": meetup.open(now) && meetup.going(),
+    })
+}
+
 /// A number for a notification of Android's, the same for the same
 /// thing, so that it is shown once.
 fn number_of(text: &str) -> i32 {
@@ -254,6 +313,37 @@ pub fn pushed(pushed: &Pushed, places: &[(String, String)]) -> Value {
                 "title": t("push.riding"),
                 "text": text,
                 "id": number_of(&format!("riding {}", riding.rider.username)),
+            })
+        }
+        Pushed::Meetup { news, meetup } => {
+            let host = &meetup.host.display_name;
+            let title = &meetup.title;
+            let (above, text) = match news {
+                News::Invited => (
+                    t("push.meetup_invited"),
+                    tr(
+                        "push.meetup_invited_text",
+                        &[("host", host), ("title", title)],
+                    ),
+                ),
+                News::Soon => (
+                    t("push.meetup_soon"),
+                    tr("push.meetup_soon_text", &[("title", title)]),
+                ),
+                News::CalledOff => (
+                    t("push.meetup_called_off"),
+                    tr(
+                        "push.meetup_called_off_text",
+                        &[("host", host), ("title", title)],
+                    ),
+                ),
+                News::Unknown => return Value::Null,
+            };
+            json!({
+                "channel": "meetups",
+                "title": above,
+                "text": text,
+                "id": number_of(&format!("meetup {}", meetup.id)),
             })
         }
         Pushed::Unknown => Value::Null,
