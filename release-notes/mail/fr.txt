@@ -1,2 +1,7 @@
-🛠️ Une clé d'API peut maintenant lire les parcours proposés et télécharger leurs traces.
-🔧 Corrigé : des câbles électriques à travers les maisons, des voitures sur les voies vertes, des ponts et des carrefours mal raccordés à leur route.
+📱 Rustine Compagnon : une application pour téléphone Android, à prendre sur la page Télécharger.
+👥 Tes sorties, ta communauté et tes hauts faits dans ta poche.
+🎮 Pendant que tu roules, le téléphone est la télécommande du jeu : chiffres en direct, vitesses, caméra, signes, photo.
+🔒 Des notifications, si tu le veux, que seul ton téléphone peut lire.
+📅 Sorties entre amis : propose-en une depuis le compagnon, rejoins-la depuis l'Accueil du jeu, départ ensemble à l'heure dite.
+🚴 « Rester groupés » : un élastique garde le groupe ensemble ; ses temps ne comptent pas aux classements.
+📖 Le guide du site explique le compagnon.

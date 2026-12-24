@@ -1,9 +1,9 @@
 # Releasing Rustine
 
 A release is three things: the game (a Windows installer, a Linux
-archive and, where the instance makes one, an Android package), a
-manifest that announces it together with its signature, and the
-server. This page is for whoever
+archive and, where the instance makes them, an Android package and the
+companion, a phone's app), a manifest that announces it together with
+its signature, and the server. This page is for whoever
 runs an instance and wants the game to install and update itself from it;
 the official instance is released exactly this way.
 
@@ -37,7 +37,9 @@ The Android game is signed with a key of its own, which Android checks:
 it installs an update only over a game signed with the same key. That
 key is never to be lost: without it, no Android game updates, and its
 players have to uninstall it (and what it kept on the tablet) to
-install the next. Keep a copy of it offline, with the spare above.
+install the next. Keep a copy of it offline, with the spare above. The
+companion, a phone's app, is signed with the same key (one key to keep;
+the owner's choice of 2026-12-24).
 
 ```sh
 umask 077
@@ -110,6 +112,23 @@ library of Rust (`crates/godot`), and `scripts/game.sh` builds both:
   listed for the notices in `crates/godot/android/JAVA-LIBRARIES.txt`:
   the build fails where they are no longer those (a newer Godot).
 
+- For the companion, a phone's app (`companion/`, `crates/companion`),
+  the same SDK and NDK (the platform `android-37.2` and the build tools
+  36.1.0, which its libraries ask for), cargo-ndk, a Java and
+  [Gradle](https://gradle.org/) (`GRADLE`, `gradle` by default), which
+  fetches the app's libraries from Google's and Maven's repositories
+  (`companion/gradle/libs.versions.toml`). `make companion-apk` builds
+  the package for phones (arm64, Android 8 and later), with the notices
+  in it, unsigned: `dist/rustine-companion-<version>-unsigned.apk`,
+  which `scripts/sign-apk.sh` signs as it signs the game's, with the
+  same key. Its Java libraries are listed for the notices in
+  `companion/JAVA-LIBRARIES.txt`: the build fails where they are no
+  longer those (a newer library: list them again from what the build
+  says it found). It is the instance's as the game is
+  (`RUSTINE_DEFAULT_SERVER`, `RUSTINE_DIRECTORY_URL` and its keys,
+  `RUSTINE_UPDATE_URL` and its keys): without the last two it never
+  updates itself.
+
 The installer puts `rustine.exe` and its library, `rustine_godot.dll`, in
 place. Games up to 0.26 were built with Bevy, and some with NVIDIA DLSS:
 the installer takes away what those left beside themselves. A game runs
@@ -152,12 +171,14 @@ The server serves its `--download-dir` under `/download/`.
    `<download dir>/linux/`, and once more as
    `linux/rustine-linux-x86_64.tar.gz`; the Android package, signed, to
    `<download dir>/android/`, and once more as
-   `android/rustine-android.apk`.
+   `android/rustine-android.apk`; the companion, signed, beside it, and
+   once more as `android/rustine-companion.apk`.
 2. Write the manifest and sign it:
 
    ```sh
    LINUX_ARCHIVE=dist/rustine-linux-x86_64-0.4.0.tar.gz \
    ANDROID_APK=dist/rustine-android-0.4.0.apk \
+   COMPANION_APK=dist/rustine-companion-0.4.0.apk \
    scripts/make-manifest.sh 0.4.0 dist/rustine-setup-0.4.0.exe \
        https://rustine.example.org/download/windows \
        "Ce qui est nouveau, en une ligne." "What is new, in a line." "Was neu ist, in einer Zeile." > latest.json
@@ -169,7 +190,9 @@ The server serves its `--download-dir` under `/download/`.
    (`…/download/android`). Without `LINUX_ARCHIVE` the release has no
    Linux game, and the download page says the game is built from its
    sources; without `ANDROID_APK`, no Android game, and the page says
-   there is none on this server yet.
+   there is none on this server yet; without `COMPANION_APK`, no
+   companion (`companion-android-arm64` among the manifest's files), and
+   the page says so too.
 
    The notes are what the game shows when it offers the update: in French first,
    then in English and in German. A game reads its own language, and the
@@ -217,15 +240,19 @@ the game lists when it offers the update). The job refuses a release whose notes
 changed since the one before (`scripts/check-release-notes.sh`).
 
 **The tag's pipeline** builds the game for the instance (its installer,
-its Linux archive, and its Android package where the instance makes
-one), tries the installer under Wine, signs the Android package, writes
-and signs the manifest, builds the server's image and pushes it to the project's
+its Linux archive, and its Android package and the companion where the
+instance makes them), tries the installer under Wine, signs the Android
+packages, writes and signs the manifest, builds the server's image and pushes it to the project's
 registry. Then, in this order: the server is started on the new version,
 the installer and the manifest are published (the manifest last), and
 both are asked from outside which version they are. On `main`, `game`,
-`game-android`, `sign-android`, `manifest` and `server-image` can be
-started by hand as a rehearsal: they publish nothing, and the manifest
-and the Android package are signed by keys made for the occasion.
+`game-android`, `companion-android`, `sign-android`, `manifest` and
+`server-image` can be started by hand as a rehearsal: they publish
+nothing, and the manifest and the Android packages are signed by keys
+made for the occasion. Nothing of the checks compiles the companion's
+Kotlin: the job `companion` builds the app on a branch that changed it
+or what builds it (on a runner without Google's SDK it says so and
+builds nothing).
 
 What it takes:
 
@@ -237,9 +264,11 @@ What it takes:
   to the next. The image of the tools (`deploy/ci/Dockerfile`) and the
   server's are built without privileges, by BuildKit; on Docker that
   takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`.
-  For the Android game, the runners also bring Google's SDK and NDK,
-  read-only, at `/opt/android-sdk` (a volume of theirs: never in an
-  image), and keep Gradle's downloads in `/cache/gradle`;
+  For the Android game and the companion, the runners also bring
+  Google's SDK and NDK, read-only, at `/opt/android-sdk` (a volume of
+  theirs: never in an image; with the platform and the build tools the
+  companion asks for, see "Building"), and keep Gradle's downloads in
+  `/cache/gradle`;
 - the variables `INSTANCE_URL` (e.g. `https://rustine.example.org`) and
   `UPDATE_PUBLIC_KEYS` (what `RUSTINE_UPDATE_KEYS` is built with). They
   are not called `RUSTINE_…` on purpose: what the game and the server
@@ -249,8 +278,9 @@ What it takes:
   right to push to `main` and to create `v*` tags, both protected),
   `UPDATE_SECRET_KEY` (a file: the secret key), and for the deployment
   `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (files);
-- for an Android game: `ANDROID_CERT_SHA256`, the SHA-256 of the key's
-  certificate (without it, no Android game is made), and, protected,
+- for an Android game and the companion: `ANDROID_CERT_SHA256`, the
+  SHA-256 of the key's certificate (without it, neither is made), and,
+  protected,
   `ANDROID_KEYSTORE` (a file: the key in base64, `android.p12.b64`
   above, as a variable holds text) and `ANDROID_KEYSTORE_PASSWORD`
   (masked); `ANDROID_KEY_ALIAS` where the key is not named `rustine`.
@@ -275,7 +305,8 @@ machine needs `minisign` and `curl`. The script pulls the image with the
 job's token, which it keeps nowhere, and puts the server back on the
 version before if the new one does not come up. It publishes a game only
 if its manifest is signed by one of `KEYS` and names that very installer,
-and that very Linux archive and Android package when it names them (a
+and that very Linux archive, Android package and companion when it names
+them (a
 script older than one of them publishes the others without it, while
 the manifest names it, and the job `verify` fails: install the new
 script before):
@@ -321,6 +352,12 @@ the player and installs it over the game, only if the same key signed
 both; the game closes as it is replaced, and its player opens it again.
 The first time, Android shows the page where the player allows Rustine
 to install apps, and the game asks them to come back to it.
+
+The companion does the same for itself (`crates/companion`'s
+`update.rs`, `Update.kt`): at its start it asks the manifest for its own
+file (`companion-android-arm64`), through the game's own check, and
+offers the newer app on its first page and on the way to sign in; it
+downloads it, checks it and hands it to Android.
 
 An update can be one the game does not go on without, with no "Later":
 

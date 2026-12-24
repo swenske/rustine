@@ -186,3 +186,19 @@ call_off = "Annuler la sortie"
 call_off_ask = "Annuler « {title} » ?"
 keep = "La garder"
 open = "C'est l'heure : rejoins-la depuis le jeu."
+
+[update]
+available = "Rustine Compagnon {version} est disponible"
+install = "Mettre à jour ({mb} Mo)"
+downloading = "Téléchargement… {percent} %"
+confirm = "Android te demande de confirmer l'installation."
+sources = "Autorise d'abord Rustine Compagnon à installer des applications, puis reviens ici."
+failed = "La mise à jour n'a pas pu être téléchargée. Réessaie plus tard."
+refused = "Android n'a pas installé la mise à jour."
+conflict = "Android refuse cette mise à jour : l'application installée n'est pas signée par la même clé. Désinstalle-la, puis installe la nouvelle depuis la page de téléchargement de ton serveur."
+
+[about]
+title = "À propos"
+free = "Rustine est un logiciel libre, sous licence GPL version 3 ou ultérieure."
+source = "Code source"
+notices = "Licences des composants"

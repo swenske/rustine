@@ -95,6 +95,11 @@ private fun Entry(model: AppModel, title: String?, content: @Composable ColumnSc
                     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
+            // A newer app, which a server may ask for before it lets in.
+            if (model.update != null) {
+                Spacer(Modifier.height(16.dp))
+                Column(Modifier.widthIn(max = 480.dp)) { UpdateCard(model) }
+            }
         }
     }
 }

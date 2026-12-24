@@ -15,7 +15,11 @@
 # debug key (~/.android/debug.keystore, made where there is none), for a
 # trial only: an app signed with another key cannot update it.
 # ANDROID_UNSIGNED=1 leaves it unsigned, for scripts/sign-apk.sh to sign
-# where the release key is, which builds nothing.
+# where the release key is, which builds nothing (`make companion-apk`).
+# NOTICES=FILE puts the notices in it, as THIRD-PARTY-NOTICES.txt, which
+# its page of the profile shows. The Java libraries Gradle resolves for
+# it are those companion/JAVA-LIBRARIES.txt lists for the notices: the
+# build fails where they are no longer those.
 #
 # The app says the workspace's version (Cargo.toml).
 set -eu
@@ -35,6 +39,15 @@ rm -rf "$libraries"
 # shellcheck disable=SC2086 # one word an ABI
 cargo ndk $targets -P 26 -o "$libraries" build --release -p rustine-companion "$@"
 
+# The notices, in the package: what the app is made of and under which
+# licences, as its profile's page shows it.
+assets=companion/app/src/main/assets
+rm -rf "$assets"
+if [ -n "${NOTICES:-}" ]; then
+    mkdir -p "$assets"
+    cp "$NOTICES" "$assets/THIRD-PARTY-NOTICES.txt"
+fi
+
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 # Android's version code is a number that only grows: X.Y.Z as X YYY ZZZ.
 code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
@@ -42,6 +55,20 @@ code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
     "-PrustineVersion=$version" "-PrustineCode=$code" \
     "-PrustineAbis=$(echo "$abis" | tr ' ' ',')" \
     :app:assembleRelease < /dev/null)
+
+# The Java libraries the package holds, as Gradle resolved them: those
+# that JAVA-LIBRARIES.txt lists for the notices, or the build fails.
+listed=companion/JAVA-LIBRARIES.txt
+found=$(mktemp)
+(cd companion && "$gradle" --no-daemon --console=plain -q --offline \
+    :app:javaLibraries < /dev/null) | grep -E '^[a-z][a-zA-Z0-9._-]+:[^: ]+:[^: ]+$' |
+    LC_ALL=C sort -u > "$found"
+if ! grep -v '^#' "$listed" | LC_ALL=C sort | diff - "$found"; then
+    echo "the app's Java libraries are not those of $listed (above: < listed, > found): list them there" >&2
+    rm -f "$found"
+    exit 1
+fi
+rm -f "$found"
 built=companion/app/build/outputs/apk/release/app-release-unsigned.apk
 [ -s "$built" ] || { echo "Gradle did not make $built" >&2; exit 1; }
 rm -rf "$out"

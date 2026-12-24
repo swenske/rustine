@@ -2,7 +2,7 @@
 # Needs Rust with the x86_64-pc-windows-gnu target and mingw-w64 (README,
 # "Build"), and Python 3 for the tests of the route importer;
 # `server-image` needs Docker; the games, Godot and what scripts/game.sh
-# says; `installer` NSIS (makensis) and cargo-about; `icons` rsvg-convert
+# says; the companion, what scripts/companion.sh says; `installer` NSIS (makensis) and cargo-about; `icons` rsvg-convert
 # and icotool.
 
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -19,8 +19,12 @@ LINUX_ARCHIVE := $(DIST)/rustine-linux-x86_64-$(VERSION).tar.gz
 # has signed it.
 ANDROID_UNSIGNED := $(DIST)/rustine-android-$(VERSION)-unsigned.apk
 ANDROID_APK := $(DIST)/rustine-android-$(VERSION).apk
+# The companion, a phone's app, the same way.
+COMPANION := $(shell scripts/companion.sh dir)
+COMPANION_UNSIGNED := $(DIST)/rustine-companion-$(VERSION)-unsigned.apk
+COMPANION_APK := $(DIST)/rustine-companion-$(VERSION).apk
 
-.PHONY: check server-image client-windows client-linux notices installer linux-archive android-apk manifest icons test-installer test-self-update
+.PHONY: check server-image client-windows client-linux notices installer linux-archive android-apk companion-apk manifest icons test-installer test-self-update
 
 # What CLAUDE.md asks of every commit.
 check:
@@ -69,6 +73,10 @@ notices:
 		"On Android, the Java libraries of Android Jetpack and Kotlin, under the Apache License 2.0 (above)" \
 		"================================================================================" >> $(NOTICES)
 	grep -v '^#' crates/godot/android/JAVA-LIBRARIES.txt >> $(NOTICES)
+	printf '\n%s\n%s\n%s\n\n' "================================================================================" \
+		"In the companion, a phone's app, the Java libraries of Android Jetpack, Kotlin and JetBrains, under the Apache License 2.0 (above)" \
+		"================================================================================" >> $(NOTICES)
+	grep -v '^#' companion/JAVA-LIBRARIES.txt >> $(NOTICES)
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \
@@ -94,12 +102,19 @@ android-apk: notices
 	cp $(GAME_ANDROID)/rustine.apk $(ANDROID_UNSIGNED)
 	@ls -l $(ANDROID_UNSIGNED)
 
+# The companion, a phone's app (arm64), with the notices, unsigned:
+# scripts/sign-apk.sh signs it, where the release key is, the game's.
+companion-apk: notices
+	ANDROID_ABIS=arm64-v8a ANDROID_UNSIGNED=1 NOTICES=$(NOTICES) scripts/companion.sh --locked
+	cp $(COMPANION)/rustine-companion.apk $(COMPANION_UNSIGNED)
+	@ls -l $(COMPANION_UNSIGNED)
+
 # The file the download page and the game's updater read. BASE_URL is where
 # the installer will be served from, and the Linux game from beside it
-# (.../download/windows and .../download/linux), and the Android game,
-# where it is signed (.../download/android).
+# (.../download/windows and .../download/linux), and the Android game and
+# the companion, where they are signed (.../download/android).
 manifest: installer linux-archive
-	LINUX_ARCHIVE=$(LINUX_ARCHIVE) ANDROID_APK=$(wildcard $(ANDROID_APK)) NEWS_DIR=release-notes/mail scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
+	LINUX_ARCHIVE=$(LINUX_ARCHIVE) ANDROID_APK=$(wildcard $(ANDROID_APK)) COMPANION_APK=$(wildcard $(COMPANION_APK)) NEWS_DIR=release-notes/mail scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
 	@cat $(DIST)/latest.json
 
 icons:

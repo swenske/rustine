@@ -279,7 +279,10 @@ stays short (Claude Code warns past 150k characters of instructions).
   Kotlin with `t("key")`). No password's proof goes to a server that did
   not prove who it should be. The ride on in the rider's game shows
   there and takes what the Ride's pad would ask (`rustine_net::remote`,
-  which the server relays between an account's own game and phones). `scripts/companion.sh` builds both halves.
+  which the server relays between an account's own game and phones). `scripts/companion.sh` builds both halves
+  (`make companion-apk` a release's, unsigned: the Android game's key
+  signs it, the owner's choice of 2026-12-24); it updates itself as the
+  game on a tablet does, through the game's own check.
   Each part: `docs/crates/companion.md`.
 - `scripts/game.sh` builds the game a release is made of: the library of
   `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through
@@ -309,7 +312,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   scrolls; without the mark that asks a mail reader for an emoji's
   colour picture, U+FE0F, which the game's fonts drew as a little box
   after some: `scripts/make-manifest.sh` leaves it out, and so does
-  `NewsLine::of`; a release that says none has its short notes there). A change to either goes
+  `NewsLine::of`; a release that says none has its short notes there;
+  the companion asks the same manifest for its own file, through
+  `update::check_as` and `fetch_as`, held to the same checks). A change to either goes
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `assets/icon/` holds the logo, and
   `scripts/make-icons.sh` makes the game's icons (`godot/icon.*`) and the
@@ -411,6 +416,9 @@ is to be looked at, not waited out.
 
 Some changes take more, because `make check` cannot see what they touch:
 
+- `companion/` (the app's Kotlin, which nothing of `make check`
+  compiles): `scripts/companion.sh`, and a look at the app in the
+  emulator; the pipeline's job `companion` builds it again.
 - the installer, the updater, `scripts/game.sh`, or what the game is
   exported with (`godot/export_presets.cfg`): `make test-installer` and
   `make test-self-update`. While players may still have 0.26, a change

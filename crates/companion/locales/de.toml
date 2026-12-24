@@ -185,3 +185,19 @@ call_off = "Ausfahrt absagen"
 call_off_ask = "„{title}“ absagen?"
 keep = "Behalten"
 open = "Es ist so weit: Komm im Spiel dazu."
+
+[update]
+available = "Rustine Companion {version} ist da"
+install = "Aktualisieren ({mb} MB)"
+downloading = "Wird heruntergeladen… {percent} %"
+confirm = "Android bittet dich, die Installation zu bestätigen."
+sources = "Erlaube Rustine Companion zuerst, Apps zu installieren, und komm dann hierher zurück."
+failed = "Das Update konnte nicht heruntergeladen werden. Versuch es später noch einmal."
+refused = "Android hat das Update nicht installiert."
+conflict = "Android lehnt dieses Update ab: Die installierte App ist nicht mit demselben Schlüssel signiert. Deinstalliere sie und installiere die neue von der Download-Seite deines Servers."
+
+[about]
+title = "Über die App"
+free = "Rustine ist freie Software unter der GPL, Version 3 oder später."
+source = "Quellcode"
+notices = "Lizenzen der Bestandteile"

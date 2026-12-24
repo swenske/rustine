@@ -27,6 +27,12 @@
       "groupName": "webauthn-rs"
     },
     {
+      "description": "The companion's app (companion/gradle/libs.versions.toml): its libraries move together, and their list for the notices (companion/JAVA-LIBRARIES.txt) is written again from what the job `companion` says it found",
+      "matchManagers": ["gradle"],
+      "groupName": "companion",
+      "semanticCommitType": "fix"
+    },
+    {
       "description": "What the pipeline runs in and with releases nothing",
       "matchManagers": ["gitlabci", "gitlabci-include", "custom.regex"],
       "semanticCommitType": "ci"

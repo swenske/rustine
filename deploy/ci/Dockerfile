@@ -2,7 +2,8 @@
 # What Rustine's checks and its releases are built with (.gitlab-ci.yml):
 # Rust and its Windows and Android targets, the cross toolchains, Godot
 # and its export templates, what makes and tests the installer, a Java
-# for the Android game. Free software only. The Windows game also takes
+# for the Android game, and Gradle for the companion's app. Free software
+# only. The Windows game also takes
 # Microsoft's C runtime and Windows SDK, which cargo-xwin fetches under
 # Microsoft's terms, and the Android game Google's SDK and NDK, under
 # Google's: they are for whoever builds to bring (docs/release.md), and
@@ -39,6 +40,26 @@ RUN base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION
  && touch _sc_ \
  && rm editor.zip templates.tpz
 
+# Gradle, which builds the companion, a phone's app (scripts/companion.sh;
+# the Android game's is Godot's own, which its template fetches), from
+# Gradle's own release, checked against the sum it publishes: a new
+# version takes its sum too (the .sha256 beside the file).
+FROM debian:trixie-slim AS gradle
+# renovate: datasource=gradle-version depName=gradle
+ARG GRADLE_VERSION=9.9.4
+ARG GRADLE_SHA256=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt
+RUN curl -fsSLo gradle.zip "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+ && echo "$GRADLE_SHA256  gradle.zip" | sha256sum -c - \
+ && unzip -q gradle.zip \
+ && mv "gradle-${GRADLE_VERSION}" gradle \
+ && rm gradle.zip
+
 FROM rust:1.100.1-trixie
 
 # cargo-xwin builds for Microsoft's toolchain from Linux, cargo-ndk for
@@ -57,7 +78,8 @@ ARG CARGO_ABOUT_VERSION=0.9.3
 # and llvm-rc, which cargo-xwin drives); the installer, the manifest and
 # its signature; the installer and the game under Wine, without a screen
 # nor a graphics card; the icons; a release on its way to a server; the
-# Android game's Java, built by Godot's Gradle and signed.
+# Android game's Java, built by Godot's Gradle and signed, and the
+# companion's Kotlin, by the Gradle above.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -80,6 +102,8 @@ RUN rustup component add rustfmt clippy \
 
 COPY --from=godot /opt/godot /opt/godot
 RUN ln -s /opt/godot/godot /usr/local/bin/godot
+COPY --from=gradle /opt/gradle /opt/gradle
+RUN ln -s /opt/gradle/bin/gradle /usr/local/bin/gradle
 
 ENV PATH=/usr/lib/llvm-19/bin:$PATH
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64

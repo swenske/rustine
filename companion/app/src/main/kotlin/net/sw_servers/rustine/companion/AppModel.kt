@@ -6,10 +6,13 @@ import androidx.compose.runtime.setValue
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
+import java.io.File
 
 /** Which screen is up. */
 enum class Screen {
@@ -38,6 +41,9 @@ sealed interface Page {
 
     /** A ride with friends to plan. */
     data object NewMeetup : Page
+
+    /** What the app is made of, and under which licences. */
+    data object Notices : Page
 }
 
 /**
@@ -163,8 +169,67 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var pushKinds by mutableStateOf(PushKinds())
         private set
 
+    /** A newer app, where the build's releases have one. */
+    var update by mutableStateOf<Update?>(null)
+        private set
+
+    /** How installing it goes. */
+    var updating by mutableStateOf<Updating>(Updating.No)
+        private set
+
     init {
         start()
+        load { update = ask<Update?>("update_check") }
+    }
+
+    /**
+     * The rider takes the newer app: downloaded and checked by the
+     * library, then handed to Android, which asks them and installs it.
+     * Where Android does not let this app install apps yet, its page for
+     * that first.
+     */
+    fun installUpdate() {
+        val offered = update ?: return
+        if (updating is Updating.Downloading || updating is Updating.Handed) return
+        val context = getApplication<Application>()
+        if (!Installer.allowed(context)) {
+            Installer.askLeave(context)
+            updating = Updating.Said(t("update.sources"))
+            return
+        }
+        updating = Updating.Downloading(0)
+        viewModelScope.launch {
+            val progress = launch {
+                while (true) {
+                    delay(300)
+                    val received = ask<Received>("update_progress").received
+                    if (offered.size > 0) {
+                        updating = Updating.Downloading((received * 100 / offered.size).toInt().coerceIn(0, 100))
+                    }
+                }
+            }
+            try {
+                val fetched = ask<Fetched>("update_fetch")
+                progress.cancel()
+                updating = Updating.Handed
+                withContext(Dispatchers.IO) {
+                    Installer.hand(context, File(fetched.path)) { outcome ->
+                        updating = when (outcome) {
+                            // Their no is no fault: the offer stays as it was.
+                            Installer.Outcome.Aborted -> Updating.No
+                            Installer.Outcome.Conflict -> Updating.Said(t("update.conflict"))
+                            Installer.Outcome.Failed -> Updating.Said(t("update.refused"))
+                        }
+                    }
+                }
+            } catch (failed: Failed) {
+                progress.cancel()
+                updating = Updating.Said(failed.message ?: t("update.refused"))
+            } catch (_: Exception) {
+                progress.cancel()
+                updating = Updating.Said(t("update.refused"))
+            }
+        }
     }
 
     /** Runs [work] unless something runs already; what fails is said. */
@@ -392,6 +457,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 roads = ask("meetup_roads")
                 circle = ask("circle")
             }
+            Page.Notices -> Unit
         }
     }
 

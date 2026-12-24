@@ -313,14 +313,57 @@ fn get_small(agent: &ureq::Agent, url: &str, max: u64) -> Result<Vec<u8>, String
         .map_err(|e| e.to_string())
 }
 
-/// Asks `base` whether there is a newer release.
-fn check_for(base: &str, keys: &[&str], current: Version) -> Result<Option<Offer>, String> {
+/// Asks `base` whether there is a newer release, and what it has for
+/// `platform`.
+fn check_for(
+    base: &str,
+    keys: &[&str],
+    current: Version,
+    platform: &str,
+) -> Result<Option<Offer>, String> {
     let base = base.trim_end_matches('/');
     let agent = agent(base, Duration::from_secs(30));
     let manifest = get_small(&agent, &format!("{base}/{MANIFEST}"), MANIFEST_MAX_BYTES)?;
     let signature = get_small(&agent, &format!("{base}/{MANIFEST}.minisig"), 4096)?;
     let signature = String::from_utf8(signature).map_err(|_| "bad signature".to_string())?;
-    read_manifest(&manifest, &signature, keys, current, PLATFORM, base)
+    read_manifest(&manifest, &signature, keys, current, platform, base)
+}
+
+/// Whether this build was told where its releases are announced, and the
+/// keys that sign them: without them it never updates itself.
+pub fn announced() -> bool {
+    UPDATE_URL.is_some() && UPDATE_KEYS.is_some()
+}
+
+/// For another program of a release than the game (the companion, a
+/// phone's app, `crates/companion`): whether the releases this build was
+/// told of have a version newer than `current`, and its file named
+/// `platform` among the manifest's, asked now on the caller's thread, and
+/// checked as the game's own (signed by a key of this build, the file
+/// served from where the releases are). Nothing where this build was
+/// told of no releases.
+pub fn check_as(platform: &str, current: Version) -> Result<Option<Offer>, String> {
+    let (Some(base), Some(keys)) = (UPDATE_URL, UPDATE_KEYS) else {
+        return Ok(None);
+    };
+    let keys: Vec<&str> = keys.split_whitespace().collect();
+    check_for(base, &keys, current, platform)
+}
+
+/// Downloads the file of such an offer into `dir`, as `name` (never a
+/// name from the manifest), and returns it once its size and SHA-256 are
+/// the manifest's; nothing is left behind otherwise. `progress` gets the
+/// bytes received so far.
+pub fn fetch_as(
+    offer: &Offer,
+    dir: &Path,
+    name: &str,
+    progress: impl Fn(u64),
+) -> Result<PathBuf, String> {
+    let (Some(base), Some(asset)) = (UPDATE_URL, &offer.asset) else {
+        return Err("nothing to download".to_string());
+    };
+    download_to(base.trim_end_matches('/'), asset, &dir.join(name), progress)
 }
 
 /// Downloads an asset into `dir` and returns the file, once its size and
@@ -333,16 +376,28 @@ fn download(
     dir: &Path,
     progress: impl Fn(u64),
 ) -> Result<PathBuf, String> {
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // The name comes from the version, never from the URL.
-    let file = downloaded(dir, version);
+    download_to(base, asset, &downloaded(dir, version), progress)
+}
+
+/// Downloads an asset to `file`, its folder made where it is not: there
+/// once it is the one announced, and nothing left behind otherwise.
+fn download_to(
+    base: &str,
+    asset: &Asset,
+    file: &Path,
+    progress: impl Fn(u64),
+) -> Result<PathBuf, String> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
     let partial = file.with_extension("part");
     let fetched = fetch(base, asset, &partial, progress)
-        .and_then(|()| fs::rename(&partial, &file).map_err(|e| e.to_string()));
+        .and_then(|()| fs::rename(&partial, file).map_err(|e| e.to_string()));
     if fetched.is_err() {
         let _ = fs::remove_file(&partial);
     }
-    fetched.map(|()| file)
+    fetched.map(|()| file.to_path_buf())
 }
 
 /// Where the version downloaded is kept until it is installed: an
@@ -827,7 +882,7 @@ impl Updater {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let keys: Vec<&str> = keys.split_whitespace().collect();
-            let _ = tx.send(Event::Checked(check_for(base, &keys, current)));
+            let _ = tx.send(Event::Checked(check_for(base, &keys, current, PLATFORM)));
         });
         self.events = Some(Mutex::new(rx));
     }
@@ -1358,6 +1413,79 @@ mod tests {
             std::env::temp_dir().join(format!("rustine-update-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn another_program_of_a_release_has_its_own_file() {
+        // The companion, a phone's app: its file among the manifest's,
+        // held to what the game's own is held to.
+        let release = |assets: serde_json::Value| -> Manifest {
+            let mut manifest: Manifest = serde_json::from_slice(MANIFEST_JSON).unwrap();
+            manifest.assets = serde_json::from_value(assets).unwrap();
+            manifest
+        };
+        let file = |url: &str| serde_json::json!({ "url": url, "size": 7_000_000, "sha256": "ab".repeat(32) });
+        let both = serde_json::json!({
+            "android-arm64": file("https://rustine.example.org/download/android/rustine-android-0.4.0.apk"),
+            "companion-android-arm64":
+                file("https://rustine.example.org/download/android/rustine-companion-0.4.0.apk"),
+        });
+        let current = Version::new(0, 3, 0);
+        let offer = offer_of(
+            release(both.clone()),
+            current,
+            "companion-android-arm64",
+            BASE,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            offer
+                .asset
+                .unwrap()
+                .url
+                .ends_with("/rustine-companion-0.4.0.apk")
+        );
+        // Never the game's in its place, on a release without it: a
+        // newer version, and nothing to install it from.
+        let game_only = serde_json::json!({ "android-arm64": both["android-arm64"] });
+        let offer = offer_of(release(game_only), current, "companion-android-arm64", BASE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.asset, None);
+        // Nor one from elsewhere.
+        let elsewhere = serde_json::json!({
+            "companion-android-arm64": file("https://example.net/rustine-companion-0.4.0.apk"),
+        });
+        assert!(offer_of(release(elsewhere), current, "companion-android-arm64", BASE).is_err());
+        // Downloaded under the name its program gives, wherever it came
+        // from, and only when it is the file announced.
+        const BODY: &[u8] = b"PK: not really a package, but bytes all the same";
+        let dir = temp_dir("companion");
+        let base = serve_once(BODY);
+        let asset = Asset {
+            url: format!("{base}/android/rustine-companion-0.4.0.apk"),
+            size: BODY.len() as u64,
+            sha256: sha256_hex(BODY),
+        };
+        let to = dir.join("updates").join("rustine-companion.apk");
+        let kept = download_to(&base, &asset, &to, |_| {}).unwrap();
+        assert_eq!(kept, to);
+        assert_eq!(fs::read(&to).unwrap(), BODY);
+        let base = serve_once(BODY);
+        let other = Asset {
+            sha256: sha256_hex(b"something else"),
+            url: format!("{base}/android/rustine-companion-0.4.0.apk"),
+            ..asset
+        };
+        let again = dir.join("updates").join("again.apk");
+        assert!(download_to(&base, &other, &again, |_| {}).is_err());
+        assert_eq!(fs::read_dir(dir.join("updates")).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+        // A build told of no releases asks nothing.
+        if !announced() {
+            assert_eq!(check_as("companion-android-arm64", current), Ok(None));
+        }
     }
 
     #[test]

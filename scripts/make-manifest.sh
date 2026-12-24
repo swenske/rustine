@@ -29,6 +29,10 @@
 # ANDROID_APK=FILE adds the Android game, signed (make android-apk, then
 # scripts/sign-apk.sh), served from beside it too (.../download/android):
 # games on Android download it and hand it to Android, which installs it.
+#
+# COMPANION_APK=FILE adds the companion, a phone's app, signed (make
+# companion-apk, then scripts/sign-apk.sh), served from the same place:
+# it updates itself the same way.
 set -eu
 version=${1:?usage: make-manifest.sh VERSION INSTALLER BASE_URL [NOTES [NOTES_EN [NOTES_DE]]]}
 installer=${2:?the installer file}
@@ -38,8 +42,9 @@ notes_en=${5:-}
 notes_de=${6:-}
 linux=${LINUX_ARCHIVE:-}
 android=${ANDROID_APK:-}
+companion=${COMPANION_APK:-}
 published=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-VERSION=$version INSTALLER=$installer LINUX=$linux ANDROID=$android BASE=${base%/} NOTES=$notes \
+VERSION=$version INSTALLER=$installer LINUX=$linux ANDROID=$android COMPANION=$companion BASE=${base%/} NOTES=$notes \
 NOTES_EN=$notes_en NOTES_DE=$notes_de MIN_VERSION=${RUSTINE_MIN_VERSION:-} \
 NEWS_DIR=${NEWS_DIR:-} \
 PUBLISHED=$published python3 - <<'PY'
@@ -81,6 +86,8 @@ if e["LINUX"]:
     assets["linux-x86_64"] = asset(e["LINUX"], e["BASE"].rsplit("/", 1)[0] + "/linux")
 if e["ANDROID"]:
     assets["android-arm64"] = asset(e["ANDROID"], e["BASE"].rsplit("/", 1)[0] + "/android")
+if e["COMPANION"]:
+    assets["companion-android-arm64"] = asset(e["COMPANION"], e["BASE"].rsplit("/", 1)[0] + "/android")
 print(json.dumps({
     "app": "rustine",
     "channel": "stable",

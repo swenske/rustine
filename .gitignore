@@ -12,8 +12,9 @@ compose.override.yaml
 # Python leaves these behind.
 __pycache__/
 # What scripts/companion.sh makes: the library the Android app loads,
-# and Gradle's own.
+# the notices it packs, and Gradle's own.
 /companion/app/src/main/jniLibs/
+/companion/app/src/main/assets/
 /companion/app/build/
 /companion/build/
 /companion/.gradle/

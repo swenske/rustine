@@ -45,6 +45,7 @@ fun HomeTab(model: AppModel, user: User) {
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
     )
+    UpdateCard(model)
     val requests = model.circle.requests
     if (requests.isNotEmpty()) {
         Requests(model, requests)

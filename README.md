@@ -20,6 +20,11 @@ friends, and send your rides to Strava.
   administrator with a one-time setup code, the others asked for by their
   owners, with an e-mail address to verify and the administrator's
   approval; and the website the game is downloaded from;
+- **the companion** (« Rustine Compagnon », an Android app for the
+  rider's phone, from the same download page): their rides, the riders
+  they follow, notifications only their phone can read, rides with
+  friends agreed on beforehand, and the remote of the ride on in their
+  game;
 - **`rustine-hub`**, a command-line tool that finds the controllers, trainers
   and sensors around the bike and records what they send.
 
@@ -81,7 +86,8 @@ installer into `dist/` (it needs Godot's export templates, cargo-xwin,
 NSIS's `makensis`, and [cargo-about](https://github.com/EmbarkStudios/cargo-about)
 for the notices of third-party licences it ships), `make linux-archive`
 the Linux game, `make android-apk` the Android game (with Google's SDK
-and NDK). [docs/release.md](docs/release.md) tells how a release is
+and NDK), `make companion-apk` the companion (`scripts/companion.sh`:
+the same SDK, and Gradle). [docs/release.md](docs/release.md) tells how a release is
 built, signed and published so that the game updates itself from your
 server.
 
@@ -466,8 +472,10 @@ the trainer answers is shown, and recorded as `dump` records
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval
    *(done)*, from the game or the website, and a directory of servers
-   to choose from, a rider you dress yourself, and the riders of a server
-   seeing each other on the track *(done)*; next, drafting.
+   to choose from, a rider you dress yourself, the riders of a server
+   seeing each other on the track, rides agreed on beforehand, off
+   together at their hour and kept together where their host says, and
+   a companion app on the phone *(done)*; next, drafting.
 7. **Training** *(started)*: structured sessions, scored at the end, the
    trainer holding the power asked (ERG), plans over several weeks,
    sessions imported from files, a ramp test, a road made for each

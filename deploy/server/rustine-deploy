@@ -13,9 +13,9 @@
 # and kept nowhere; without one, the image has to be public.
 #
 # `game` takes rustine-setup-<version>.exe, THIRD-PARTY-NOTICES.txt,
-# latest.json and latest.json.minisig, with rustine-linux-x86_64-<version>.tar.gz
-# and rustine-android-<version>.apk when the manifest names them, and
-# publishes them in the order
+# latest.json and latest.json.minisig, with rustine-linux-x86_64-<version>.tar.gz,
+# rustine-android-<version>.apk and rustine-companion-<version>.apk when
+# the manifest names them, and publishes them in the order
 # docs/release.md gives (the manifest last) - only if the manifest is
 # signed by one of the keys this machine was told, names that version and
 # those very files. A stolen deployment key publishes nothing of its own.
@@ -135,7 +135,8 @@ game)
     # directory it is served from, its file, and the name that never
     # changes, which the download page falls back on.
     others="linux:rustine-linux-x86_64-$version.tar.gz:rustine-linux-x86_64.tar.gz
-android:rustine-android-$version.apk:rustine-android.apk"
+android:rustine-android-$version.apk:rustine-android.apk
+android:rustine-companion-$version.apk:rustine-companion.apk"
     download=$DIR/download
     mkdir -p "$download/windows" "$download/linux" "$download/android"
     # Beside where it goes, so that putting it in place is one rename.
@@ -174,8 +175,8 @@ android:rustine-android-$version.apk:rustine-android.apk"
         { echo "the manifest is that of another installer" >&2; exit 1; }
     grep -q "/$installer\"" "$incoming/latest.json" ||
         { echo "the manifest does not name $installer" >&2; exit 1; }
-    # The Linux game and the Android game: published when the manifest
-    # names them, and then only those very ones.
+    # The Linux game, the Android game and the companion: published when
+    # the manifest names them, and then only those very ones.
     published=
     for other in $others; do
         dir=$(echo "$other" | cut -d : -f 1)
@@ -219,6 +220,9 @@ android:rustine-android-$version.apk:rustine-android.apk"
         while read -r old; do rm -f "$old"; done
     # shellcheck disable=SC2012 # the same
     ls -t "$download"/android/rustine-android-[0-9]*.apk 2>/dev/null | tail -n +$((KEEP + 1)) |
+        while read -r old; do rm -f "$old"; done
+    # shellcheck disable=SC2012 # the same
+    ls -t "$download"/android/rustine-companion-[0-9]*.apk 2>/dev/null | tail -n +$((KEEP + 1)) |
         while read -r old; do rm -f "$old"; done
     echo "the game $version is published"
     ;;

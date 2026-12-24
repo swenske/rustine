@@ -185,3 +185,19 @@ call_off = "Call the ride off"
 call_off_ask = "Call “{title}” off?"
 keep = "Keep it"
 open = "It is time: join it from the game."
+
+[update]
+available = "Rustine Companion {version} is out"
+install = "Update ({mb} MB)"
+downloading = "Downloading… {percent}%"
+confirm = "Android asks you to confirm the installation."
+sources = "First allow Rustine Companion to install apps, then come back here."
+failed = "The update could not be downloaded. Try again later."
+refused = "Android did not install the update."
+conflict = "Android refuses this update: the app installed is not signed with the same key. Uninstall it, then install the new one from your server's download page."
+
+[about]
+title = "About"
+free = "Rustine is free software, under the GPL version 3 or later."
+source = "Source code"
+notices = "Licences of its parts"

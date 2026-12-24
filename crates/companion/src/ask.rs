@@ -30,7 +30,7 @@ use tracing::{info, warn};
 
 use crate::session::{self, Second};
 use crate::texts::{self, t, tr};
-use crate::{places, push, remote, views};
+use crate::{places, push, remote, update, views};
 
 /// What the app asks.
 #[derive(Deserialize)]
@@ -187,6 +187,12 @@ pub enum Ask {
     MeetupCallOff {
         id: i64,
     },
+    /// Whether a newer app is out (`update.rs`).
+    UpdateCheck,
+    /// Downloads it: where it is, for Android to install.
+    UpdateFetch,
+    /// How much of it has come.
+    UpdateProgress,
 }
 
 impl Ask {
@@ -235,6 +241,9 @@ impl Ask {
             Self::MeetupNew { .. } => "meetup_new",
             Self::MeetupAnswer { .. } => "meetup_answer",
             Self::MeetupCallOff { .. } => "meetup_call_off",
+            Self::UpdateCheck => "update_check",
+            Self::UpdateFetch => "update_fetch",
+            Self::UpdateProgress => "update_progress",
         }
     }
 }
@@ -489,6 +498,13 @@ impl Ask {
             Self::MeetupCallOff { id } => {
                 signed(|client, token| client.call_off_meetup(token, id)).map(|()| Value::Null)
             }
+            Self::UpdateCheck => Ok(update::check()),
+            Self::UpdateFetch => update::fetch().map_err(|why| {
+                // Why, in the log; to the rider, that it did not come.
+                warn!("update: not downloaded: {why}");
+                Failure::of(Kind::Network, t("update.failed"))
+            }),
+            Self::UpdateProgress => Ok(update::received()),
         }
     }
 }
@@ -503,6 +519,13 @@ fn start() -> Value {
             // Whether there is a directory to choose a server from.
             "directory": DIRECTORY.is_some(),
             "version": env!("CARGO_PKG_VERSION"),
+            // Where the source of exactly this version is, as the
+            // licence asks.
+            "source": concat!(
+                env!("CARGO_PKG_REPOSITORY"),
+                "/-/tree/v",
+                env!("CARGO_PKG_VERSION")
+            ),
         })
     })
 }

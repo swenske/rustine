@@ -1,1 +1,2 @@
-Fixed: power cables through houses, cars on greenways, and bridges and junctions that did not meet their road.
+New: Rustine Companion, an app for Android phones (Download page): your rides, your community, notifications, and the game's remote while you ride.
+Rides with friends: plan one from the companion, join it from the game's home page, and everyone sets off together, staying together if you wish.

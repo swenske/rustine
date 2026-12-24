@@ -156,7 +156,39 @@ scripts:
   image: koalaman/shellcheck-alpine:v0.12.0
   script:
     - shellcheck deploy/server/rustine-deploy deploy/server/test-deploy.sh scripts/set-version.sh scripts/check-release-notes.sh
-        scripts/game.sh scripts/make-manifest.sh scripts/sign-apk.sh
+        scripts/game.sh scripts/companion.sh scripts/make-manifest.sh scripts/sign-apk.sh
+
+# The companion, a phone's app, built where it or what builds it changed:
+# nothing else compiles its Kotlin, nor holds its Java libraries to their
+# list. With Google's SDK and NDK, which the runner brings as for the
+# Android game; on a runner without them it says so and builds nothing.
+companion:
+  extends: .cargo
+  stage: check
+  variables:
+    ANDROID_HOME: /opt/android-sdk
+    GRADLE_USER_HOME: /cache/gradle
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      changes: &companion
+        - companion/**/*
+        - crates/companion/**/*
+        - scripts/companion.sh
+        - deploy/ci/Dockerfile
+    - if: $CI_COMMIT_REF_PROTECTED != "true"
+      changes:
+        compare_to: refs/heads/main
+        paths: *companion
+  script:
+    - |
+      if [ ! -d "$ANDROID_HOME/ndk" ]; then
+        echo "no Android SDK on this runner: the companion is not built"
+        exit 0
+      fi
+    - export ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+    - ANDROID_ABIS=arm64-v8a scripts/companion.sh --locked
 
 # The installer and the game that updates itself, under Wine, where one of
 # them changed, or what decides how the game starts (what it draws with,
@@ -240,8 +272,9 @@ game:
       - dist/rustine-linux-x86_64-*.tar.gz
       - dist/THIRD-PARTY-NOTICES.txt
 
-# The Android game, for an instance that releases one: the variable
-# ANDROID_CERT_SHA256 (the SHA-256 of its certificate) says so. Built
+# The Android game and the companion, a phone's app, for an instance that
+# releases them: the variable ANDROID_CERT_SHA256 (the SHA-256 of its
+# certificate) says so. Built
 # with Google's SDK and NDK, which the runner brings (/opt/android-sdk),
 # as Microsoft's: never in an image.
 .android:
@@ -265,6 +298,20 @@ game-android:
     expire_in: 4 weeks
     paths:
       - dist/rustine-android-*-unsigned.apk
+
+# The companion, a phone's app (arm64), unsigned: signed apart with the
+# Android game, where the key is.
+companion-android:
+  extends: [.cargo, .android]
+  stage: build
+  script:
+    - !reference [.instance, script]
+    - export ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+    - make companion-apk
+  artifacts:
+    expire_in: 4 weeks
+    paths:
+      - dist/rustine-companion-*-unsigned.apk
 
 # The server's image: <version> and latest for a tag, edge for a rehearsal.
 server-image:
@@ -299,7 +346,10 @@ manifest:
     - |
       android="dist/rustine-android-$version.apk"
       [ -f "$android" ] || android=
-      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" ANDROID_APK="$android" NEWS_DIR=release-notes/mail \
+      companion="dist/rustine-companion-$version.apk"
+      [ -f "$companion" ] || companion=
+      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" ANDROID_APK="$android" COMPANION_APK="$companion" \
+      NEWS_DIR=release-notes/mail \
       scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
         "$INSTANCE_URL/download/windows" \
         "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
@@ -327,16 +377,17 @@ manifest:
       - dist/latest.json
       - dist/latest.json.minisig
 
-# The Android game signed with the release key (protected:
-# ANDROID_KEYSTORE, a file, and ANDROID_KEYSTORE_PASSWORD), and checked
-# against ANDROID_CERT_SHA256: Android installs an update only over a game
-# signed with the same key. Nothing is compiled where the key is. A
-# rehearsal signs with a key of its own, made here and thrown away.
+# The Android game and the companion signed with the release key
+# (protected: ANDROID_KEYSTORE, a file, and ANDROID_KEYSTORE_PASSWORD),
+# and checked against ANDROID_CERT_SHA256: Android installs an update only
+# over an app signed with the same key. Nothing is compiled where the key
+# is. A rehearsal signs with a key of its own, made here and thrown away.
 sign-android:
   extends: .android
   stage: sign
   needs:
     - game-android
+    - companion-android
   script:
     - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
     # A variable holds text: the key is in it in base64, made a file here
@@ -352,13 +403,16 @@ sign-android:
       fi
       [ -n "${ANDROID_KEYSTORE:-}" ] || { echo "ANDROID_KEYSTORE is not set: nothing to sign with"; exit 1; }
       (umask 077 && base64 -d "$ANDROID_KEYSTORE" > release.p12)
-      ANDROID_KEYSTORE=release.p12 scripts/sign-apk.sh \
-        "dist/rustine-android-$version-unsigned.apk" "dist/rustine-android-$version.apk"
-      rm "dist/rustine-android-$version-unsigned.apk"
+      for app in android companion; do
+        ANDROID_KEYSTORE=release.p12 scripts/sign-apk.sh \
+          "dist/rustine-$app-$version-unsigned.apk" "dist/rustine-$app-$version.apk"
+        rm "dist/rustine-$app-$version-unsigned.apk"
+      done
   artifacts:
     expire_in: 4 weeks
     paths:
       - dist/rustine-android-*.apk
+      - dist/rustine-companion-*.apk
 
 # ---- deploy, publish, verify
 
@@ -425,8 +479,11 @@ publish-game:
     - |
       android="rustine-android-$version.apk"
       [ -f "dist/$android" ] || android=
+      companion="rustine-companion-$version.apk"
+      [ -f "dist/$companion" ] || companion=
       tar -C dist -cf - "rustine-setup-$version.exe" "rustine-linux-x86_64-$version.tar.gz" \
-          THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig ${android:+"$android"} |
+          THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig ${android:+"$android"} \
+          ${companion:+"$companion"} |
         ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "game $version"
 
 # What players and games now get, asked from outside.
@@ -448,4 +505,7 @@ verify:
       curl -fsSI "$INSTANCE_URL/download/linux/rustine-linux-x86_64-$version.tar.gz" | head -n 1
       if curl -fsS "$INSTANCE_URL/download/latest.json" | grep -q '"android-arm64"'; then
         curl -fsSI "$INSTANCE_URL/download/android/rustine-android-$version.apk" | head -n 1
+      fi
+      if curl -fsS "$INSTANCE_URL/download/latest.json" | grep -q '"companion-android-arm64"'; then
+        curl -fsSI "$INSTANCE_URL/download/android/rustine-companion-$version.apk" | head -n 1
       fi

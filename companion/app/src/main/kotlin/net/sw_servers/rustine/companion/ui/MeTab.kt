@@ -86,11 +86,7 @@ fun MeTab(model: AppModel, user: User) {
     OutlinedButton({ leaving = true }, Modifier.fillMaxWidth(), enabled = !model.busy) {
         Text(t("me.sign_out"))
     }
-    Text(
-        tr("me.version", "version" to model.started.version),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    About(model)
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },

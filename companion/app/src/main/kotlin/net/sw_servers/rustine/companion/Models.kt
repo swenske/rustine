@@ -17,6 +17,8 @@ data class Started(
     /** Whether there is a directory to choose a server from. */
     val directory: Boolean = false,
     val version: String = "",
+    /** Where the source of exactly this version is. */
+    val source: String? = null,
 )
 
 /** A server of the directory. */
@@ -319,3 +321,26 @@ data class Meetup(
 /** A road a meetup may be on: its room, its name, and none for the track. */
 @Serializable
 data class Road(val room: String, val name: String, val route: String? = null)
+
+/** A newer app, as the build's releases announce it. */
+@Serializable
+data class Update(val version: String, val notes: String = "", val size: Long = 0)
+
+/** Where a newer app was downloaded to, and how much of it has come. */
+@Serializable
+data class Fetched(val path: String)
+
+@Serializable
+data class Received(val received: Long = 0)
+
+/** How installing a newer app goes. */
+sealed interface Updating {
+    data object No : Updating
+    data class Downloading(val percent: Int) : Updating
+
+    /** Android has it, and asks the rider. */
+    data object Handed : Updating
+
+    /** It did not go through: why, for the rider. */
+    data class Said(val text: String) : Updating
+}

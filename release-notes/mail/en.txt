@@ -1,2 +1,7 @@
-🛠️ An API key can now read the proposed routes and download their tracks.
-🔧 Fixed: power cables through houses, cars on greenways, bridges and junctions that did not meet their road.
+📱 Rustine Companion: an app for Android phones, from the Download page.
+👥 Your rides, your community and your achievements in your pocket.
+🎮 While you ride, the phone is the game's remote: live figures, gears, camera, signs, photo.
+🔒 Notifications, if you wish, which only your phone can read.
+📅 Rides with friends: plan one from the companion, join it from the game's home page, all off together at its hour.
+🚴 “Stay together”: an elastic keeps the group as one; its times do not count on the boards.
+📖 The website's guide explains the companion.

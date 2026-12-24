@@ -163,8 +163,12 @@ stays on while a ride shows, and what came of an ask is said over the
 page, which does not move under the finger), their own page (their
 card, what there is to achieve). A pull down reads a page again; the gesture
 back closes what is opened over the tabs. The app opens no address but
-the server's own pages and a rider's page at Strava
-(`https://www.strava.com/athletes/…`). Its colours are the website's
+the server's own pages, a rider's page at Strava
+(`https://www.strava.com/athletes/…`) and the source of its own version
+(the Profile's « À propos », `ui/About.kt`: that it is free software,
+where its source is, `start`'s `source`, and what it is made of, the
+release's notices read from the package a line at a time, where a
+release packed them). Its colours are the website's
 (`ui/Theme.kt`), the same inks at night; its few icons are drawn in
 `ui/Icons.kt`, no library of icons comes with it.
 
@@ -182,3 +186,37 @@ library opens and words it, and Android shows it, in a channel a kind
 Nothing is subscribed before the rider said yes on that phone, Android
 asking its own leave to show notifications the first time; a phone
 without that push service is told so, and gets none.
+
+Its own updates (`update.rs`, `Update.kt`, `ui/About.kt`'s
+`UpdateCard`): a release carries the companion beside the game
+(`companion-android-arm64` among the manifest's files,
+`scripts/make-manifest.sh`), and the app asks for it at its start as
+the game asks for its own, through the game's check
+(`rustine_game::update::check_as` and `fetch_as`: the manifest signed
+by a key the build was told, a strictly newer version, the file served
+from where the releases are, its size and SHA-256 the manifest's). A
+newer app shows on the first page and on the way to sign in (a server
+may ask for it before it lets in): its version, what is new in a few
+words in the app's language, a button. The library downloads it
+(`update_fetch`, the bytes come so far asked meanwhile,
+`update_progress`) into the app's cache, under a name of its own, and
+Kotlin hands it to Android (`Installer`: its `PackageInstaller`, as the
+game on a tablet does), which asks the rider and installs it over the
+app, only if the same key signed both; the first time, Android's page
+where the rider allows the app to install apps. A rider's no leaves
+the offer as it was; a build told of no releases (a trial's) asks
+nothing.
+
+## Building it
+
+`scripts/companion.sh` builds both halves: the library for the ABIs
+asked (cargo-ndk), then the app around it (Gradle), signed with
+Android's debug key for a trial, or left unsigned for
+`scripts/sign-apk.sh` (`make companion-apk`, a release's: arm64 alone,
+the notices packed as `THIRD-PARTY-NOTICES.txt`). The Java libraries
+Gradle resolves for the package (`:app:javaLibraries`) are those
+`companion/JAVA-LIBRARIES.txt` lists, which `make notices` adds to the
+notices: the build fails where they are no longer those. The pipeline
+builds it where it changed (`companion`), and for a release
+(`companion-android`, signed with the Android game by `sign-android`,
+published beside it by `rustine-deploy`): `docs/release.md`.

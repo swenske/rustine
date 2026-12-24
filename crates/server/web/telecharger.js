@@ -1,6 +1,8 @@
 // Fills the download page from the release manifest, /download/latest.json:
-// the Windows installer, and the Linux and Android games when the release
-// has them. On an Android device, Android's comes first.
+// the Windows installer, and the Linux and Android games and the
+// companion, a phone's app, when the release has them. On an Android
+// device, Android's come first: the game on a tablet, the companion on a
+// phone.
 // Without it (no release yet, or no JavaScript) the page keeps its default
 // text and link.
 "use strict";
@@ -19,9 +21,10 @@ function assetOf(release, platform) {
 }
 
 // Its button and what it is: the version, the size, the date, the hash.
-function showAsset(release, asset, link, details) {
+function showAsset(release, asset, link, details, companion) {
   link.href = asset.path;
-  link.textContent = t("download.button", { version: release.version, size: megabytes(asset.size) });
+  const said = { version: release.version, size: megabytes(asset.size) };
+  link.textContent = companion ? t("download.button_companion", said) : t("download.button", said);
   const date = new Date(release.published_at);
   const hash = asset.sha256;
   details.textContent = isNaN(date)
@@ -66,13 +69,26 @@ async function showRelease() {
     document.getElementById("android-none").hidden = true;
     document.getElementById("android-notes").hidden = false;
   }
+
+  const companion = assetOf(release, "companion-android-arm64");
+  if (companion) {
+    showAsset(release, companion, document.getElementById("companion-apk"),
+      document.getElementById("companion-details"), true);
+    document.getElementById("companion-none").hidden = true;
+    document.getElementById("companion-notes").hidden = false;
+  }
 }
 
-// Whoever visits from a tablet sees its game first.
+// Whoever visits from a tablet sees its game first, and from a phone
+// (Chrome says "Mobile" there, and not on a tablet) the companion before
+// it.
 if (/Android/i.test(navigator.userAgent)) {
   const android = document.getElementById("android");
   const windows = document.getElementById("windows");
   windows.parentNode.insertBefore(android, windows);
+  if (/Mobile/i.test(navigator.userAgent)) {
+    android.parentNode.insertBefore(document.getElementById("companion"), android);
+  }
 }
 
 showRelease().catch(() => {});

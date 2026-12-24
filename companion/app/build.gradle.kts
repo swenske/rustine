@@ -82,3 +82,25 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 }
+
+// The libraries the package holds, as Gradle resolved them, one a line
+// (group:name:version): what companion/JAVA-LIBRARIES.txt lists for the
+// notices, which scripts/companion.sh holds the build to. A platform (a
+// list of versions that go together, the Compose BOM) is no library.
+tasks.register("javaLibraries") {
+    val root = configurations.named("releaseRuntimeClasspath")
+        .flatMap { it.incoming.resolutionResult.rootComponent }
+    doLast {
+        val found = sortedSetOf<String>()
+        fun walk(component: ResolvedComponentResult) {
+            for (dependency in component.dependencies) {
+                if (dependency !is ResolvedDependencyResult || dependency.isConstraint) continue
+                val selected = dependency.selected
+                val id = selected.id as? ModuleComponentIdentifier ?: continue
+                if (found.add("${id.group}:${id.module}:${id.version}")) walk(selected)
+            }
+        }
+        walk(root.get())
+        found.filterNot { it.split(":")[1].endsWith("-bom") }.forEach(::println)
+    }
+}

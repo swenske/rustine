@@ -1,2 +1,7 @@
-🛠️ Ein API-Schlüssel kann jetzt die vorgeschlagenen Strecken lesen und ihre Tracks herunterladen.
-🔧 Behoben: Stromkabel durch Häuser, Autos auf Radwegen, Brücken und Kreuzungen, die nicht an ihre Straße anschlossen.
+📱 Rustine Companion: eine App für Android-Telefone, von der Download-Seite.
+👥 Deine Fahrten, deine Community und deine Erfolge in der Tasche.
+🎮 Während der Fahrt ist das Telefon die Fernbedienung des Spiels: Live-Werte, Gänge, Kamera, Zeichen, Foto.
+🔒 Benachrichtigungen, wenn du möchtest, die nur dein Telefon lesen kann.
+📅 Ausfahrten mit Freunden: Plane eine im Companion, tritt ihr von der Startseite des Spiels aus bei, gemeinsamer Start zur vereinbarten Zeit.
+🚴 „Zusammenbleiben“: Ein Gummiband hält die Gruppe zusammen; ihre Zeiten zählen nicht für die Ranglisten.
+📖 Der Leitfaden der Website erklärt den Companion.

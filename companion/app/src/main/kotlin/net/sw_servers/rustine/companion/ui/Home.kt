@@ -75,6 +75,7 @@ fun Home(model: AppModel) {
                         is Page.OfRider -> model.card?.name.orEmpty()
                         Page.Achieved -> t("me.achievements")
                         Page.NewMeetup -> t("meetups.new")
+                        Page.Notices -> t("about.notices")
                         null -> when (model.tab) {
                             Tab.Home -> null
                             Tab.Rides -> t("tabs.rides")
@@ -116,6 +117,11 @@ fun Home(model: AppModel) {
             }
         },
     ) { inner ->
+        // A long text scrolls by itself, a line at a time.
+        if (page == Page.Notices) {
+            NoticesPage(Modifier.padding(inner))
+            return@Scaffold
+        }
         PullToRefreshBox(
             isRefreshing = model.refreshing,
             onRefresh = { model.refresh(pulled = true) },
@@ -130,6 +136,7 @@ fun Home(model: AppModel) {
                     is Page.OfRider -> RiderPage(model)
                     Page.Achieved -> AchievedPage(model)
                     Page.NewMeetup -> NewMeetupPage(model)
+                    Page.Notices -> Unit
                     null -> when (model.tab) {
                         Tab.Home -> HomeTab(model, user)
                         Tab.Rides -> RidesTab(model)

@@ -17,6 +17,7 @@ pub mod push;
 pub mod remote;
 pub mod session;
 pub mod texts;
+pub mod update;
 pub mod views;
 
 #[cfg(target_os = "android")]
