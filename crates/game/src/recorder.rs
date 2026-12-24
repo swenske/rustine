@@ -675,6 +675,7 @@ impl Recorder {
     pub fn together(&mut self) {
         if let Some(ride) = &mut self.ride {
             ride.head.together = true;
+            info!("the ride is one whose riders stay together: it makes no time on a board");
         }
     }
 
