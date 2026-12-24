@@ -224,6 +224,7 @@ mod tests {
             };
             let id = format!("{n:032x}");
             NewActivity {
+                together: false,
                 workout: None,
                 souvenirs: Vec::new(),
                 climbs: Vec::new(),

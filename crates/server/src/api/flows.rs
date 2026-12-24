@@ -1394,6 +1394,7 @@ async fn a_cookie_only_opens_the_track_to_this_sites_pages() {
 pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
+        together: false,
         workout: None,
         souvenirs: Vec::new(),
         climbs: Vec::new(),

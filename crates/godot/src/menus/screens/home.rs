@@ -257,6 +257,61 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         b.add_child(&panel);
     }
 
+    // The rides with friends to come: when, where, who asks, and what
+    // the player may do about each now.
+    if rustine_game::meetup::listed(&m.people.meetups)
+        .next()
+        .is_some()
+    {
+        use rustine_game::join::Place;
+        use rustine_game::meetup::{Offer, about, listed, offer, place_of, when};
+        let (panel, mut inside) = card(8);
+        heading(&mut inside, t("home.meetups"));
+        for meetup in listed(&m.people.meetups) {
+            let here = place_of(meetup, context.found) != Place::Elsewhere;
+            let mut one = row();
+            one.add_theme_constant_override("separation", 14);
+            let mut title = strong(&meetup.title, 19, TEXT);
+            title.set_custom_minimum_size(Vector2::new(260.0, 0.0));
+            title.set_clip_text(true);
+            one.add_child(&title);
+            one.add_child(&word(&when(meetup), 17, TEXT));
+            let mut words = word(&about(meetup), 17, SOFT);
+            words.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            words.set_clip_text(true);
+            one.add_child(&words);
+            if meetup.together {
+                one.add_child(&word(t("home.meetup_together"), 15, ACCENT));
+            }
+            let pressed = |caption: &str, action: Action, key: &str| {
+                let mut b = to_all(caption, actions, action);
+                b.set_custom_minimum_size(Vector2::new(180.0, 0.0));
+                super::super::ui::keyed(b, &format!("meetup {key} {}", meetup.id))
+            };
+            match offer(meetup, here, context.now) {
+                Offer::Answer => {
+                    one.add_child(&pressed(
+                        t("home.meetup_yes"),
+                        Action::MeetupAnswer(meetup.id, true),
+                        "yes",
+                    ));
+                    one.add_child(&pressed(
+                        t("home.meetup_no"),
+                        Action::MeetupAnswer(meetup.id, false),
+                        "no",
+                    ));
+                }
+                Offer::Go => {
+                    one.add_child(&pressed(t("home.join"), Action::MeetupGo(meetup.id), "go"))
+                }
+                Offer::Going => one.add_child(&word(t("home.meetup_going"), 17, SOFT)),
+                Offer::Missing => one.add_child(&word(t("home.meetup_missing"), 17, SOFT)),
+            }
+            inside.add_child(&one);
+        }
+        b.add_child(&panel);
+    }
+
     // A few routes, the last ridden first.
     if !context.found.is_empty() {
         let mut head = row();

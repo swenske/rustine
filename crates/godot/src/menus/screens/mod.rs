@@ -351,6 +351,11 @@ impl Context<'_> {
         if m.screen == Screen::Menu {
             // Who rides now, as the home page lists them.
             s += &format!("|{:?}", m.people.riding);
+            // The rides with friends to come, and what each offers now:
+            // the way there shows as its hour comes.
+            for meetup in rustine_game::meetup::listed(&m.people.meetups) {
+                s += &format!("|{meetup:?}{}", meetup.open(rustine_game::clock::now()));
+            }
         }
         if matches!(m.screen, Screen::Menu | Screen::Routes) {
             s += &format!(

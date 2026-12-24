@@ -551,6 +551,11 @@ pub struct NewActivity {
     /// samples ([`SessionResult`]); one before 0.76 lets it go.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workout: Option<rustine_workout::WorkoutRun>,
+    /// Ridden with friends who stayed together (`crate::meetups`): each
+    /// game drew its rider towards the others, whatever their legs, so
+    /// the ride makes no time on a board.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
 }
 
 /// A climb of a route: from its foot to its top, metres along the road
@@ -1067,6 +1072,7 @@ mod tests {
     #[test]
     fn rides_on_the_wire() {
         let new = NewActivity {
+            together: false,
             workout: None,
             souvenirs: Vec::new(),
             climbs: Vec::new(),

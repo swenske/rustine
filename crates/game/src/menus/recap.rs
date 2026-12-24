@@ -287,6 +287,7 @@ mod tests {
             }
         }
         NewActivity {
+            together: false,
             id: "0123456789abcdef0123456789abcdef".to_string(),
             started_at: 1_794_400_000,
             utc_offset_s: Some(3600),

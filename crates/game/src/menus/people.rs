@@ -4,6 +4,7 @@
 //! whom. To follow is to ask: nothing of a rider shows before they said
 //! yes (`rustine_net::social`).
 
+use rustine_net::meetups::Meetup;
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider, RidingNow, SEARCH_MIN_CHARS,
@@ -26,6 +27,8 @@ const LOOK_AWAY_EVERY_S: f64 = 300.0;
 /// Seconds between two looks at who rides now, while the home page is
 /// up.
 const RIDING_EVERY_S: f64 = 10.0;
+/// How often the home page asks for the rides with friends to come.
+const MEETUPS_EVERY_S: f64 = 30.0;
 
 /// What the menus know of the riders of the server.
 #[derive(Default)]
@@ -57,6 +60,10 @@ pub struct People {
     pub riding: Vec<RidingNow>,
     /// When to ask again who rides.
     next_riding: f64,
+    /// The rides with friends to come (`rustine_net::meetups`), as the
+    /// home page lists them, and when to ask for them again.
+    pub meetups: Vec<Meetup>,
+    next_meetups: f64,
     /// When to look again, and whether the tab was up then.
     next_look: Option<(f64, bool)>,
     /// Whether the tab was up at the last frame.
@@ -228,6 +235,15 @@ impl Menus {
         } else {
             self.people.next_riding = 0.0;
         }
+        // The rides with friends to come, the same way.
+        if self.screen == Screen::Menu && self.meets() {
+            if now >= self.people.next_meetups {
+                self.people.next_meetups = now + MEETUPS_EVERY_S;
+                self.fetch_meetups(token.clone());
+            }
+        } else {
+            self.people.next_meetups = 0.0;
+        }
         let due = match self.people.next_look {
             Some((at, was_up)) => now >= at || (up && !was_up),
             None => up,
@@ -260,6 +276,25 @@ impl Menus {
                 .server_info
                 .as_ref()
                 .is_some_and(|info| info.riding_now)
+    }
+
+    /// Whether this server's riders agree on rides with friends.
+    pub fn meets(&self) -> bool {
+        self.social() && self.server_info.as_ref().is_some_and(|info| info.meetups)
+    }
+
+    /// Asks for the rides with friends to come.
+    pub fn fetch_meetups(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Meetups(Client::new(&server).meetups(&token)));
+    }
+
+    /// Says whether the player comes to one they are asked along to.
+    pub fn answer_meetup(&mut self, token: String, id: i64, yes: bool) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Meetup(Client::new(&server).answer_meetup(&token, id, yes))
+        });
     }
 
     /// Asks who of those followed rides now.

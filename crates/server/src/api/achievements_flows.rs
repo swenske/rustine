@@ -15,6 +15,7 @@ fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
     let seconds = 10_800u32;
     let count = seconds as usize;
     NewActivity {
+        together: false,
         workout: None,
         souvenirs: Vec::new(),
         climbs: Vec::new(),

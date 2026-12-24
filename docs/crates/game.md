@@ -389,6 +389,48 @@ route ridden whole after that goes on its board (the owner's choice of
 join` does it without a hand: it takes two games logged in as two
 riders, one following the other, as looking at riding together does.
 
+`meetup.rs` is a ride with friends as the game rides it
+(`rustine_net::meetups`, agreed on beforehand, from the companion; on
+a server that says `meetups`, `Menus::meets`). The home page lists the
+next ones the player goes to or has yet to answer (`People::meetups`,
+asked for every 30 s while it is up; `meetup::listed`, three at most,
+one declined left to the phone): its name, its day and hour on this
+computer's clock (`when`), where and who asks (`about`), whether its
+riders stay together, and what it is ready for (`offer`): a yes or a
+no for a guest who said nothing (`Menus::answer_meetup`), nothing to
+press for who goes, then "Rejoindre" from ten minutes before its hour
+and for as long as it is listed (`Meetup::open`), or that this
+computer does not have its road (`place_of`, by its room). Going there
+is a ride on that road, the track or a route, without a warm-up
+(`Riding::of`: when it sets off, the others' user names, whether they
+stay together). Before its hour its riders are held at the line
+(`Riding::held_for`, `ride::Input::held`): the legs turn and are read,
+the bike stays, the ride's clock has not started and nothing is kept;
+the middle of the screen counts down to its start (`waiting`,
+`Hud::join`), and all set off together. Who comes after its hour sets
+off beside one of its riders who is on its road, where the server says
+one of those followed is (`beside`, carried as `join.rs` carries a
+rider to a friend), else from the line. Where its host ticked it, they
+stay together: each game draws its own rider towards the middle of the
+others of the meetup within 250 m (`Presence::gaps_to`, `pull_mps`:
+half of what is between them a second, 3 m/s at most, nothing
+within 1.5 m, never on for legs that do not turn, never past the
+middle), back when ahead and on when behind; as every game does the
+same, they ride as one group at about the pace of its middle (tested:
+two riders of 11 and 8 m/s end within 7 m of each other, at 9.5; seen
+with two games on the track on 2026-12-24, 265 and 156 W side by side
+at 33 km/h).
+`RideSession::step` lays it over what the legs make
+(`Input::drawn_mps`, taken off again before the physics goes on: no
+momentum comes of it, and nobody is drawn backwards), so that the
+speed shown, kept and said to the others is the road's. This is the
+one place where the game's speed does not come from the power alone
+(the owner's choice of 2026-12-24): such a ride says so
+(`Recorder::together`, in its journal's head, `NewActivity::together`),
+and the server times neither its laps nor its climbs. `--preview
+meetup` goes to the first one it is time for without a hand (two
+games logged in as its host and a guest).
+
 `menus/riders.rs` is who rides, at a start (`Screen::Riders`, on the
 Accueil, not in a demo, a preview, nor a game that takes the place of
 one whose player was in, `instance::same_rider`) and at "Changer

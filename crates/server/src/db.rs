@@ -6062,6 +6062,7 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let lea = create_user(&conn, &plain("lea", false)).unwrap();
         let ride = |id: u32, source: Source, seconds: u32| NewActivity {
+            together: false,
             workout: None,
             souvenirs: Vec::new(),
             climbs: Vec::new(),

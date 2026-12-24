@@ -131,6 +131,11 @@ pub struct RideSession {
     /// Whether the rider has set off: the ride's clock stands still until
     /// the first pedal stroke (or the bike rolls, from a warm-up's laps).
     pub started: bool,
+    /// What the others of a ride with friends who stay together add to
+    /// the speed, or take off it, m/s ([`Input::drawn_mps`]): laid over
+    /// what the legs make, and taken off again before the physics goes
+    /// on.
+    pub drawn_mps: f32,
     /// On the track, how high the wheels were on its boards at the last
     /// step, and where along it: the banking's slope under them is what
     /// they climbed since ([`track_grade`]).
@@ -230,6 +235,7 @@ impl Default for RideSession {
             worked_j: 0.0,
             drinks: 0,
             started: false,
+            drawn_mps: 0.0,
             track_was: None,
             passing: Passing::default(),
             dance: 0.0,
@@ -362,6 +368,15 @@ pub struct Input {
     /// The rider's FTP, watts, where it is known: how hard is hard enough
     /// to ride out of the saddle ([`RideSession::dance_on`]).
     pub ftp_w: Option<f32>,
+    /// Held at the line until a ride with friends sets off
+    /// (`crate::meetup`): the legs turn and say their watts, the bike
+    /// stays, and the ride's clock has not started.
+    pub held: bool,
+    /// How fast the others of a ride with friends who stay together draw
+    /// the rider along, m/s, on (positive) or back
+    /// (`crate::meetup::pull_mps`): on top of what the legs make, never
+    /// backwards.
+    pub drawn_mps: f32,
 }
 
 impl RideSession {
@@ -485,13 +500,25 @@ impl RideSession {
             }
             self.grade = grade;
             self.surface = surface;
-            self.started |= power > 0.0 || cadence > 0.0 || self.motion.speed_mps > 0.1;
-            self.motion
-                .step_braking(&rider, power, grade, input.brake, dt);
-            // Waiting on the line is not riding: the clock starts with the
-            // first pedal stroke.
-            if !self.started && dt > 0.0 {
-                self.motion.elapsed_s -= f64::from(dt);
+            if input.held {
+                self.motion.speed_mps = 0.0;
+                self.drawn_mps = 0.0;
+            } else {
+                self.started |= power > 0.0 || cadence > 0.0 || self.motion.speed_mps > 0.1;
+                // The physics goes on from what the legs made; what the
+                // others of a group add or take is laid over it, so that
+                // the speed shown and kept is the road's.
+                self.motion.speed_mps = (self.motion.speed_mps - self.drawn_mps).max(0.0);
+                self.motion
+                    .step_braking(&rider, power, grade, input.brake, dt);
+                self.drawn_mps = input.drawn_mps.max(-self.motion.speed_mps);
+                self.motion.distance_m += f64::from(self.drawn_mps * dt.max(0.0));
+                self.motion.speed_mps += self.drawn_mps;
+                // Waiting on the line is not riding: the clock starts with
+                // the first pedal stroke.
+                if !self.started && dt > 0.0 {
+                    self.motion.elapsed_s -= f64::from(dt);
+                }
             }
             // The end of a road that is not a loop: back to its start, in
             // the dark. What was ridden still counts.
@@ -1164,6 +1191,73 @@ mod tests {
             session.step(&still, Some(&route), true, 0.1);
         }
         assert!((session.motion.elapsed_s - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_ride_with_friends_holds_its_riders_at_the_line_then_draws_them() {
+        let route = crate::route::tests::village();
+        let pedalling = Input {
+            trainer: Some((200.0, 90.0)),
+            ..Input::default()
+        };
+        // Held until its hour: the legs turn and are read, the bike stays
+        // and the ride's clock has not started.
+        let held = || {
+            let mut session = RideSession::start(Rider::default(), None, Some(&route), 0.0);
+            let held = Input {
+                held: true,
+                ..pedalling
+            };
+            for _ in 0..100 {
+                session.step(&held, Some(&route), true, 0.1);
+            }
+            session
+        };
+        let session = held();
+        assert_eq!(session.power_w, 200.0);
+        assert_eq!(session.motion.distance_m, 0.0);
+        assert_eq!(session.motion.speed_mps, 0.0);
+        assert_eq!(session.motion.elapsed_s, 0.0);
+        assert!(!session.started);
+        // Let go, it is a ride as any other.
+        let mut alone = held();
+        for _ in 0..300 {
+            alone.step(&pedalling, Some(&route), true, 0.1);
+        }
+        assert!(alone.started);
+        assert!((alone.motion.elapsed_s - 30.0).abs() < 1e-6);
+        // Drawn on by the others at 2 m/s: that much faster on the road,
+        // as its speed says.
+        let drawn = Input {
+            drawn_mps: 2.0,
+            ..pedalling
+        };
+        let mut on = held();
+        for _ in 0..300 {
+            on.step(&drawn, Some(&route), true, 0.1);
+        }
+        let gained = on.motion.distance_m - alone.motion.distance_m;
+        assert!(gained > 40.0 && gained < 75.0, "{gained} m gained");
+        // Let go of, the speed is the legs' own again at the next step:
+        // what was added is no momentum.
+        let with = on.motion.speed_mps;
+        on.step(&pedalling, Some(&route), true, 0.1);
+        assert!(
+            (with - on.motion.speed_mps - 2.0).abs() < 0.2,
+            "from {with} to {} m/s",
+            on.motion.speed_mps
+        );
+        // Drawn back, never backwards: who stands still stays.
+        let back = Input {
+            drawn_mps: -3.0,
+            ..Input::default()
+        };
+        let mut still = RideSession::start(Rider::default(), None, Some(&route), 0.0);
+        for _ in 0..50 {
+            still.step(&back, Some(&route), true, 0.1);
+        }
+        assert_eq!(still.motion.distance_m, 0.0);
+        assert_eq!(still.motion.speed_mps, 0.0);
     }
 
     #[test]

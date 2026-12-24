@@ -193,6 +193,9 @@ pub enum Reply {
     /// The latest rides of those followed.
     Feed(Result<Vec<FeedRide>, ApiError>),
     Riding(Result<Vec<rustine_net::social::RidingNow>, ApiError>),
+    /// The rides with friends to come, and one of them answered.
+    Meetups(Result<Vec<rustine_net::meetups::Meetup>, ApiError>),
+    Meetup(Result<rustine_net::meetups::Meetup, ApiError>),
     /// What waits for an administrator, counted (`away.rs`).
     Waiting(Result<rustine_net::api::AdminWaiting, ApiError>),
     /// The riders found for what was typed.
@@ -1388,6 +1391,16 @@ impl Menus {
                 warn!("riding: {}", e.message());
                 self.people.riding.clear();
             }
+            Reply::Meetups(Ok(meetups)) => self.people.meetups = meetups,
+            Reply::Meetups(Err(e)) => warn!("meetups: {}", e.message()),
+            Reply::Meetup(Ok(answered)) => {
+                for meetup in &mut self.people.meetups {
+                    if meetup.id == answered.id {
+                        *meetup = answered.clone();
+                    }
+                }
+            }
+            Reply::Meetup(Err(e)) => self.error = Some(e.message()),
             // What was looked for before what is typed now is nobody's.
             Reply::Found(typed, Ok(found)) => {
                 if typed == self.people.query.trim() {

@@ -287,7 +287,11 @@ somebody else's is a 404. The phones of those concerned are told
 (`db::take_meetup_news`, `Pushed::Meetup`, a kind riders turn off,
 `push_meetups`): who is asked along, its host and who said yes a
 quarter of an hour before, who did not say no when it is called off,
-each once. The privacy page says it (`rides_meetups`).
+each once. The privacy page says it (`rides_meetups`). The server
+starts nothing at its hour: the games of those who come hold their
+riders at the line until then, and keep them together where it says
+so (`crates/game`'s `meetup.rs`); it only times no lap of a ride that
+says it was ridden so.
 
 `push.rs` and `api/push.rs` push notifications to riders' phones
 (`rustine_net::push`, `rustine_push`; the companion subscribes,
@@ -343,7 +347,10 @@ but to the followers they accepted, and to them only what each adds up
 to; and their fastest whole lap of a route on a trainer that
 followed at least half the road's grade all along it (the samples'
 `grade_pct`, `MIN_GRADE_PCT`; a ride of a game before 0.50 does not
-say, and its laps count), which the server works out from the samples (`Samples::best_lap_s`, the route's
+say, and its laps count; never a ride whose riders stayed together,
+each drawn towards the others, `NewActivity::together`, as the game
+says of a meetup's where its host ticked it: neither its laps nor its
+climbs are timed, `lapped`), which the server works out from the samples (`Samples::best_lap_s`, the route's
 length said by the game, and where along it the ride began when not on
 its line, `NewActivity::route_from_m`: a lap is from the line to the
 line; a game before 0.49 said none: its rides go

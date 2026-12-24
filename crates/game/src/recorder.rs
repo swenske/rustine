@@ -65,6 +65,10 @@ struct Head {
     /// The session it follows, as it starts (`session.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workout: Option<WorkoutRun>,
+    /// Ridden with friends who stay together (`crate::meetup`): it makes
+    /// no time on a board.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    together: bool,
 }
 
 /// One second of a ride, as a journal's line holds it.
@@ -362,6 +366,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
     .max_by_key(|source| count(*source))
     .unwrap_or_default();
     let ride = NewActivity {
+        together: head.together,
         workout,
         souvenirs,
         climbs: head.climbs.clone(),
@@ -652,6 +657,7 @@ impl Recorder {
                     .map(crate::poi::climb_spans)
                     .unwrap_or_default(),
                 workout: session.map(|(_, run)| run),
+                together: false,
             },
             journal: None,
             path: dir.join(format!("{id}.rec")),
@@ -661,6 +667,15 @@ impl Recorder {
             erg_before: None,
             warm_up,
         });
+    }
+
+    /// The ride that starts is one with friends who stay together
+    /// (`crate::meetup`): said before the rider sets off, as its journal
+    /// is opened then.
+    pub fn together(&mut self) {
+        if let Some(ride) = &mut self.ride {
+            ride.head.together = true;
+        }
     }
 
     /// The rider went on to the next step of the session now: said in the
@@ -865,6 +880,7 @@ mod tests {
                 to_m: 6000,
             }],
             workout: None,
+            together: false,
         }
     }
 
@@ -1010,6 +1026,24 @@ mod tests {
         assert_eq!(named.title, "Le tour (3 tours)");
         assert_eq!(first.title, "Le tour");
         assert_eq!(named.samples.len(), 120);
+        assert!(!named.together);
+        // One with friends who stayed together says so, and no older
+        // journal does.
+        let together = Head {
+            together: true,
+            ..head("lea")
+        };
+        let said = journal(&dir, &together, 120, 0, true);
+        assert!(
+            fs::read_to_string(&said)
+                .unwrap()
+                .contains("\"together\":true")
+        );
+        assert!(!fs::read_to_string(&path).unwrap().contains("together"));
+        let Journal::Ride(_, drawn) = read_journal(&said) else {
+            panic!("not a ride");
+        };
+        assert!(drawn.together);
         // Half a minute is not a ride; nor is a file of something else.
         let brief = journal(&dir, &head("lea"), 30, 0, true);
         assert_eq!(read_journal(&brief), Journal::Nothing);

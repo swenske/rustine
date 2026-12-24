@@ -130,7 +130,8 @@ fn expand(format: i64, data: &[u8]) -> anyhow::Result<Samples> {
 
 /// What a ride is on its route's board: its route's room, from its name
 /// and length, and its fastest whole lap, on a trainer only (the keys,
-/// or power the game made up, make no time).
+/// or power the game made up, make no time), each rider at their own
+/// pace.
 fn lapped(ride: &NewActivity) -> db::Lapped {
     // A ride without a route is on the velodrome: on its track's board,
     // timed from its finish line.
@@ -142,9 +143,11 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
         ),
         None => (Some(track_room()), Some(TRACK_LAP_M as u32)),
     };
+    // Nor does a ride whose riders stayed together, each drawn towards
+    // the others (`rustine_net::meetups`).
     let length = room
         .as_ref()
-        .filter(|_| ride.source == Source::Trainer)
+        .filter(|_| ride.source == Source::Trainer && !ride.together)
         .and(length);
     // A ride begun along the route (beside another rider) is timed from
     // the line all the same.

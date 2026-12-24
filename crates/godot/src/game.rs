@@ -161,6 +161,9 @@ pub struct RustineGame {
     /// The ride was begun beside someone followed (`join.rs`): who, and
     /// how long the rider is carried still.
     join: Option<rustine_game::join::Join>,
+    /// The ride is one with friends (`rustine_game::meetup`): when it
+    /// sets off, who rides it, whether they stay together.
+    meetup: Option<rustine_game::meetup::Riding>,
     /// The FTP test ridden, and the col it is ridden on, as this computer
     /// has it (`rustine_game::listenbourg`).
     test: Option<FtpTest>,
@@ -438,6 +441,7 @@ impl INode3D for RustineGame {
             overviews: Overviews::default(),
             warm_up: None,
             join: None,
+            meetup: None,
             test: None,
             col: None,
             workout: None,
@@ -1278,6 +1282,24 @@ impl INode3D for RustineGame {
             self.args.preview = None;
             self.apply(Action::Join(username));
         }
+        // `--preview meetup`: from the menu to the first ride with
+        // friends it is time to go to, as soon as the home page hears of
+        // one.
+        #[cfg(debug_assertions)]
+        if self.args.preview.as_deref() == Some("meetup")
+            && matches!(self.menus.screen, Screen::Menu | Screen::Shield)
+            && let Some(id) = {
+                let now = rustine_game::clock::now();
+                let meetups = &self.menus.people.meetups;
+                meetups
+                    .iter()
+                    .find(|meetup| meetup.going() && meetup.open(now))
+                    .map(|meetup| meetup.id)
+            }
+        {
+            self.args.preview = None;
+            self.apply(Action::MeetupGo(id));
+        }
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there (with `--inspect`,
         // to look it over).
@@ -1470,6 +1492,9 @@ impl INode3D for RustineGame {
                 .unwrap_or(self.config.zones)
                 .ftp_w
                 .map(f32::from),
+            // What a ride with friends asks is said where it is stepped.
+            held: false,
+            drawn_mps: 0.0,
         };
         if devices.bluetooth_on() && self.seconds - self.readings_at >= f64::from(READINGS_EVERY_S)
         {
@@ -1605,6 +1630,19 @@ impl INode3D for RustineGame {
             // player, or by the game where they do not steer round
             // (`passing`). Not while carried beside a friend.
             let mut input = input;
+            // A ride with friends: held at the line until its hour, then,
+            // where they stay together, drawn towards the others of it.
+            if riding
+                && self.join.is_none()
+                && let Some(meetup) = &self.meetup
+            {
+                use rustine_game::meetup::{PEDALLING_W, pull_mps};
+                input.held = meetup.held_for(rustine_game::clock::now()).is_some();
+                if meetup.together && !input.held {
+                    let gaps = self.presence.gaps_to(&meetup.riders, &self.session);
+                    input.drawn_mps = pull_mps(&gaps, self.session.power_w >= PEDALLING_W, dt);
+                }
+            }
             if riding && self.join.is_none() {
                 let mut near = self.presence.near(&self.session, route.is_none());
                 if let (Some(company), Some(_)) = (&self.company, route.as_deref()) {
@@ -1641,8 +1679,9 @@ impl INode3D for RustineGame {
                     dt,
                 );
             }
-            // What the ride adds up, for the HUD.
-            if riding && self.photo.is_none() {
+            // What the ride adds up, for the HUD: nothing while held at
+            // the line of a ride with friends, which has not begun.
+            if riding && self.photo.is_none() && !input.held {
                 let zones = self.args.zones.unwrap_or(self.config.zones);
                 self.tally.step(&self.session, route.as_deref(), zones, dt);
             }
@@ -2304,7 +2343,10 @@ impl INode3D for RustineGame {
             hud.dark = hud.dark.max(warm_up.dark());
             hud.warm_up = warm_up.words(self.session.motion.distance_m);
         }
-        hud.join = self.join.as_ref().map(|join| join.words());
+        hud.join = self.join.as_ref().map(|join| join.words()).or_else(|| {
+            let left = self.meetup.as_ref()?.held_for(rustine_game::clock::now())?;
+            Some(rustine_game::meetup::waiting(left))
+        });
         if let Some(look) = &self.inspection {
             let road_m = self.session.road_m();
             let place = route
@@ -2835,6 +2877,61 @@ impl RustineGame {
             Place::Elsewhere => return,
         };
         self.join = Some(Join::new(riding));
+        self.meetup = None;
+        self.inspection = None;
+        self.test = None;
+        self.workout = None;
+        self.warm_up = None;
+        let route = path.is_some();
+        let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
+        self.menus.pick_road(pick, &self.found);
+        self.chosen = path;
+        let page = self.menus.routes_page(self.args.demo);
+        self.menus.ride(&page, route);
+    }
+
+    /// To a ride with friends when it is time (`rustine_game::meetup`):
+    /// on its road, the track or a route this computer has, without a
+    /// warm-up nor anything else of a ride's; from the line, where its
+    /// riders are held until its hour, or after it beside one of them who
+    /// is on the road.
+    fn go_to_meetup(&mut self, id: i64) {
+        use rustine_game::join::{Join, Place};
+        use rustine_game::meetup::{Riding, beside, place_of};
+        let now = rustine_game::clock::now();
+        let Some(meetup) = self
+            .menus
+            .people
+            .meetups
+            .iter()
+            .find(|meetup| meetup.id == id && meetup.open(now))
+        else {
+            return;
+        };
+        let path = match place_of(meetup, &self.found) {
+            Place::Velodrome => None,
+            Place::Route(route) => Some(route.path.clone()),
+            Place::Elsewhere => return,
+        };
+        let me = self.config.username.as_deref().unwrap_or_default();
+        let riding = Riding::of(meetup, me);
+        self.join = beside(meetup, &self.menus.people.riding, now).map(Join::new);
+        info!(
+            "meetup: to ride {} with {} others, {}{}{}",
+            meetup.id,
+            riding.riders.len(),
+            match riding.held_for(now) {
+                Some(left) => format!("off in {left} s"),
+                None => "under way".to_string(),
+            },
+            if riding.together { ", together" } else { "" },
+            if self.join.is_some() {
+                ", beside one of them"
+            } else {
+                ""
+            },
+        );
+        self.meetup = Some(riding);
         self.inspection = None;
         self.test = None;
         self.workout = None;
@@ -3710,6 +3807,11 @@ impl RustineGame {
             warming,
             self.workout.as_ref().map(|w| (w.name(), w.run())),
         );
+        // One with friends who stay together says so: it makes no time
+        // on a board.
+        if self.meetup.as_ref().is_some_and(|meetup| meetup.together) {
+            self.recorder.together();
+        }
         // Together only from the menu of a logged-in player: on the track,
         // or on a route with those who ride it where the server has them;
         // never in a warm-up's laps nor a route looked over.
@@ -3928,6 +4030,7 @@ impl RustineGame {
         self.photo_weather = None;
         self.warm_up = None;
         self.join = None;
+        self.meetup = None;
         self.inspection = None;
         self.inspect_asks.clear();
         self.route_ready = false;
@@ -4172,13 +4275,21 @@ impl RustineGame {
                 let page = self.menus.routes_page(self.args.demo);
                 self.warm_up = None;
                 self.join = None;
+                self.meetup = None;
                 self.inspection = Some(Inspection::default());
                 // A route loads; the track is there.
                 self.menus.ride(&page, route);
             }
             Action::Join(username) => self.join_rider(&username),
+            Action::MeetupAnswer(id, yes) => {
+                if let Some(token) = self.config.token.clone() {
+                    m.answer_meetup(token, id, yes);
+                }
+            }
+            Action::MeetupGo(id) => self.go_to_meetup(id),
             Action::Ride(path) => {
                 self.join = None;
+                self.meetup = None;
                 self.inspection = None;
                 self.test = None;
                 self.workout = None;
@@ -4276,6 +4387,7 @@ impl RustineGame {
                     self.test = None;
                     self.warm_up = None;
                     self.join = None;
+                    self.meetup = None;
                     let road = if let Some(land) = m.training.session_road {
                         // The road made for it, made now if it is not yet.
                         let weight = self
@@ -4531,6 +4643,7 @@ impl RustineGame {
                     self.inspection = None;
                     self.warm_up = None;
                     self.join = None;
+                    self.meetup = None;
                     self.menus.pick_road(Pick::Route(path.clone()), &self.found);
                     self.chosen = Some(path);
                     let page = self.menus.routes_page(self.args.demo);

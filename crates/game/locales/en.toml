@@ -644,6 +644,7 @@ key_close = "close"
 key_down = "emojis"
 camera_toast = "Camera: {name}"
 send = "Send {sign}"
+meetup_wait = "Starts in {time}"
 
 [update]
 title = "Update"
@@ -702,6 +703,15 @@ riding_now = "Riding right now"
 riding_on = "{place} · km {km} · {kmh} km/h"
 riding_elsewhere = "On a route you do not have · km {km} · {kmh} km/h"
 join = "Join"
+meetups = "Rides ahead"
+meetup_when = "{day} at {hour}:{minute}"
+meetup_by = "{place} · planned by {name}"
+meetup_yours = "{place} · you host it"
+meetup_yes = "I'll be there"
+meetup_no = "Not for me"
+meetup_going = "You'll be there"
+meetup_missing = "You do not have this route"
+meetup_together = "Together"
 
 [rides]
 column_date = "DATE"

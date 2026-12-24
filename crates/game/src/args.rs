@@ -232,7 +232,8 @@ pub struct Args {
     /// `settings-general` the window's and the start's, under the
     /// bar of an account); `ride` starts a ride as
     /// soon as the menu is reached, `join` goes to ride beside the first
-    /// of those followed who rides, `latest` opens the latest ride,
+    /// of those followed who rides, `meetup` to the first ride with
+    /// friends it is time for, `latest` opens the latest ride,
     /// `connections` the account's settings, `ride-done` what a ride
     /// came to. Development builds only.
     #[cfg(debug_assertions)]

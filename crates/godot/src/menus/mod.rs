@@ -205,6 +205,11 @@ pub enum Action {
     /// To ride beside someone followed who rides now, by their user
     /// name.
     Join(String),
+    /// A ride with friends (`rustine_game::meetup`), by the server's
+    /// number for it: whether the player comes, and going there when it
+    /// is time.
+    MeetupAnswer(i64, bool),
+    MeetupGo(i64),
     /// A first start's way round: on, back, out of it.
     WelcomeNext,
     WelcomeBack,

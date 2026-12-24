@@ -518,6 +518,18 @@ impl Presence {
         others
     }
 
+    /// How far ahead (positive) or behind each of these riders is, by
+    /// their user names, metres: those there who said where they are
+    /// (`crate::meetup`).
+    pub fn gaps_to(&self, usernames: &[String], session: &RideSession) -> Vec<f32> {
+        let mine_m = self.course.mine(session);
+        self.riders
+            .values()
+            .filter(|remote| remote.said.is_some() && usernames.contains(&remote.who.username))
+            .map(|remote| self.course.gap_m(remote.drawn.distance_m, mine_m))
+            .collect()
+    }
+
     /// Where the rider of this user name is drawn now along the course,
     /// its line and its speed: none while it is not there, or has not
     /// said where it is (`crate::join`).

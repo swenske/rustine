@@ -234,7 +234,10 @@ stays short (Claude Code warns past 150k characters of instructions).
   what a first start has; a file written by an older or a newer game
   never loses the rest of what it says (tests in `config.rs`); an option
   a release brings that a player should hear of goes into `news.rs`.
-  The game's speed comes from the power, never from the trainer's. What
+  The game's speed comes from the power, never from the trainer's (but
+  in a ride with friends whose host ticked that they stay together,
+  `meetup.rs`: each game draws its rider towards the others, and such
+  a ride makes no time on a board, the owner's choice of 2026-12-24). What
   lives and drives is placed with numbers drawn from positions (`dice`),
   the same at every ride and on every machine, and never stands or moves
   where a rider can ride; a car on the rider's road follows the rules of

@@ -23,6 +23,7 @@ const LENGTH_M: u32 = 2000;
 fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
+        together: false,
         workout: None,
         souvenirs: Vec::new(),
         climbs: Vec::new(),
@@ -691,6 +692,50 @@ async fn the_climbs_of_a_route_have_their_fastest() {
     };
     assert!(climber(&lea).await);
     assert!(!climber(&tom).await);
+}
+
+#[tokio::test]
+async fn a_ride_whose_riders_stayed_together_makes_no_time() {
+    use rustine_net::activity::Climb;
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let now = db::now();
+    let climb = Climb {
+        from_m: 500,
+        to_m: 1500,
+    };
+    // Tom on his own, at 8 m/s: 250 s a lap.
+    let mut alone = lapping(1, now - 7200, 80, 600, Source::Trainer);
+    alone.climbs = vec![climb];
+    server.keep_lapping(&tom, alone).await;
+    // Léa faster, on a trainer too, but in a ride with friends who stay
+    // together, each drawn towards the others: neither a lap nor a climb
+    // of hers is timed.
+    let mut drawn = lapping(2, now - 3600, 120, 600, Source::Trainer);
+    drawn.together = true;
+    drawn.climbs = vec![climb];
+    server.keep_lapping(&lea, drawn).await;
+    let board = server.board(&lea).await;
+    assert_eq!(names(&board.recent), [("tom", 250)]);
+    assert_eq!(names(&board.ever), [("tom", 250)]);
+    assert_eq!((board.mine_recent, board.mine_ever), (None, None));
+    assert_eq!(board.climbs.len(), 1);
+    assert_eq!(board.climbs[0].leader.rider.username, "tom");
+    assert_eq!(board.climbs[0].mine, None);
+    // It is a ride of hers all the same: kept, and what it adds up to.
+    let (status, mine) = server
+        .call("GET", "/activities", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mine.as_array().map(Vec::len), Some(1));
+    // The same ride on her own would have led.
+    server
+        .keep_lapping(&lea, lapping(3, now - 1800, 120, 600, Source::Trainer))
+        .await;
+    let board = server.board(&tom).await;
+    assert_eq!(names(&board.recent)[0].0, "lea");
 }
 
 #[tokio::test]

@@ -48,6 +48,7 @@ pub mod life;
 pub mod listenbourg;
 pub mod logfile;
 pub mod map;
+pub mod meetup;
 pub mod menus;
 pub mod meteors;
 pub mod motion;
