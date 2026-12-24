@@ -61,6 +61,7 @@ use rustine_game::picture::Picture;
 use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
 use rustine_game::recorder::Recorder;
+use rustine_game::remote::{Asked as RemoteAsked, Remote};
 use rustine_game::ride::{Input, PowerSource, RideSession, looking_to};
 use rustine_game::rider::{Colors, Stance};
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
@@ -78,6 +79,7 @@ use rustine_game::weather::{self, Kind, Weather};
 use rustine_game::window::{DEFAULT_SIZE, Display, parse_size, ui_scale};
 use rustine_game::{environment, i18n, logfile, reports, tr, velodrome};
 use rustine_net::feedback::MAX_PICTURE_BYTES;
+use rustine_net::remote::Done as RemoteDone;
 use rustine_net::social::MailChange;
 use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
@@ -300,6 +302,14 @@ pub struct RustineGame {
     photo_asks: Vec<PhotoAsk>,
     photo_note: Option<String>,
     shooting: Option<Shooting>,
+    /// The picture on its way is of the ride, which a phone asked for
+    /// (`take_ride_photo`).
+    ride_shot: bool,
+    /// The game's end of a phone's remote, during a ride
+    /// (`rustine_game::remote`), and the gears it asked for since the
+    /// last frame.
+    remote: Remote,
+    remote_shifts: i32,
     /// The form that reports something wrong on the route, while it is
     /// open: what is written in it; and whether its report went to the
     /// menus to send (the form closes once it is sent).
@@ -500,6 +510,9 @@ impl INode3D for RustineGame {
             photo_asks: Vec::new(),
             photo_note: None,
             shooting: None,
+            ride_shot: false,
+            remote: Remote::default(),
+            remote_shifts: 0,
             photo_report: None,
             photo_report_handed: false,
             reseason: None,
@@ -1476,7 +1489,7 @@ impl INode3D for RustineGame {
         // The gears: + and -, and the Ride's shifters, during a ride and
         // on a trainer that has them; while it holds a session's power,
         // how hard it is.
-        let keys = (pressed(2) - pressed(3)) as i32;
+        let keys = (pressed(2) - pressed(3)) as i32 + std::mem::take(&mut self.remote_shifts);
         match self.workout.as_mut().filter(|w| riding && w.holding()) {
             Some(workout) => workout.bias(keys + self.devices.take_shifts()),
             None => self.devices.shift(keys, riding),
@@ -1675,6 +1688,8 @@ impl INode3D for RustineGame {
                 }
             }
         }
+        // A phone as the ride's remote: what it asked, done as the pad's.
+        self.remote_frame(dt, riding);
         // The photo mode's rider: as it was, or as the player chose.
         let mut stance = Stance::Seated;
         if let Some(photo) = &self.photo {
@@ -2724,6 +2739,82 @@ impl RustineGame {
         }
     }
 
+    /// The ride that begins has its rider's phone for a remote
+    /// (`rustine_game::remote`): for who is signed in, on a server that
+    /// relays it; never in a demo nor for a route looked over.
+    fn remote_on(&mut self) {
+        let relays = self
+            .menus
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.remote);
+        if !self.args.demo
+            && self.inspection.is_none()
+            && relays
+            && let (Some(server), Some(token)) =
+                (self.config.server.clone(), self.config.token.clone())
+        {
+            self.remote.connect(&server, token);
+        }
+    }
+
+    /// A frame of the phone's remote: the ride said to it, and what it
+    /// asked done as the Ride's pad and the keys do it.
+    fn remote_frame(&mut self, dt: f32, riding: bool) {
+        if !riding {
+            return;
+        }
+        let camera = self.config.hud.camera;
+        let gear = self.devices.gears().then_some(self.devices.gear);
+        let (session, course, workout) = (&self.session, &self.course, &self.workout);
+        let asked = self.remote.step(dt, || {
+            let strip = workout
+                .as_ref()
+                .map(|w| w.strip(session.power_smooth_w, session.cadence_rpm));
+            rustine_game::remote::status(
+                session,
+                course.as_ref().map(|course| course.route.name.as_str()),
+                camera,
+                gear,
+                strip.as_ref(),
+            )
+        });
+        // Nothing while the ride asks whether it is to end, but its end.
+        for ask in asked {
+            info!("remote: the phone asks {ask:?}");
+            match ask {
+                RemoteAsked::End => {
+                    self.apply(Action::EndRide);
+                    return;
+                }
+                _ if self.menus.ending => {}
+                RemoteAsked::Camera(view) => {
+                    let _ = Change::Hud(HudChange::Camera(view)).apply(&mut self.config);
+                    let _ = self.config.save();
+                    if let Some(hud) = self.scenery.as_mut().map(|s| &mut s.hud) {
+                        hud.took(view);
+                    }
+                }
+                RemoteAsked::Emote(emote) => {
+                    self.presence.emote(emote);
+                    self.my_emote = Some((emote, self.seconds));
+                    if let Some(hud) = self.scenery.as_mut().map(|s| &mut s.hud) {
+                        hud.sent(emote);
+                    }
+                }
+                RemoteAsked::Shift(by) => self.remote_shifts += by,
+                // The phone asked its rider twice: both presses at once.
+                RemoteAsked::Skip if self.workout.is_some() => self.skips_asked += 2,
+                RemoteAsked::Skip => {}
+                RemoteAsked::Photo => {
+                    if !self.take_ride_photo() {
+                        self.remote.done(RemoteDone::PhotoFailed);
+                    }
+                }
+            }
+        }
+    }
+
     /// To ride beside `username`, who rides now (`rustine_game::join`):
     /// on the track, or on their route where this computer has it, from
     /// where they are, without a warm-up nor anything else of a ride's.
@@ -3625,6 +3716,7 @@ impl RustineGame {
         if !warming && self.inspection.is_none() {
             self.ride_together(route.as_deref());
         }
+        self.remote_on();
         self.company = None;
         if !warming
             && self.inspection.is_none()
@@ -3862,6 +3954,13 @@ impl RustineGame {
             "the ride is over"
         );
         self.presence.leave();
+        // A picture of the ride not kept yet is let go with it.
+        if std::mem::take(&mut self.ride_shot) {
+            self.remote.done(RemoteDone::PhotoFailed);
+            self.leave_photo();
+        }
+        self.remote.leave();
+        self.remote_shifts = 0;
         self.company = None;
         if let Some(mut painted) = self.painted.take() {
             painted.queue_free();
@@ -4887,7 +4986,13 @@ impl RustineGame {
             && !self.menus.ending
             && (self.course.is_some() || self.chosen.is_none());
         if !possible {
-            self.leave_photo();
+            // A picture of the ride on its way, which a phone asked for,
+            // goes on: it is no photo mode's.
+            if self.ride_shot {
+                self.shooting_on();
+            } else {
+                self.leave_photo();
+            }
             self.photo_asks.clear();
             return;
         }
@@ -5142,27 +5247,98 @@ impl RustineGame {
         if self.shooting.is_some() {
             return;
         }
-        let (Some(photo), Some(camera)) = (&self.photo, self.scenery.as_ref().map(|s| &s.camera))
-        else {
+        let Some(photo) = &self.photo else {
             return;
         };
         let website = photo.for_website();
-        let Some(world) = self
-            .base()
-            .get_viewport()
-            .and_then(|viewport| viewport.find_world_3d())
-        else {
-            return;
-        };
-        let window = self
-            .base()
-            .get_window()
-            .map_or(Vector2i::new(1600, 900), |window| window.get_size());
-        let window_px = (window.x.max(1) as u32, window.y.max(1) as u32);
+        let window_px = self.window_px();
         let (width, height) = match report {
             Some(_) => photo::report_size(window_px),
             None => photo.picture_size(window_px),
         };
+        let Some(viewport) = self.rendered_apart(width, height) else {
+            return;
+        };
+        let shot = match report {
+            Some(report) => {
+                info!("photo: {width} x {height}, for a report");
+                self.photo_note = Some(i18n::t("photo.report_sending").to_string());
+                Shot::Report(Box::new(report))
+            }
+            None => {
+                let path = self.photo_path();
+                info!("photo: {width} x {height}, to {}", path.display());
+                self.photo_note = Some(i18n::t("photo.taking").to_string());
+                Shot::File(path, website)
+            }
+        };
+        self.shooting = Some(Shooting {
+            viewport,
+            frames: 6,
+            shot,
+        });
+    }
+
+    /// A picture of the ride as the game draws it, which a phone asked
+    /// for (`rustine_game::remote`): the world as the ride's camera sees
+    /// it, without the HUD, twice the window, kept with the photo mode's
+    /// pictures. Whether it is on its way.
+    fn take_ride_photo(&mut self) -> bool {
+        if self.shooting.is_some() {
+            return false;
+        }
+        let window_px = self.window_px();
+        let (width, height) = photo::ride_size(window_px);
+        let Some(viewport) = self.rendered_apart(width, height) else {
+            return false;
+        };
+        let path = self.photo_path();
+        info!(
+            "photo: {width} x {height}, of the ride, to {}",
+            path.display()
+        );
+        self.ride_shot = true;
+        self.shooting = Some(Shooting {
+            viewport,
+            frames: 6,
+            shot: Shot::File(path, false),
+        });
+        true
+    }
+
+    /// The window's size, pixels.
+    fn window_px(&self) -> (u32, u32) {
+        let window = self
+            .base()
+            .get_window()
+            .map_or(Vector2i::new(1600, 900), |window| window.get_size());
+        (window.x.max(1) as u32, window.y.max(1) as u32)
+    }
+
+    /// Where a picture taken now is kept: the pictures' folder, under the
+    /// road's name and the time.
+    fn photo_path(&self) -> PathBuf {
+        let route = self.course.as_ref().map_or_else(
+            || i18n::t("routes.velodrome").to_string(),
+            |course| course.route.name.clone(),
+        );
+        self.photos_dir()
+            .join(photo::file_name(&route, rustine_game::clock::now()))
+    }
+
+    /// The world as the camera sees it, rendered apart `width` by
+    /// `height` at its finest: the viewport it is rendered in, to read a
+    /// few frames later (`shooting_on`). None without a world or a camera.
+    fn rendered_apart(&mut self, width: u32, height: u32) -> Option<Gd<SubViewport>> {
+        let camera = self.scenery.as_ref().map(|s| s.camera.clone())?;
+        let world = self
+            .base()
+            .get_viewport()
+            .and_then(|viewport| viewport.find_world_3d())?;
+        let window = self
+            .base()
+            .get_window()
+            .map_or(Vector2i::new(1600, 900), |window| window.get_size());
         let mut viewport = SubViewport::new_alloc();
         viewport.set_size(Vector2i::new(width as i32, height as i32));
         viewport.set_world_3d(&world);
@@ -5201,30 +5377,7 @@ impl RustineGame {
         self.base_mut().add_child(&viewport);
         lens.make_current();
         RenderingServer::singleton().directional_shadow_atlas_set_size(8192, true);
-        let shot = match report {
-            Some(report) => {
-                info!("photo: {width} x {height}, for a report");
-                self.photo_note = Some(i18n::t("photo.report_sending").to_string());
-                Shot::Report(Box::new(report))
-            }
-            None => {
-                let route = self.course.as_ref().map_or_else(
-                    || i18n::t("routes.velodrome").to_string(),
-                    |course| course.route.name.clone(),
-                );
-                let path = self
-                    .photos_dir()
-                    .join(photo::file_name(&route, rustine_game::clock::now()));
-                info!("photo: {width} x {height}, to {}", path.display());
-                self.photo_note = Some(i18n::t("photo.taking").to_string());
-                Shot::File(path, website)
-            }
-        };
-        self.shooting = Some(Shooting {
-            viewport,
-            frames: 6,
-            shot,
-        });
+        Some(viewport)
     }
 
     /// A picture on its way: saved once rendered.
@@ -5271,15 +5424,25 @@ impl RustineGame {
                     }
                     image => image,
                 };
-                let said = match image {
-                    Some(image) => match image.save_png(&path.to_string_lossy().to_string()) {
-                        Error::OK => tr!("photo.saved", path = path.display().to_string()),
-                        error => tr!("photo.failed", why = format!("{error:?}")),
-                    },
-                    None => tr!("photo.failed", why = "-"),
+                let kept = image.map_or(Error::FAILED, |image| {
+                    image.save_png(&path.to_string_lossy().to_string())
+                });
+                let said = match kept {
+                    Error::OK => tr!("photo.saved", path = path.display().to_string()),
+                    error => tr!("photo.failed", why = format!("{error:?}")),
                 };
                 info!("photo: {said}");
-                self.photo_note = Some(said);
+                // A picture of the ride, which a phone asked for: the
+                // phone is told; the photo mode's is said on its panel.
+                if std::mem::take(&mut self.ride_shot) {
+                    self.remote.done(if kept == Error::OK {
+                        RemoteDone::PhotoKept
+                    } else {
+                        RemoteDone::PhotoFailed
+                    });
+                } else {
+                    self.photo_note = Some(said);
+                }
             }
             // A JPEG, under what a server takes: the menus send it.
             Shot::Report(report) => {

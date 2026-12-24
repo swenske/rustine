@@ -39,6 +39,8 @@ mod proposals;
 #[cfg(test)]
 mod proposals_flows;
 mod register;
+#[cfg(test)]
+mod remote_flows;
 mod routes;
 #[cfg(test)]
 mod routes_flows;
@@ -168,6 +170,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/telemetry", get(telemetry::list))
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
         .route(rustine_net::ride::ROOMS_PATH, get(crate::presence::rooms))
+        .route(rustine_net::remote::PATH, get(crate::remote::connect))
         // A ride is larger than anything else a game sends: this route
         // alone takes more than the server's small bodies.
         .route(

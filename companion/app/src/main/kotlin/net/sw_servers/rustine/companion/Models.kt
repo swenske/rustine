@@ -77,6 +77,8 @@ data class Server(
     @SerialName("riding_now") val ridingNow: Boolean = false,
     @SerialName("follow_back") val followBack: Boolean = false,
     val achievements: Boolean = false,
+    /** It relays between the rider's game and this phone, its remote. */
+    val remote: Boolean = false,
 )
 
 /** Where a sign-in stands: `in`, `code` (a second factor wanted) or `waiting`. */
@@ -117,9 +119,9 @@ data class Rider(
 @Serializable
 data class Achieved(val key: String, val name: String, val metal: String = "locked", val standing: String? = null)
 
-/** One thing a ride adds up to: its name, a number, its unit. */
+/** One thing a ride adds up to, or shows now: its name, a number, its unit. */
 @Serializable
-data class Figure(val name: String, val value: String, val unit: String = "")
+data class Figure(val name: String, val value: String, val unit: String = "", val key: String = "")
 
 /** The session a ride followed, as the server judged it. */
 @Serializable
@@ -213,4 +215,51 @@ data class Achievements(
     val got: Int = 0,
     val of: Int = 0,
     val achievements: List<Achievement> = emptyList(),
+)
+
+// The remote (`crates/companion/src/remote.rs`).
+
+/** A camera of the game, and whether it is the one in use. */
+@Serializable
+data class Camera(val key: String, val name: String, val on: Boolean = false)
+
+/** A sign to send those riding together. */
+@Serializable
+data class Sign(val key: String, val glyph: String)
+
+/** The step of a session a ride is in, as the game's HUD words it. */
+@Serializable
+data class Step(
+    val session: String = "",
+    val step: String = "",
+    val target: String = "",
+    val left: String = "",
+    val next: String? = null,
+)
+
+/** The ride on, as the remote shows it. */
+@Serializable
+data class RemoteRide(
+    val route: String = "",
+    val time: String = "",
+    val figures: List<Figure> = emptyList(),
+    val cameras: List<Camera> = emptyList(),
+    val signs: List<Sign> = emptyList(),
+    /** The gear, where the trainer has gears. */
+    val gear: String? = null,
+    val step: Step? = null,
+)
+
+/**
+ * What the remote shows: where its line to the server stands (`off`,
+ * `connecting`, `on`, `unsupported`, `refused`), the ride on if one is,
+ * and what came of something asked, said once.
+ */
+@Serializable
+data class RemoteSeen(
+    val link: String = "off",
+    val game: Boolean = false,
+    val riding: Boolean = false,
+    val ride: RemoteRide? = null,
+    val done: String? = null,
 )

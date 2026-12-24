@@ -31,7 +31,7 @@ use tracing::{info, warn};
 
 use crate::session::{self, Second};
 use crate::texts::{self, t, tr};
-use crate::views;
+use crate::{remote, views};
 
 /// What the app asks.
 #[derive(Deserialize)]
@@ -131,6 +131,20 @@ pub enum Ask {
     },
     /// What there is to achieve, as the rider stands.
     Achievements,
+    /// The remote is shown: its line to the server opens (`remote.rs`).
+    RemoteOpen,
+    /// What the remote shows, once the line said something or `wait_ms`
+    /// went by.
+    RemoteNext {
+        #[serde(default)]
+        wait_ms: u64,
+    },
+    /// Asks the rider's game for something.
+    RemoteSend {
+        command: rustine_net::remote::Command,
+    },
+    /// The remote is shown no more.
+    RemoteClose,
 }
 
 impl Ask {
@@ -163,6 +177,10 @@ impl Ask {
             Self::Rider { .. } => "rider",
             Self::Avatar { .. } => "avatar",
             Self::Achievements => "achievements",
+            Self::RemoteOpen => "remote_open",
+            Self::RemoteNext { .. } => "remote_next",
+            Self::RemoteSend { .. } => "remote_send",
+            Self::RemoteClose => "remote_close",
         }
     }
 }
@@ -359,6 +377,16 @@ impl Ask {
             Self::Avatar { username, stamp } => avatar(&username, stamp),
             Self::Achievements => signed(|client, token| client.achievements(token))
                 .map(|mine| views::achievements(&mine)),
+            Self::RemoteOpen => Ok(remote::open()),
+            Self::RemoteNext { wait_ms } => Ok(remote::next(Duration::from_millis(wait_ms))),
+            Self::RemoteSend { command } => {
+                remote::send(command);
+                Ok(Value::Null)
+            }
+            Self::RemoteClose => {
+                remote::close();
+                Ok(Value::Null)
+            }
         }
     }
 }
@@ -694,6 +722,7 @@ fn server_said() -> Value {
             "riding_now": info.is_some_and(|info| info.riding_now),
             "follow_back": info.is_some_and(|info| info.follow_back),
             "achievements": info.is_some_and(|info| info.achievements),
+            "remote": info.is_some_and(|info| info.remote),
         })
     })
 }

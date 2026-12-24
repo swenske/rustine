@@ -20,16 +20,23 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import net.sw_servers.rustine.companion.AppModel
 import net.sw_servers.rustine.companion.Page
 import net.sw_servers.rustine.companion.Tab
@@ -46,8 +53,20 @@ fun Home(model: AppModel) {
     val user = model.user ?: return
     val page = model.page
     BackHandler(page != null) { model.close() }
+    // What came of something asked of the game: said over the page, which
+    // does not move under the finger.
+    val said = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        // Read once, then said for as long as a word is: reading it must
+        // not take the word away.
+        snapshotFlow { model.remoteDone }.filterNotNull().collect { done ->
+            model.remoteDoneRead()
+            launch { said.showSnackbar(remoteSaid(done)) }
+        }
+    }
     BackHandler(page == null && model.tab != Tab.Home) { model.show(Tab.Home) }
     Scaffold(
+        snackbarHost = { SnackbarHost(said) },
         topBar = {
             TopAppBar(
                 title = {
@@ -59,6 +78,7 @@ fun Home(model: AppModel) {
                             Tab.Home -> null
                             Tab.Rides -> t("tabs.rides")
                             Tab.People -> t("tabs.people")
+                            Tab.Remote -> t("remote.title")
                             Tab.Me -> t("tabs.me")
                         }
                     }
@@ -87,6 +107,9 @@ fun Home(model: AppModel) {
                     if (model.server.social) {
                         Stop(model, Tab.People, Icons.People, t("tabs.people"), model.circle.requests.size)
                     }
+                    if (model.server.remote) {
+                        Stop(model, Tab.Remote, Icons.Remote, t("tabs.remote"))
+                    }
                     Stop(model, Tab.Me, Icons.Me, t("tabs.me"))
                 }
             }
@@ -109,6 +132,7 @@ fun Home(model: AppModel) {
                         Tab.Home -> HomeTab(model, user)
                         Tab.Rides -> RidesTab(model)
                         Tab.People -> PeopleTab(model)
+                        Tab.Remote -> RemoteTab(model)
                         Tab.Me -> MeTab(model, user)
                     }
                 }

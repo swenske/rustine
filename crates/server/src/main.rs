@@ -22,6 +22,7 @@ mod passkeys;
 mod picture;
 mod presence;
 mod ratelimit;
+mod remote;
 mod security;
 mod state;
 mod strava;

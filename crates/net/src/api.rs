@@ -172,6 +172,10 @@ pub struct ServerInfo {
     /// (`/admin/waiting`, [`AdminWaiting`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin_waiting: bool,
+    /// Whether it relays between a rider's game and their phone, a remote
+    /// for the ride on (`crate::remote`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

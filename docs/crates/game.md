@@ -698,6 +698,40 @@ owner's word of 2026-11-30); each rides its outing once and leaves, and
 another comes in its place (`Left`, `Joined`, which the game takes as
 any rider's).
 
+`socket.rs` is a line to a server that stays open: a WebSocket on a
+thread of its own (`Line`), which says what it is given, hands on what
+it hears (what does not read is skipped: the other end may be newer),
+and tries again when the connection drops, until its holder lets it go
+or the server says there is no point (a session it does not take, a
+channel it does not have). A word said while the connection is down is
+let go: a moment later it is no longer what would be said. Riding
+together opens its connection there too (`socket::open`), and keeps its
+own thread. The token that opens a line never reaches the log
+(`logfile::QUIET`).
+
+`remote.rs` is the game's end of a phone's remote
+(`rustine_net::remote`; the companion, `docs/crates/companion.md`):
+during a ride, for who is signed in to a server that says `remote`
+(never in a demo nor for a route looked over), a line to that server.
+While a phone of the account listens, and only then, the game says
+where the ride stands twice a second, and at once to a phone that
+comes (`status`: what the HUD shows, the road, the clock, the watts,
+the heart, the camera in use and those it has, the gear where the
+trainer has gears, the session's step in the strip's own words); what
+the phone asks is handed to the game shell (`Asked`), which does it as
+it does the Ride's pad's and the keys': a camera it has (one it does
+not know is let go, not made the camera behind), a sign, a gear at a
+time whatever the phone says, through the same path as the keys' and
+the shifters' (`Devices::shift`, or the bias of a session's ERG: the
+hardware rule is kept there, `trainer::wish`), the session's next step
+(the phone asked twice: both presses at once), the end of the ride as
+its rider's (`Action::EndRide`; the only ask taken while the ride asks
+whether it is to end), and a picture of the ride as the game draws it:
+the world as the ride's camera sees it, without the HUD, twice the
+window (`photo::ride_size`), kept with the photo mode's pictures, the
+phone told whether it is (`Done`). The ride over, the phones are told
+and the line let go.
+
 `recorder.rs` keeps a ride started from the menu of an account: a line
 for each second of the ride's own clock in a journal (its distance the
 one at the second itself, `Seconds::at_m`, the frame after it less

@@ -254,6 +254,24 @@ ride each room, and how many virtual riders with them
 (`rustine_net::ride::RoomCount`), nothing of who. Whole journeys in
 `api/boards_flows.rs`.
 
+`remote.rs` is a rider's phone as a remote for their game
+(`rustine_net::remote`, a WebSocket, `/remote/ws?as=game|phone`, on a
+server that says `remote`; the companion, `docs/crates/companion.md`):
+the server relays between an account's own game and its own phones, and
+nothing more. What the game says of the ride on (`Status`, what its HUD
+shows) and what came of an ask (`Done`) go to that account's phones;
+what a phone asks (`Command`) goes to that account's game; each end is
+told who of the account is there (`There`), and a word an end may not
+say (`Word::said_by`), or that does not read, goes nowhere. Nothing of
+it is kept nor logged, and nothing of a rider reaches anyone else, an
+administrator no more than anyone (tested). One game an account, the
+latest to come (two games of one account take the seat from each other,
+as on the track), and a few phones, the oldest giving its seat to one
+too many; a phone that reads slowly misses where the ride stood, which
+is said again in a moment, not its seat. With a cookie, only this
+site's own pages get there, as on the track. The privacy page says it
+(`connections_remote`). Whole journeys in `api/remote_flows.rs`.
+
 `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
 each ride itself, so one sent twice is kept once; the session it
 followed judged again on its samples as they come, sealed or not

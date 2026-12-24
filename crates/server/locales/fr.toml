@@ -542,6 +542,7 @@ connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa 
 connections_seen = "Le moment où ton compte a servi pour la dernière fois, à quelques minutes près, dans le jeu ou sur le site, et la version du jeu avec laquelle tu as joué en dernier : seuls les administrateurs du serveur les voient."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, ce qui les fait (la version du jeu, ou le navigateur), pourquoi il en refuse une et, quand on se connecte, le nom du compte, pour son exploitation et sa sécurité."
 connections_ride = "Pendant une sortie à plusieurs, la position de ton coureur est transmise aux autres joueurs présents ; elle n'est pas conservée."
+connections_remote = "Si tu te sers de ton téléphone comme télécommande (l'appli compagnon), ce que ton jeu montre de ta sortie en cours (puissance, cœur, vitesse…) passe par le serveur jusqu'à ton téléphone, et ce que ton téléphone demande jusqu'à ton jeu : entre tes appareils seulement, et rien n'en est conservé."
 connections_cookie = "Le site ne dépose de cookie que quand tu t'y connectes : celui de ta session, et un second si tu fais confiance à ton navigateur pour la vérification en deux étapes. Aucun script ne peut les lire."
 connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé depuis un autre site."
 rides = "Tes sorties"

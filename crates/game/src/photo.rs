@@ -411,6 +411,19 @@ impl Photo {
     }
 }
 
+/// How large a picture of a ride is, which a phone asked for
+/// (`crate::remote`), from a window so large: twice the window, no side
+/// larger than a texture may be.
+pub fn ride_size(window: (u32, u32)) -> (u32, u32) {
+    let times = SIZES[FIRST_SIZE];
+    let largest = window.0.max(window.1).max(1) * times;
+    let fit = (16_384.0 / largest as f32).min(1.0);
+    (
+        ((window.0 * times) as f32 * fit) as u32,
+        ((window.1 * times) as f32 * fit) as u32,
+    )
+}
+
 /// The middle of a picture `size` large cut to 16:9, the website's
 /// shape: its width and height.
 pub fn website_cut(size: (u32, u32)) -> (u32, u32) {

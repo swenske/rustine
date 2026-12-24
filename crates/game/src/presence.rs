@@ -15,14 +15,12 @@
 //! [`Presence::place`] puts them, and leave when the ride ends.
 
 use std::collections::{HashMap, VecDeque};
-use std::io;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
-use rustine_net::api::PREFIX;
 use rustine_net::appearance::Appearance;
 use rustine_net::countries::is_country;
 use rustine_net::ride::{
@@ -31,16 +29,12 @@ use rustine_net::ride::{
 };
 use rustine_world::Route;
 use tracing::info;
-use tungstenite::client::IntoClientRequest;
-use tungstenite::http::HeaderValue;
-use tungstenite::http::header::AUTHORIZATION;
-use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Error as WsError, HandshakeError, Message, WebSocket};
+use tungstenite::Message;
 
-use crate::api::normalize_server;
 use crate::passing::{self, Near};
 use crate::ride::{self, RideSession};
 use crate::route;
+use crate::socket::{self, Failed, Socket, timed_out};
 use crate::velodrome::{LAP_M, RIDING_LINE_M, WIDTH_M};
 
 /// A virtual rider's line: right of a road (left of where a rider starts
@@ -108,8 +102,6 @@ const START: (f64, f64) = (5.0, 10.0);
 /// Letters of a name shown on the track.
 const NAME_CHARS: usize = 24;
 
-/// For reaching the server, and for each of the handshakes that follow.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the thread waits for the server's word before looking at what
 /// the game has to say.
 const POLL: Duration = Duration::from_millis(40);
@@ -895,18 +887,9 @@ enum End {
     Ended(Link),
 }
 
-type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
-
 /// The address of a server's track: encrypted when the server is.
 fn track_url(server: &str) -> Option<String> {
-    let base = normalize_server(server);
-    let (scheme, rest) = base.split_once("://")?;
-    let scheme = match scheme {
-        "https" => "wss",
-        "http" => "ws",
-        _ => return None,
-    };
-    Some(format!("{scheme}://{rest}{PREFIX}{PATH}"))
+    socket::address(server, PATH)
 }
 
 /// The address of the room of `route` (none, the track) at a server's
@@ -929,55 +912,13 @@ fn ride_url(url: &str, route: Option<&Route>, virtual_riders: bool) -> String {
     }
 }
 
-/// A read or a write that ran out of time, not a broken connection.
-fn timed_out(e: &WsError) -> bool {
-    matches!(e, WsError::Io(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut))
-}
-
-/// Reaches the server and gets on its track. Also returns a second handle
-/// on the connection, to set how long reads may wait.
+/// Reaches the server and gets on its track (`socket::open`).
 fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), End> {
-    let mut request = url
-        .into_client_request()
-        .map_err(|_| End::Ended(Link::Unsupported))?;
-    let bearer =
-        HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| End::Ended(Link::Refused))?;
-    request.headers_mut().insert(AUTHORIZATION, bearer);
-    let uri = request.uri();
-    let encrypted = uri.scheme_str() == Some("wss");
-    let host = uri
-        .host()
-        .ok_or(End::Ended(Link::Unsupported))?
-        .trim_matches(['[', ']'])
-        .to_string();
-    let port = uri.port_u16().unwrap_or(if encrypted { 443 } else { 80 });
-    let stream = (host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|_| End::Lost)?
-        .find_map(|address| TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).ok())
-        .ok_or(End::Lost)?;
-    let _ = stream.set_nodelay(true);
-    // Neither handshake (TLS, then WebSocket) may hang.
-    let timeouts = stream
-        .set_read_timeout(Some(CONNECT_TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(CONNECT_TIMEOUT)));
-    let control = stream.try_clone();
-    let (Ok(()), Ok(control)) = (timeouts, control) else {
-        return Err(End::Lost);
-    };
-    match tungstenite::client_tls(request, stream) {
-        Ok((socket, _)) => Ok((socket, control)),
-        Err(HandshakeError::Failure(WsError::Http(response))) => {
-            Err(match response.status().as_u16() {
-                401 | 403 => End::Ended(Link::Refused),
-                // A Rustine server from before riders met.
-                404 | 405 => End::Ended(Link::Unsupported),
-                // Restarting, or a proxy without its server: it will come back.
-                _ => End::Lost,
-            })
-        }
-        Err(_) => Err(End::Lost),
-    }
+    socket::open(url, token).map_err(|failed| match failed {
+        Failed::Lost => End::Lost,
+        Failed::Refused => End::Ended(Link::Refused),
+        Failed::Unsupported => End::Ended(Link::Unsupported),
+    })
 }
 
 /// Says the game's word and listens to the server's, until one of them
@@ -1071,9 +1012,6 @@ fn link(
     from_game: &mpsc::Receiver<ClientMessage>,
     to_game: &mpsc::Sender<Event>,
 ) {
-    // rustls wants its cryptography named once per process (ureq names
-    // its own): aws-lc-rs, as everywhere else in the game.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut wait = RETRY_FIRST;
     loop {
         let end = match open(url, token) {
@@ -1111,6 +1049,9 @@ fn link(
 mod tests {
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener};
+
+    use rustine_net::api::PREFIX;
+    use tungstenite::http::header::AUTHORIZATION;
 
     use tungstenite::handshake::server::{Request, Response};
 

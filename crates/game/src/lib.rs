@@ -73,6 +73,7 @@ pub mod rainbow;
 pub mod recorder;
 #[cfg(windows)]
 pub mod registry;
+pub mod remote;
 pub mod reports;
 pub mod ride;
 pub mod rider;
@@ -86,6 +87,7 @@ pub mod session;
 pub mod session_road;
 pub mod shared_routes;
 pub mod smoke;
+pub mod socket;
 pub mod solids;
 pub mod sound;
 pub mod souvenirs;

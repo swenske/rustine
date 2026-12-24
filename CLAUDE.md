@@ -196,7 +196,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   to Strava when a link or an account goes; calls to Strava block: on
   the blocking pool, and never while holding the database (`state.db()`
   is not re-entrant: a function that takes it says so). The directory
-  never fetches an address it is given; riding together relays and
+  never fetches an address it is given; a phone's remote (`remote.rs`)
+  is relayed between an account's own game and phones, and kept
+  nowhere; riding together relays and
   simulates nothing (its virtual riders, `virtual_riders.rs`, play back
   members' rides kept in clear, or laps of the boards, once each, under
   made-up names and countries, anonymous: the owner's wish of
@@ -266,7 +268,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   a page shows is worded in Rust as the game words it (`views.rs`); the
   app's own texts are catalogues as the game's (`locales/`, read by
   Kotlin with `t("key")`). No password's proof goes to a server that did
-  not prove who it should be. `scripts/companion.sh` builds both halves.
+  not prove who it should be. The ride on in the rider's game shows
+  there and takes what the Ride's pad would ask (`rustine_net::remote`,
+  which the server relays between an account's own game and phones). `scripts/companion.sh` builds both halves.
   Each part: `docs/crates/companion.md`.
 - `scripts/game.sh` builds the game a release is made of: the library of
   `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through
@@ -345,6 +349,9 @@ stays short (Claude Code warns past 150k characters of instructions).
   session's until it is over (a flat road between its powers where the
   box is unticked), then as the box says. `dump` only listens to
   trainers; its only write is `RideOn` to Zwift controllers.
+- A phone's remote (`rustine_game::remote`, the companion) writes
+  nothing to a trainer itself: a gear it asks for goes the way the
+  keys' and the shifters' go, and only what that way writes is written.
 - Never suggest or perform a controller firmware update: Zwift Ride firmware
   newer than 1.2.0 is locked to Zwift.
 - Zwift-protocol virtual shifting ends when the game stops, when the box is

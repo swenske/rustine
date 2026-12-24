@@ -536,6 +536,7 @@ connections_sessions = "Für jede Anmeldung ein Hash ihres Tokens und ihr Datum;
 connections_seen = "Wann dein Konto zuletzt benutzt wurde, auf einige Minuten genau, im Spiel oder auf der Website, und die Version des Spiels, mit der du zuletzt gespielt hast: Nur die Administratoren des Servers sehen das."
 connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der Anfragen fest, was sie stellt (die Version des Spiels oder den Browser), warum er eine ablehnt und, bei einer Anmeldung, den Namen des Kontos, für seinen Betrieb und seine Sicherheit."
 connections_ride = "Beim gemeinsamen Fahren wird die Position deines Fahrers an die anderen anwesenden Spieler weitergegeben; sie wird nicht gespeichert."
+connections_remote = "Wenn du dein Telefon als Fernbedienung benutzt (die Companion-App), läuft das, was dein Spiel von der laufenden Ausfahrt zeigt (Leistung, Puls, Tempo …), über den Server zu deinem Telefon, und was dein Telefon verlangt, zu deinem Spiel: nur zwischen deinen eigenen Geräten, und nichts davon wird gespeichert."
 connections_cookie = "Die Website setzt nur Cookies, wenn du dich dort anmeldest: das deiner Sitzung, und ein zweites, wenn du deinem Browser für die Zwei-Schritt-Verifizierung vertraust. Kein Skript kann sie lesen."
 connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer anderen Website geladen wird."
 rides = "Deine Fahrten"

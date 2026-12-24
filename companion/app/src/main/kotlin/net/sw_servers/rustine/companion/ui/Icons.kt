@@ -110,6 +110,27 @@ object Icons {
         horizontalLineTo(15.5f)
     }
 
+    /** A remote: its body, a round button, four small ones. */
+    val Remote = icon("remote") {
+        moveTo(8f, 3f)
+        horizontalLineToRelative(8f)
+        arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+        verticalLineToRelative(14f)
+        arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+        horizontalLineToRelative(-8f)
+        arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+        verticalLineToRelative(-14f)
+        arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+        close()
+        circle(12f, 8.5f, 2.2f)
+        for (y in listOf(14.2f, 17.4f)) {
+            for (x in listOf(10.2f, 13.8f)) {
+                moveTo(x, y)
+                lineToRelative(0.01f, 0f)
+            }
+        }
+    }
+
     /** An arrow to what comes next. */
     val Next = icon("next") {
         moveTo(9f, 6f)

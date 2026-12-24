@@ -165,6 +165,7 @@ pub fn opened(server: &str, user: &UserInfo, token: &str) {
 /// The session is over (signed out, or the server knows it no more): its
 /// token forgotten; the server and the name stay, for the next sign-in.
 pub fn closed() {
+    crate::remote::close();
     let forgotten = change(|session| {
         session.second = None;
         session.token.take().and(

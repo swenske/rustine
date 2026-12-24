@@ -78,6 +78,20 @@ asked for only where their card says they have one. A user name goes
 through `rustine_net::rules` before it goes into an address or a file's
 name.
 
+`remote.rs` is the phone's end of the remote (`rustine_net::remote`,
+`rustine_game::socket`): a line to the server, open while the app's
+remote is shown and the app in front (`Ask::RemoteOpen`, `RemoteClose`;
+a session over closes it too), on a server that says `remote`. Kotlin
+asks what it shows (`RemoteNext`, which waits for the line's next word
+a second at most, off the thread that draws): where the line stands,
+whether a game of the account rides, and the ride worded as a HUD's
+(`Seen::said`: the figures, a dash where the game has none, the cameras
+this app can name with the one in use, the signs, the gear, the
+session's step as the game worded it); what came of an ask is said
+once. `RemoteSend` asks the game for something
+(`rustine_net::remote::Command`, as the game reads it). Nothing of a
+ride is kept on the phone.
+
 `texts.rs` is the app's own texts, in French, English and German
 (`locales/`, as the game's and the server's): Kotlin is handed them
 whole in the language in use (`Ask::Texts`) and reads them with its own
@@ -119,8 +133,14 @@ the first page (who asks to follow, who of those followed rides now,
 what the rider is told of, seen once shown a moment, so that the server
 mails no more of it), their rides and what each adds up to, the riders
 (the rides of those followed and the bravo to give them, who is
-followed, who follows, the search by name), their own page (their card,
-what there is to achieve). A pull down reads a page again; the gesture
+followed, who follows, the search by name), the ride on in their game
+(`ui/RemoteTab.kt`, where the server relays it: what its HUD shows, and
+what the Ride's pad would ask, a gear on buttons large enough for a
+hand on the bars, a camera, a sign, the next step of a session at a
+second press, a picture, the end of the ride once confirmed; the screen
+stays on while a ride shows, and what came of an ask is said over the
+page, which does not move under the finger), their own page (their
+card, what there is to achieve). A pull down reads a page again; the gesture
 back closes what is opened over the tabs. The app opens no address but
 the server's own pages and a rider's page at Strava
 (`https://www.strava.com/athletes/…`). Its colours are the website's

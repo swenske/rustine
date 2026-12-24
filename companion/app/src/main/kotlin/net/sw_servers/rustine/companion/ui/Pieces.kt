@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
 import net.sw_servers.rustine.companion.Failed
+import net.sw_servers.rustine.companion.Figure
 import net.sw_servers.rustine.companion.Rider
 import net.sw_servers.rustine.companion.ask
 
@@ -140,5 +141,43 @@ fun RiderRow(
             )
         }
         actions()
+    }
+}
+
+/** Figures two abreast: each its name, its number large, its unit. */
+@Composable
+fun Figures(figures: List<Figure>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (pair in figures.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (figure in pair) {
+                    Sheet(Modifier.weight(1f)) {
+                        Text(
+                            figure.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                figure.value,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                            if (figure.unit.isNotEmpty()) {
+                                Text(
+                                    figure.unit,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.alignByBaseline(),
+                                )
+                            }
+                        }
+                    }
+                }
+                // A last figure alone keeps the width of the others.
+                if (pair.size == 1) Column(Modifier.weight(1f)) {}
+            }
+        }
     }
 }

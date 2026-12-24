@@ -186,7 +186,13 @@ the Ride's moves go through Godot's own actions (`ui_up`, `ui_accept`,
 `ui_cancel`…, which a move is fed as): the first move on a page gives
 the focus to its first choice (`ui::FIRST`, else `ui::PRIMARY`), and
 Space is taken out of `ui_accept` (it is the brake); the hidden
-`--moves down,a,…` plays moves as if from a Ride. The crate
+`--moves down,a,…` plays moves as if from a Ride. A phone's remote
+(`rustine_game::remote`, `game.rs`' `remote_frame`) asks what the pad
+asks, and is done the same way: its camera and its sign as the icons'
+menu's, its gear added to the keys', its end of the ride as the
+confirmed one; its picture of the ride is rendered apart as the photo
+mode's (`rendered_apart`, `take_ride_photo`) and goes on outside that
+mode. The crate
 denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
 says the library is an extension, and `gpus.rs`, which asks Vulkan
 (ash) for the graphics cards, and Windows (DXGI, the `windows` crate)

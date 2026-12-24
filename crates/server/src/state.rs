@@ -18,6 +18,7 @@ use crate::keys::Keys;
 use crate::mail::{Mailer, Texts};
 use crate::presence::Room;
 use crate::ratelimit::Limiter;
+use crate::remote::Remotes;
 
 /// Argon2 runs at once: each one takes about 19 MiB and a core.
 const HASHING_AT_ONCE: usize = 4;
@@ -77,6 +78,7 @@ struct Inner {
     mailer: Mailer,
     limiter: Limiter,
     room: Room,
+    remotes: Remotes,
     /// Wakes what sends rides on when one is put on its way.
     exports: Notify,
     /// The server's own secret key.
@@ -105,6 +107,7 @@ impl AppState {
                 mailer,
                 limiter: Limiter::default(),
                 room: Room::default(),
+                remotes: Remotes::default(),
                 exports: Notify::new(),
                 keys,
                 passkeys,
@@ -115,6 +118,11 @@ impl AppState {
     /// The riders on the track.
     pub fn room(&self) -> &Room {
         &self.inner.room
+    }
+
+    /// The games and the phones that are each other's remote.
+    pub fn remotes(&self) -> &Remotes {
+        &self.inner.remotes
     }
 
     /// Told when a ride is put on its way to a training site.

@@ -27,7 +27,7 @@ enum class Screen {
 }
 
 /** The pages of who is signed in. */
-enum class Tab { Home, Rides, People, Me }
+enum class Tab { Home, Rides, People, Remote, Me }
 
 /** A page opened over the tabs, which the gesture back closes. */
 sealed interface Page {
@@ -134,6 +134,16 @@ class AppModel : ViewModel() {
 
     private var searching: Job? = null
 
+    /** What the remote shows, while its tab is up. */
+    var remote by mutableStateOf(RemoteSeen())
+        private set
+
+    /** What came of the last thing asked of the game, until it is read. */
+    var remoteDone by mutableStateOf<String?>(null)
+        private set
+
+    private var listening: Job? = null
+
     init {
         start()
     }
@@ -209,6 +219,7 @@ class AppModel : ViewModel() {
         card = null
         achievements = null
         page = null
+        hangUp()
     }
 
     /** Reads the tab shown again, and what every tab counts. */
@@ -225,6 +236,7 @@ class AppModel : ViewModel() {
                     Tab.Rides -> readRides()
                     Tab.People -> feed = ask("feed")
                     Tab.Me -> if (server.achievements) achievements = ask("achievements")
+                    Tab.Remote -> {}
                 }
             } finally {
                 refreshing = false
@@ -236,6 +248,58 @@ class AppModel : ViewModel() {
         this.tab = tab
         error = null
         refresh()
+        if (tab != Tab.Remote) hangUp()
+    }
+
+    /**
+     * The remote is shown: its line to the server opens, and what it says
+     * is read for as long as the tab is up and the app in front.
+     */
+    fun listen() {
+        if (listening?.isActive == true || tab != Tab.Remote || user == null) return
+        listening = load {
+            took(ask<RemoteSeen>("remote_open"))
+            while (true) {
+                // A line that is not open says nothing: no hurry to ask again.
+                if (remote.link == "off" || remote.link == "unsupported" || remote.link == "refused") {
+                    delay(REMOTE_IDLE_MS)
+                }
+                took(ask<RemoteSeen>("remote_next") { put("wait_ms", REMOTE_WAIT_MS) })
+            }
+        }
+    }
+
+    /** The remote is shown no more: its line is let go. */
+    fun hangUp() {
+        val job = listening ?: return
+        listening = null
+        job.cancel()
+        remote = RemoteSeen()
+        viewModelScope.launch {
+            try {
+                tell("remote_close")
+            } catch (_: Failed) {
+            }
+        }
+    }
+
+    private fun took(seen: RemoteSeen) {
+        remote = seen
+        seen.done?.let { remoteDone = it }
+    }
+
+    fun remoteDoneRead() {
+        remoteDone = null
+    }
+
+    /** Asks the game for something: `camera`, `emote`, `shift`, `skip`, `photo`, `end`. */
+    fun command(what: String, fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) = load {
+        tell("remote_send") {
+            put("command", kotlinx.serialization.json.buildJsonObject {
+                put("do", what)
+                fill()
+            })
+        }
     }
 
     fun open(page: Page) {
@@ -456,5 +520,9 @@ class AppModel : ViewModel() {
         /** As few letters as a search takes (`rustine_net::social`). */
         const val SEARCH_MIN_CHARS = 2
         const val SEARCH_AFTER_MS = 350L
+
+        /** How long a look at the remote's line waits for it to say something. */
+        const val REMOTE_WAIT_MS = 1000L
+        const val REMOTE_IDLE_MS = 2000L
     }
 }
