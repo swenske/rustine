@@ -1,0 +1,216 @@
+package net.sw_servers.rustine.companion
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// What the library answers (`crates/companion/src/ask.rs`), and the
+// server's own types as it hands them on (`crates/net`): only what the
+// app reads of them.
+
+/** Where the app opens. */
+@Serializable
+data class Started(
+    val server: String? = null,
+    val username: String? = null,
+    @SerialName("signed_in") val signedIn: Boolean = false,
+    val lang: String = "en",
+    /** Whether there is a directory to choose a server from. */
+    val directory: Boolean = false,
+    val version: String = "",
+)
+
+/** A server of the directory. */
+@Serializable
+data class Instance(
+    val handle: String,
+    val name: String,
+    val url: String,
+    val description: String = "",
+)
+
+/** A server that did not prove who it should be: the player's to decide. */
+@Serializable
+data class Warning(
+    val title: String,
+    val text: String,
+    @SerialName("go_on") val goOn: String,
+    val leave: String,
+)
+
+/** A server reached: who it is, and what the app makes of it. */
+@Serializable
+data class Reached(
+    val url: String,
+    val name: String,
+    val handle: String? = null,
+    val version: String = "",
+    val standing: String = "",
+    /** What to say of its standing, where there is something to say. */
+    val line: String? = null,
+    val warning: Warning? = null,
+    val registration: String = "closed",
+    val unencrypted: Boolean = false,
+    /** Why this app is too old for it, where it is. */
+    @SerialName("too_old") val tooOld: String? = null,
+)
+
+/** A rider's account, as its owner sees it. */
+@Serializable
+data class User(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("is_admin") val isAdmin: Boolean = false,
+    val country: String? = null,
+    val region: String? = null,
+    val avatar: Long? = null,
+    val lang: String? = null,
+)
+
+/** What the server signed in to offers. */
+@Serializable
+data class Server(
+    val url: String? = null,
+    val name: String? = null,
+    val handle: String? = null,
+    /** Riders follow each other and give bravos there. */
+    val social: Boolean = false,
+    @SerialName("riding_now") val ridingNow: Boolean = false,
+    @SerialName("follow_back") val followBack: Boolean = false,
+    val achievements: Boolean = false,
+)
+
+/** Where a sign-in stands: `in`, `code` (a second factor wanted) or `waiting`. */
+@Serializable
+data class SignedIn(
+    val step: String,
+    val user: User? = null,
+    val lang: String? = null,
+    val server: Server = Server(),
+    val methods: List<String> = emptyList(),
+)
+
+@Serializable
+data class Me(val user: User, val lang: String, val server: Server = Server())
+
+/** A sign-in to approve with a security key, in a browser. */
+@Serializable
+data class Approval(val url: String, val code: String)
+
+// What the pages show, worded by the library as the game words it
+// (`crates/companion/src/views.rs`).
+
+/** A rider, as a list shows them; on their card, with what they say of themselves. */
+@Serializable
+data class Rider(
+    val username: String,
+    val name: String,
+    /** Their country's name, and its flag. */
+    val from: String? = null,
+    val flag: String? = null,
+    val region: String? = null,
+    @SerialName("strava_url") val stravaUrl: String? = null,
+    val avatar: Long? = null,
+    val achieved: List<Achieved> = emptyList(),
+)
+
+/** One thing a rider achieved, as their card shows it. */
+@Serializable
+data class Achieved(val key: String, val name: String, val metal: String = "locked", val standing: String? = null)
+
+/** One thing a ride adds up to: its name, a number, its unit. */
+@Serializable
+data class Figure(val name: String, val value: String, val unit: String = "")
+
+/** The session a ride followed, as the server judged it. */
+@Serializable
+data class SessionLines(val line: String, val erg: String? = null)
+
+/** One of the rider's own rides. */
+@Serializable
+data class Ride(
+    val id: Long,
+    val title: String,
+    val brief: String,
+    val headline: String,
+    val route: String? = null,
+    val figures: List<Figure> = emptyList(),
+    val session: SessionLines? = null,
+    val bravos: Int = 0,
+    @SerialName("started_at") val startedAt: Long = 0,
+)
+
+/** The bravos a ride was given. */
+@Serializable
+data class Bravos(
+    val count: Int = 0,
+    val said: String = "0",
+    val given: Boolean = false,
+    val who: List<String> = emptyList(),
+)
+
+/** A ride of someone followed. */
+@Serializable
+data class FeedRide(
+    val id: Long,
+    val rider: Rider,
+    val title: String,
+    val brief: String,
+    val route: String? = null,
+    val bravos: Bravos = Bravos(),
+)
+
+/** Who the rider follows and who follows them, and what waits for a yes. */
+@Serializable
+data class Circle(
+    val following: List<Rider> = emptyList(),
+    val asked: List<Rider> = emptyList(),
+    val followers: List<Rider> = emptyList(),
+    val requests: List<Rider> = emptyList(),
+)
+
+/** A rider a search found: `none`, `asked` or `following`. */
+@Serializable
+data class Found(
+    val rider: Rider,
+    val relation: String = "none",
+    @SerialName("follows_you") val followsYou: Boolean = false,
+)
+
+/** One thing the rider is told of. */
+@Serializable
+data class Notice(
+    val id: Long,
+    val kind: String,
+    val line: String,
+    val rider: Rider,
+    val seen: Boolean = false,
+)
+
+@Serializable
+data class Notices(val unseen: Int = 0, val notices: List<Notice> = emptyList())
+
+/** Someone followed who rides now, and where. */
+@Serializable
+data class Riding(val rider: Rider, val line: String)
+
+/** One thing there is to achieve, as the rider stands. */
+@Serializable
+data class Achievement(
+    val key: String,
+    val name: String,
+    val takes: String,
+    val tier: Int = 0,
+    val tiers: Int = 1,
+    /** What its badge is cast in, once reached. */
+    val metal: String? = null,
+    val stars: Boolean = false,
+    val standing: String? = null,
+    val progress: String? = null,
+)
+
+@Serializable
+data class Achievements(
+    val got: Int = 0,
+    val of: Int = 0,
+    val achievements: List<Achievement> = emptyList(),
+)

@@ -3230,6 +3230,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustine-companion"
+version = "0.99.0"
+dependencies = [
+ "jni",
+ "rustine-game",
+ "rustine-i18n",
+ "rustine-net",
+ "rustine-world",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-logcat",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "rustine-game"
 version = "0.99.0"
 dependencies = [

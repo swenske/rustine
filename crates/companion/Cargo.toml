@@ -1,0 +1,44 @@
+[package]
+name = "rustine-companion"
+description = "The Rustine companion, a phone's app: what it asks a server and remembers, whatever draws it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# What the Android app loads (`companion/`, through Java's native
+# methods), and a library its own tests read.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustine-game.workspace = true
+rustine-i18n.workspace = true
+rustine-net.workspace = true
+rustine-world.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+# On Android: the native methods Kotlin calls (`android.rs`), and the
+# app's log in the system's.
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+tracing-logcat.workspace = true
+tracing-subscriber.workspace = true
+
+# Tests read French, and keep nothing on the machine they run on.
+[dev-dependencies]
+rustine-game = { workspace = true, features = ["testing"] }
+
+# The workspace's lints, but for `unsafe`: denied rather than forbidden,
+# so that the methods Kotlin calls, which a library cannot export without
+# it, may say so (`android.rs`; the owner's choice of 2026-12-24, as for
+# `crates/godot` and `crates/vault-wasm`).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

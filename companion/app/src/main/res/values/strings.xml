@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's name, which Android reads before the app runs: the one
+     text that is not in the catalogues (crates/companion/locales/). -->
+<resources>
+    <string name="app_name">Rustine Companion</string>
+</resources>

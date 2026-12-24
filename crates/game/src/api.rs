@@ -166,6 +166,22 @@ pub fn is_unencrypted(server: &str) -> bool {
 /// What the game says it is to a server: its name and its version.
 pub const USER_AGENT: &str = concat!("Rustine/", env!("CARGO_PKG_VERSION"));
 
+/// What another program of Rustine's says it is instead, once it said so.
+static NAMED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Another program than the game talks to servers from now on (the
+/// companion, `crates/companion`), under `program` and this version: a
+/// server's administrators see the version of the game an account last
+/// played with, which that program is not. Said once, at its start.
+pub fn named(program: &str) {
+    let _ = NAMED.set(format!("{program}/{}", env!("CARGO_PKG_VERSION")));
+}
+
+/// Who asks, as a server reads it.
+fn agent() -> &'static str {
+    NAMED.get().map_or(USER_AGENT, String::as_str)
+}
+
 /// The variables of the environment that send calls through a proxy,
 /// those set, by their names only: their values may hold a password.
 fn proxies() -> Vec<&'static str> {
@@ -206,7 +222,7 @@ impl Client {
             .timeout_global(Some(timeout))
             // Which game asks: a server's administrators see the version
             // each account last played with.
-            .user_agent(USER_AGENT)
+            .user_agent(agent())
             .build()
             .into();
         Self {

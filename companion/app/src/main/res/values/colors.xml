@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The game's colours (crates/server/web/theme.css): warm paper, dark
+     ink, a coral accent. -->
+<resources>
+    <color name="paper">#FBF5EA</color>
+    <color name="ink">#2B2D42</color>
+    <color name="accent">#E76F51</color>
+</resources>

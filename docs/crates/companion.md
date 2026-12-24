@@ -1,0 +1,128 @@
+# `crates/companion` and `companion/`: the companion, a phone's app
+
+What the companion holds, part by part, and the rules each part keeps.
+`CLAUDE.md` keeps its boundaries and points here: read the part you are
+about to change first, and keep it true in the commit that changes the
+code, as `CLAUDE.md` itself.
+
+The companion is an Android app for a rider's phone (the owner's wish,
+his page « Idées »; a native app, his choice of 2026-12-24): their
+profile, their rides, the riders they follow, what they are told of. It
+is two things: `companion/`, the app in Kotlin (Jetpack Compose), which
+draws; and `crates/companion`, a library in Rust the app loads, which
+talks to servers and remembers. Its package is
+`net.sw_servers.rustine.companion`, for ever; its name under its icon,
+« Rustine Compagnon » in French and « Rustine Companion » in English and
+German (`companion/app/src/main/res/values*/strings.xml`: the one text
+that is not in the catalogues, Android reads it before the app runs).
+Android 8 at least.
+
+## `crates/companion`: what the app asks and remembers
+
+Made of the game's own (`rustine_game`: its client `api::Client`, its
+sign-in `proven`, `trust`, `menus::identity`, its secrets, its folders,
+its words), so that the phone and the game talk to a server the same
+way: a change to how the game signs in is the app's too. To a server it
+says it is `RustineCompanion/<version>` (`rustine_game::api::named`):
+never the game, whose version a server's administrators see an account
+last played with.
+
+Kotlin and Rust say two things to each other, through two native
+methods (`android.rs`, the only `unsafe` code allowed in the crate, on
+their export alone: the owner's choice of 2026-12-24, as for
+`crates/godot` and `crates/vault-wasm`): where the app's folders are,
+the phone's language and its name, once (`start`); then requests and
+their answers, in JSON (`ask::answer`). `{"ask": "sign_in", …}` in;
+out, `{"ok": …}` or `{"error": {"kind", "message", "code"}}`, the
+message worded for the player in the language in use. A call blocks
+until the server answered: Kotlin makes it off the thread that draws. A
+request is never logged, only its name (it may carry a password); the
+app's log goes to Android's (logcat, `rustine-companion`), nothing below
+`info`, whoever says it (at `trace` a dependency dumps the bytes it
+exchanges, the proof of a password among them).
+
+`session.rs` is who is signed in and where: the server chosen, what it
+proved of itself, the account's session. What is remembered from a run
+to the next is `companion.json` in the app's folder, nothing secret (the
+server's address, the user name, the account's language; what a newer
+app wrote there is kept as it is); the session's token and the token of
+a phone trusted to skip the second factor are kept with the game's
+secrets (`rustine_game::secrets`), under the keys the game keeps its
+own. Tests remember in memory only.
+
+`ask.rs` is the requests. Signing in is the game's: the server asked to
+prove who it is and judged against the directory's signed list and the
+key remembered of it (`reach`: an impostor or a key that changed stops
+on a warning, the player's to decide, `trust_anyway`; no password's
+proof goes to a server not reached, nor to one that did not prove who
+it should be, tested), the password stretched on the phone and proven,
+never sent (`sign_in`), the second factor (`code`; a security key in a
+browser, `browser` then `wait`, its page opened only if it is the
+server's own), the phone trusted to skip it. A server that knows a
+session no more ends it on the phone too (`Kind::Session`: the app goes
+back to signing in). The app speaks the account's language once it
+knows it, the phone's until then, as the game does.
+
+`views.rs` is what the app's pages show, ready to draw: a server's
+answers (`rustine_net`) said as the game says them
+(`rustine_game::menus`' `rides`, `people`, `achievements`: a ride's day
+and what it adds up to, who did what, what an achievement takes), in
+the language in use, so that the phone and the game tell a rider the
+same things in the same words; Kotlin words nothing of them itself.
+Someone followed who rides now is placed where the phone can name the
+road: the track, the server's shared routes and Listenbourg's own roads,
+by their rooms (`places`); a phone holds no route file, and a room of
+anything else is "a route". A rider's picture is kept in the app's
+cache under the server's name, theirs and when it last changed, and
+asked for only where their card says they have one. A user name goes
+through `rustine_net::rules` before it goes into an address or a file's
+name.
+
+`texts.rs` is the app's own texts, in French, English and German
+(`locales/`, as the game's and the server's): Kotlin is handed them
+whole in the language in use (`Ask::Texts`) and reads them with its own
+`t("key")`, `tr("key", "name" to value)` and `trn("key", n)`; this
+crate with `texts::t` and `texts::tr`. Tests fail on a key one language
+lacks, a key asked for (in the Kotlin sources or here) that does not
+exist, and a text nobody uses. The game's own texts are read here under
+another name (`game(…)`), which that test does not look for.
+
+## `companion/`: the app
+
+A Gradle project in text files (Kotlin, Jetpack Compose, Material 3;
+the versions of its plugins and libraries in
+`gradle/libs.versions.toml`): one activity, no XML layout.
+`scripts/companion.sh` builds both halves: the library for Android with
+cargo-ndk, into `app/src/main/jniLibs/` (not committed), then the app
+around it with Gradle (`GRADLE`: no wrapper is committed), for the ABIs
+`ANDROID_ABIS` says, signed with Android's debug key for a trial, or
+left unsigned (`ANDROID_UNSIGNED=1`) for `scripts/sign-apk.sh`, with the
+game's key (the owner's choice of 2026-12-24). It is compiled against
+the Android platform its libraries ask for (`compileSdk`), which the
+builder's SDK must hold: Gradle fetches nothing of Google's SDK.
+
+`Core.kt` is the library as Kotlin sees it (`ask`, off the thread that
+draws; `Failed` where nothing came of a request), `Texts.kt` the texts
+(a screen is drawn again when the language changes), `Models.kt` what
+the library answers, only what the app reads of it (a server's answers
+only grow: what the app does not know is let go). `AppModel.kt` is what
+the app holds whatever screen shows it: which screen is up, who is
+signed in, what each tab shows; the screens (`ui/`) draw what it says
+and word nothing but through the catalogues. The password typed is
+never kept with a screen's saved state. Nothing of the app goes into
+Android's backups (its folder holds the session's token).
+
+The way in (`ui/Entry.kt`): the choice of a server (the directory's, or
+an address typed), the password, the second factor, over the website's
+sky and hills (`ui/Landscape.kt`). Signed in (`ui/Home.kt`), a tab each:
+the first page (who asks to follow, who of those followed rides now,
+what the rider is told of, seen once shown a moment, so that the server
+mails no more of it), their rides and what each adds up to, the riders
+(the rides of those followed and the bravo to give them, who is
+followed, who follows, the search by name), their own page (their card,
+what there is to achieve). A pull down reads a page again; the gesture
+back closes what is opened over the tabs. The app opens no address but
+the server's own pages and a rider's page at Strava
+(`https://www.strava.com/athletes/…`). Its colours are the website's
+(`ui/Theme.kt`), the same inks at night; its few icons are drawn in
+`ui/Icons.kt`, no library of icons comes with it.

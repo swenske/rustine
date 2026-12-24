@@ -1,0 +1,102 @@
+# What the companion says, in German: the same keys as the French
+# catalogue.
+
+[app]
+name = "Rustine Companion"
+
+[common]
+retry = "Erneut versuchen"
+cancel = "Abbrechen"
+back = "Zurück"
+
+[error]
+bad_request = "Die App hat sich verheddert: Versuch es noch einmal."
+
+[session]
+over = "Deine Sitzung ist abgelaufen: Melde dich neu an."
+
+[reach]
+too_old = "Diese Version der App ist zu alt für diesen Server: Er braucht mindestens {needed}."
+
+[server]
+title = "Dein Server"
+intro = "Rustine Companion verbindet sich mit dem Server, auf dem du dein Konto hast."
+listed = { one = "{n} Server im Verzeichnis", other = "{n} Server im Verzeichnis" }
+address = "Adresse des Servers"
+go = "Weiter"
+other = "Eine andere Adresse"
+
+[sign_in]
+title = "Anmeldung"
+unencrypted = "Unverschlüsselte Verbindung: nur für das lokale Netz."
+username = "Benutzername"
+password = "Passwort"
+show = "Zeigen"
+hide = "Verbergen"
+go = "Anmelden"
+no_account = "Noch kein Konto? Beantrage es auf der Website des Servers."
+change_server = "Server wechseln"
+
+[second]
+title = "Zwei-Schritt-Verifizierung"
+code = "Code deiner App oder ein Wiederherstellungscode"
+trust = "Diesem Telefon vertrauen (90 Tage)"
+go = "Bestätigen"
+use_key = "Einen Sicherheitsschlüssel verwenden"
+key_waiting = "In deinem Browser hat sich eine Seite geöffnet: Gib dort den Code {code} ein, dann benutze deinen Schlüssel."
+lost = "Keine Codes und keine Wiederherstellungscodes mehr? Der Betreiber des Servers kann die Verifizierung von deinem Konto entfernen: Du wirst per E-Mail benachrichtigt."
+back = "Zurück zum Passwort"
+
+[riding]
+on = "{place} · km {km} · {kmh} km/h"
+somewhere = "Auf einer Strecke · km {km} · {kmh} km/h"
+
+[home]
+hello = "Hallo {name}!"
+requests = { one = "{n} Fahrer möchte dir folgen", other = "{n} Fahrer möchten dir folgen" }
+accept = "Annehmen"
+decline = "Ablehnen"
+follow_back = "Zurückfolgen"
+riding = "Gerade im Sattel"
+nobody_riding = "Niemand, dem du folgst, fährt gerade."
+notices = "Für dich"
+no_notices = "Nichts Neues."
+
+[me]
+sign_out = "Abmelden"
+sign_out_ask = "Von diesem Telefon abmelden?"
+achievements = "Erfolge"
+achieved = "{got} von {of}"
+version = "Rustine Companion {version}"
+
+[tabs]
+home = "Start"
+rides = "Aktivitäten"
+people = "Community"
+me = "Profil"
+
+[rides]
+none = "Noch keine Ausfahrt: Sie erscheinen hier, wenn du im Spiel fährst."
+older = "Ältere Ausfahrten"
+bravos = { one = "👏 {n} Bravo", other = "👏 {n} Bravos" }
+bravos_who = "👏 Bravo von {who}"
+
+[people]
+feed = "Feed"
+following = "Gefolgt"
+followers = "Follower"
+no_feed = "Hier erscheinen die Ausfahrten derer, denen du folgst."
+bravo = "Bravo"
+search = "Einen Fahrer suchen"
+none_found = "Niemand mit diesem Namen."
+follows_you = "Folgt dir"
+nobody_followed = "Du folgst noch niemandem: Suche einen Fahrer nach seinem Namen."
+waiting = "Warten auf ihre Antwort"
+follow = "Folgen"
+asked = "Angefragt"
+unfollow = "Nicht mehr folgen"
+no_followers = "Noch folgt dir niemand."
+remove = "Entfernen"
+
+[rider]
+strava = "Strava-Seite ansehen"

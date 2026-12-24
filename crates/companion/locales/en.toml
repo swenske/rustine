@@ -1,0 +1,102 @@
+# What the companion says, in English: the same keys as the French
+# catalogue.
+
+[app]
+name = "Rustine Companion"
+
+[common]
+retry = "Try again"
+cancel = "Cancel"
+back = "Back"
+
+[error]
+bad_request = "The app got in a tangle: try again."
+
+[session]
+over = "Your session has expired: log in again."
+
+[reach]
+too_old = "This version of the app is too old for this server: it takes {needed} at least."
+
+[server]
+title = "Your server"
+intro = "Rustine Companion connects to the server where you have your account."
+listed = { one = "{n} server in the directory", other = "{n} servers in the directory" }
+address = "Server address"
+go = "Continue"
+other = "Another address"
+
+[sign_in]
+title = "Log in"
+unencrypted = "Unencrypted connection: for the local network only."
+username = "User name"
+password = "Password"
+show = "Show"
+hide = "Hide"
+go = "Log in"
+no_account = "No account yet? Ask for one on the server's website."
+change_server = "Change server"
+
+[second]
+title = "Two-step verification"
+code = "Code from your app, or a recovery code"
+trust = "Trust this phone (90 days)"
+go = "Confirm"
+use_key = "Use a security key"
+key_waiting = "A page opened in your browser: type the code {code} there, then use your key."
+lost = "No codes and no recovery codes any more? Whoever runs the server can take verification off your account: you will be told by mail."
+back = "Back to the password"
+
+[riding]
+on = "{place} · km {km} · {kmh} km/h"
+somewhere = "On a route · km {km} · {kmh} km/h"
+
+[home]
+hello = "Hi {name}!"
+requests = { one = "{n} rider asks to follow you", other = "{n} riders ask to follow you" }
+accept = "Accept"
+decline = "Decline"
+follow_back = "Follow back"
+riding = "Riding right now"
+nobody_riding = "Nobody you follow is riding right now."
+notices = "For you"
+no_notices = "Nothing new."
+
+[me]
+sign_out = "Log out"
+sign_out_ask = "Log out of this phone?"
+achievements = "Achievements"
+achieved = "{got} of {of}"
+version = "Rustine Companion {version}"
+
+[tabs]
+home = "Home"
+rides = "Activities"
+people = "Community"
+me = "Profile"
+
+[rides]
+none = "No ride yet: they come here when you ride in the game."
+older = "Older rides"
+bravos = { one = "👏 {n} bravo", other = "👏 {n} bravos" }
+bravos_who = "👏 Bravo from {who}"
+
+[people]
+feed = "Feed"
+following = "Following"
+followers = "Followers"
+no_feed = "The rides of those you follow show here."
+bravo = "Bravo"
+search = "Look for a rider"
+none_found = "Nobody by that name."
+follows_you = "Follows you"
+nobody_followed = "You follow nobody yet: look for a rider by name."
+waiting = "Waiting for their answer"
+follow = "Follow"
+asked = "Asked"
+unfollow = "Unfollow"
+no_followers = "Nobody follows you yet."
+remove = "Remove"
+
+[rider]
+strava = "See their Strava page"

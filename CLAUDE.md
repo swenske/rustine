@@ -18,7 +18,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 
 Each crate's boundaries and the rules that hold across it are here. What
 the large ones hold, part by part, and the rules each part keeps, is in
-`docs/crates/` (`world.md`, `server.md`, `game.md`, `godot.md`): read
+`docs/crates/` (`world.md`, `server.md`, `game.md`, `godot.md`,
+`companion.md`): read
 the part you are about to change first (they are long: search them),
 and keep it true in the commit that changes the code. The detail of a
 new thing goes there, not here: this file is read at every start and
@@ -162,8 +163,8 @@ stays short (Claude Code warns past 150k characters of instructions).
   and committed (again after a change to `crates/vault`: a test of the
   server runs the file against the game's code with wasmi, and fails on a
   stale one). Its exports take pointers into its memory: with
-  `crates/godot`, the only crate where `unsafe` is allowed, on those
-  exports only (the owner's choice of 2026-11-22).
+  `crates/godot` and `crates/companion`, the only crates where `unsafe`
+  is allowed, on those exports only (the owner's choice of 2026-11-22).
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2, and the
   website (`crates/server/web/`, built into the binary). No secret is
   ever logged, at any level: every server of a test logs at `trace` and
@@ -254,6 +255,19 @@ stays short (Claude Code warns past 150k characters of instructions).
   first). How each thing is drawn, the materials and shaders, the
   loading, the keys and the Ride's moves, the screen reader, the start
   on another graphics card: `docs/crates/godot.md`.
+- `crates/companion` and `companion/`: the companion, an Android app
+  for a rider's phone (`net.sw_servers.rustine.companion`): the app in
+  Kotlin (Jetpack Compose), which draws, around a library in Rust, which
+  talks to servers and remembers, made of the game's own client and
+  sign-in (`rustine_game`), so that both talk to a server the same way.
+  Kotlin and Rust say requests and answers to each other, in JSON
+  (`ask.rs`); the native methods that carry them are the crate's only
+  `unsafe`, on their export alone (the owner's choice of 2026-12-24). What
+  a page shows is worded in Rust as the game words it (`views.rs`); the
+  app's own texts are catalogues as the game's (`locales/`, read by
+  Kotlin with `t("key")`). No password's proof goes to a server that did
+  not prove who it should be. `scripts/companion.sh` builds both halves.
+  Each part: `docs/crates/companion.md`.
 - `scripts/game.sh` builds the game a release is made of: the library of
   `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through
   cargo-xwin; `make check` keeps building `x86_64-pc-windows-gnu`), then

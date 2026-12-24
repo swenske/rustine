@@ -1,0 +1,103 @@
+# What the companion says, in French. The English and German catalogues
+# hold the same keys (a test compares them); `{name}` is a value the app
+# fills in.
+
+[app]
+name = "Rustine Compagnon"
+
+[common]
+retry = "Réessayer"
+cancel = "Annuler"
+back = "Retour"
+
+[error]
+bad_request = "L'appli s'est emmêlée : réessaie."
+
+[session]
+over = "Ta session a expiré : reconnecte-toi."
+
+[reach]
+too_old = "Cette version de l'appli est trop ancienne pour ce serveur : il faut la {needed} au moins."
+
+[server]
+title = "Ton serveur"
+intro = "Rustine Compagnon se connecte au serveur où tu as ton compte."
+listed = { one = "{n} serveur dans l'annuaire", other = "{n} serveurs dans l'annuaire" }
+address = "Adresse du serveur"
+go = "Continuer"
+other = "Une autre adresse"
+
+[sign_in]
+title = "Connexion"
+unencrypted = "Connexion non chiffrée : à réserver au réseau local."
+username = "Nom d'utilisateur"
+password = "Mot de passe"
+show = "Afficher"
+hide = "Masquer"
+go = "Se connecter"
+no_account = "Pas encore de compte ? Demande-le sur le site du serveur."
+change_server = "Changer de serveur"
+
+[second]
+title = "Vérification en deux étapes"
+code = "Code de ton application, ou un code de récupération"
+trust = "Faire confiance à ce téléphone (90 jours)"
+go = "Valider"
+use_key = "Utiliser une clé de sécurité"
+key_waiting = "Une page s'est ouverte dans ton navigateur : tapes-y le code {code}, puis utilise ta clé."
+lost = "Plus de codes ni de codes de récupération ? L'exploitant du serveur peut retirer la vérification de ton compte : tu en seras prévenu par mail."
+back = "Retour au mot de passe"
+
+[riding]
+on = "{place} · km {km} · {kmh} km/h"
+somewhere = "Sur un parcours · km {km} · {kmh} km/h"
+
+[home]
+hello = "Salut {name} !"
+requests = { one = "{n} cycliste demande à te suivre", other = "{n} cyclistes demandent à te suivre" }
+accept = "Accepter"
+decline = "Refuser"
+follow_back = "Suivre en retour"
+riding = "En selle en ce moment"
+nobody_riding = "Personne de ceux que tu suis ne roule en ce moment."
+notices = "Pour toi"
+no_notices = "Rien de nouveau."
+
+[me]
+sign_out = "Se déconnecter"
+sign_out_ask = "Se déconnecter de ce téléphone ?"
+achievements = "Hauts faits"
+achieved = "{got} sur {of}"
+version = "Rustine Compagnon {version}"
+
+[tabs]
+home = "Accueil"
+rides = "Activités"
+people = "Communauté"
+me = "Profil"
+
+[rides]
+none = "Aucune sortie pour l'instant : elles arrivent ici quand tu roules dans le jeu."
+older = "Sorties plus anciennes"
+bravos = { one = "👏 {n} bravo", other = "👏 {n} bravos" }
+bravos_who = "👏 Bravo de {who}"
+
+[people]
+feed = "Fil"
+following = "Suivis"
+followers = "Abonnés"
+no_feed = "Les sorties de ceux que tu suis s'affichent ici."
+bravo = "Bravo"
+search = "Chercher un cycliste"
+none_found = "Personne de ce nom."
+follows_you = "Te suit"
+nobody_followed = "Tu ne suis encore personne : cherche un cycliste par son nom."
+waiting = "En attente de leur réponse"
+follow = "Suivre"
+asked = "Demandé"
+unfollow = "Ne plus suivre"
+no_followers = "Personne ne te suit encore."
+remove = "Retirer"
+
+[rider]
+strava = "Voir sa page Strava"
