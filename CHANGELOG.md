@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.100.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.99.0...v0.100.0) (2026-12-25)
+
+### Features
+
+* the companion, a phone's app, comes with a release and updates itself ([5b11254](https://gitlab.sw-servers.net/swenske/rustine/commit/5b11254b988e3fe1a53800a25d5e96561459775f))
+
+### Bug Fixes
+
+* **deps:** update tokio to 1.55.0 and btleplug to 0.13.7 ([727b450](https://gitlab.sw-servers.net/swenske/rustine/commit/727b450c9488c054e849347815b1473b769c917b))
+
 ## [0.99.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.98.0...v0.99.0) (2026-12-17)
 
 ### Features
