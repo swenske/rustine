@@ -67,6 +67,12 @@ pub struct Session {
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 /// Tests remember in memory only.
 static IN_MEMORY: AtomicBool = AtomicBool::new(cfg!(test));
+/// Whether the language an account says becomes the one the app's texts
+/// are read in. Not in a test: the language is the whole process's, and
+/// the tests that run beside one that signs in read their words in
+/// French (a pipeline of 2026-12-24 had two of them read German for the
+/// instant a test's account spoke it).
+static SPEAKS: AtomicBool = AtomicBool::new(!cfg!(test));
 
 /// Remembers in memory only, from now on.
 pub fn in_memory() {
@@ -148,7 +154,9 @@ pub fn signed_in() -> Option<(String, String)> {
 /// until then.
 pub fn speak(lang: Option<&str>) {
     if let Some(lang) = lang.and_then(Lang::from_tag) {
-        i18n::set_language(lang);
+        if SPEAKS.load(Ordering::Relaxed) {
+            i18n::set_language(lang);
+        }
         change(|session| session.kept.lang = Some(lang.code().to_string()));
     }
 }
@@ -219,10 +227,11 @@ pub(crate) mod tests {
         );
         let key = secrets::session_key("https://rustine.example.org", "lea");
         assert_eq!(secrets::get(&key).as_deref(), Some("token"));
-        // The account's language is the app's from then on.
-        assert_eq!(i18n::language(), Lang::De);
+        // The account's language is the app's from then on, and at its
+        // next start (`SPEAKS`: but for a test's own words, which stay
+        // French for the tests that run beside this one).
         with(|session| assert_eq!(session.kept.lang.as_deref(), Some("de")));
-        i18n::set_language(Lang::Fr);
+        assert_eq!(i18n::language(), Lang::Fr);
 
         closed();
         assert_eq!(signed_in(), None);
