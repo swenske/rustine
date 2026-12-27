@@ -1,1 +1,3 @@
+🌐 The website suits phones: a menu that folds, text and buttons of the right size.
+📱 The web companion is for phones and tablets: on a computer, a code to scan opens it on your phone.
 🔧 Fixed: the Android companion offers its updates as soon as you come back to it, without restarting it.

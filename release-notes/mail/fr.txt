@@ -1,1 +1,3 @@
+🌐 Le site s'adapte aux téléphones : un menu qui se replie, des textes et des boutons à la bonne taille.
+📱 Le compagnon web est réservé aux téléphones et tablettes : sur un ordinateur, un code à scanner l'ouvre sur ton téléphone.
 🔧 Corrigé : le compagnon Android propose ses mises à jour dès qu'on y revient, sans avoir à le relancer.

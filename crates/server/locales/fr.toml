@@ -7,6 +7,7 @@
 # are put in the page as plain text by the scripts. `{name}` is a value.
 
 [web.nav]
+menu = "Menu"
 download = "Télécharger"
 guide = "Guide"
 directory = "Annuaire"
@@ -1614,6 +1615,10 @@ proposals = "parcours proposés"
 [web.app]
 name = "Rustine Compagnon"
 login_intro = "Connecte-toi avec ton compte Rustine."
+computer = "Le compagnon est une application pour téléphone et tablette. Scanne ce code avec ton téléphone pour l'ouvrir. Sur un ordinateur, tout est sur le site."
+computer_qr = "Code QR de l'adresse de Rustine Compagnon"
+computer_profile = "Mon profil"
+computer_site = "Le site"
 install = "Installe l'appli sur ton téléphone"
 riding = "En selle en ce moment"
 riding_none = "Personne de ceux que tu suis ne roule en ce moment."

@@ -1,1 +1,3 @@
+🌐 Die Website passt sich Telefonen an: ein einklappbares Menü, Texte und Knöpfe in der richtigen Größe.
+📱 Der Web-Companion ist für Telefon und Tablet: Am Computer öffnet ihn ein Code zum Scannen auf deinem Telefon.
 🔧 Behoben: Der Android-Companion bietet seine Updates an, sobald du zu ihm zurückkehrst, ohne ihn neu zu starten.

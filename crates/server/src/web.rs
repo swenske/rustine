@@ -74,6 +74,14 @@ pub async fn site(
     {
         return crate::home::picture(&state, name).await;
     }
+    // The companion's web app is for a phone: its address, for one to
+    // scan from a computer. This server's own, never what was asked for.
+    if path == APP_QR_PATH
+        && let Some(site) = state.settings().public_url.as_deref()
+        && let Ok(code) = crate::mfa::qr_svg(&format!("{}/app/", site.trim_end_matches('/')))
+    {
+        return file(StatusCode::OK, "qr.svg", code.into_bytes());
+    }
     if let Some(lang) = texts_file(path) {
         return file(
             StatusCode::OK,
@@ -402,6 +410,9 @@ fn measured(lang: Lang, value: f64, unit: f64, what: &str) -> String {
         String::new()
     }
 }
+
+/// Where the companion's web app says its own address, as a QR code.
+const APP_QR_PATH: &str = "/app/qr.svg";
 
 /// Where the sitemap is served.
 const SITEMAP_PATH: &str = "/sitemap.xml";
@@ -787,6 +798,21 @@ mod tests {
         assert!(
             html.contains("href=\"/app/manifest-de.webmanifest\""),
             "{html}"
+        );
+        // From a computer, its address to scan: this server's own, and
+        // none from one that was not told it.
+        let none = server.request("GET", "/app/qr.svg", &[], None).await;
+        assert_eq!(none.status, StatusCode::NOT_FOUND);
+        let known = TestServer::with(Settings {
+            public_url: Some("https://rustine.example.org".into()),
+            ..Settings::default()
+        });
+        let code = known.request("GET", "/app/qr.svg", &[], None).await;
+        assert_eq!(code.status, StatusCode::OK);
+        assert_eq!(code.header("content-type"), "image/svg+xml");
+        assert_eq!(
+            String::from_utf8(code.body.clone()).unwrap(),
+            crate::mfa::qr_svg("https://rustine.example.org/app/").unwrap()
         );
         // Without its last stroke it is no page: an app's address is its
         // folder's, which its manifest names.

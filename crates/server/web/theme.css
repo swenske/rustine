@@ -64,6 +64,28 @@ nav.top a[aria-current] {
   color: var(--accent);
 }
 
+/* The ways around, side by side; on a phone they fold behind a button
+   (the end of this file), as the browser's own popover: no script, and
+   where a browser knows none, they stay side by side. */
+nav.top .ways {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+
+nav.top .menu {
+  display: none;
+}
+
 /* The languages, at the end of the way around: the reader's in bold. */
 nav.top .languages {
   display: flex;
@@ -1863,5 +1885,266 @@ fieldset.choice .meta {
 
   .guide .achieved li {
     break-inside: avoid;
+  }
+}
+
+/* A phone. The same pages for a thumb: the room goes to what is read,
+   what is touched is as large as a fingertip, and nothing is wider than
+   the screen. */
+@media (max-width: 719px) {
+  body {
+    gap: 12px;
+    min-height: 100dvh;
+    padding: 12px;
+    font-size: 17px;
+  }
+
+  /* The hills behind a page: a sheet of the screen's size that stays. An
+     iPhone holds no background still, and would stretch them over the
+     whole length of a page. */
+  html {
+    background: var(--sky);
+  }
+
+  body::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: url("/sky.svg") center bottom / cover no-repeat;
+    content: "";
+  }
+
+  .card,
+  .card.roomy {
+    padding: 20px 18px;
+    border-radius: 16px;
+  }
+
+  h1 {
+    font-size: 27px;
+  }
+
+  /* The way around: the name, and a button for the rest. */
+  nav.top,
+  footer {
+    align-self: stretch;
+  }
+
+  nav.top {
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px 4px 16px;
+  }
+
+  nav.top .brand {
+    padding: 10px 0;
+    font-size: 18px;
+  }
+
+  @supports selector(:popover-open) {
+    nav.top .menu {
+      display: block;
+      min-height: 44px;
+      padding: 0 16px;
+      background: none;
+      border: 0;
+      border-radius: 10px;
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    nav.top .menu::after {
+      content: " ☰";
+    }
+
+    nav.top .ways:not(:popover-open) {
+      display: none;
+    }
+
+    nav.top .ways:popover-open {
+      position: absolute;
+      inset: 72px 12px auto;
+      flex-direction: column;
+      gap: 0;
+      padding: 8px;
+      background: var(--paper);
+      border-radius: 14px;
+      box-shadow: 0 10px 34px rgb(0 0 0 / 30%);
+      font-size: 17px;
+    }
+
+    nav.top .ways:popover-open::backdrop {
+      background: rgb(43 45 66 / 30%);
+    }
+
+    nav.top .ways:popover-open > a {
+      padding: 11px 12px;
+      border-radius: 10px;
+    }
+
+    nav.top .ways:popover-open > a[aria-current] {
+      background: var(--panel);
+    }
+
+    nav.top .languages {
+      gap: 4px;
+      margin-top: 6px;
+      padding: 6px 0 0;
+      border-top: 1px solid #e3d9c6;
+      border-left: 0;
+      font-size: 16px;
+    }
+
+    nav.top .languages > * {
+      min-width: 48px;
+      padding: 11px 12px;
+      text-align: center;
+    }
+  }
+
+  footer {
+    gap: 0 18px;
+    padding: 4px 16px;
+  }
+
+  footer a {
+    padding: 11px 0;
+  }
+
+  /* What is typed: an iPhone zooms a page on a field in smaller letters,
+     and does not come back. */
+  input,
+  textarea,
+  select,
+  label > select,
+  .filters input[type="search"],
+  .answer-form select,
+  .poster-form select {
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  label > select {
+    min-height: 44px;
+  }
+
+  label > select {
+    width: 100%;
+  }
+
+  label.tick {
+    align-items: center;
+    min-height: 40px;
+    margin: 0;
+    font-size: 16px;
+  }
+
+  label.tick input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+
+  /* What is pressed. */
+  .button {
+    min-height: 44px;
+  }
+
+  a.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  button.link,
+  .people.rows summary {
+    min-height: 40px;
+  }
+
+  .chip {
+    min-height: 40px;
+    padding: 4px 14px;
+    font-size: 15px;
+  }
+
+  /* An account's sections, and the administrators': a strip as wide as
+     the screen, which slides under the thumb (`sections` keeps the open
+     one in sight). */
+  .sections:not(.tabs) {
+    margin: 0 -18px 16px;
+    padding: 0 18px 4px;
+    scrollbar-width: none;
+  }
+
+  .sections:not(.tabs) a {
+    min-height: 42px;
+  }
+
+  /* A line of a list: what can be done to it under it, along its width. */
+  .people.rows li {
+    padding: 12px 0;
+    background: none;
+  }
+
+  .people.rows .actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  /* The guide's contents: a line each. */
+  .guide .contents ol {
+    display: block;
+  }
+
+  .guide .contents li {
+    margin: 0;
+  }
+
+  .guide .contents a {
+    display: inline-block;
+    padding: 10px 0;
+  }
+
+  /* A link alone in its paragraph: more to touch, its line as it was. */
+  main > p > a:only-child:not(.button) {
+    padding: 10px 0;
+  }
+
+  /* What the members rode: two by two, the last of an odd row across. */
+  .together .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .together .figures li {
+    padding: 12px 14px;
+  }
+
+  .together .figures li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .together strong {
+    font-size: 30px;
+  }
+
+  /* A rider's card: their picture beside their name. */
+  .rider {
+    gap: 10px 14px;
+    padding: 14px;
+  }
+
+  .rider .said {
+    flex-basis: 160px;
+  }
+
+  .rider .portrait.large {
+    width: 64px;
+    height: 64px;
+    font-size: 30px;
   }
 }

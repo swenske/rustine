@@ -6,6 +6,11 @@
 // rider is told of, and where to find the rest.
 "use strict";
 
+// An app for a phone or a tablet: on a computer the page says so
+// instead (app.css), with its address to scan, and asks for nothing.
+const onComputer = window.matchMedia("(hover: hover) and (pointer: fine)");
+section("app-qr").addEventListener("error", (event) => { event.currentTarget.hidden = true; });
+
 // How often the first page is read again while it shows, milliseconds.
 const HOME_EVERY_MS = 30000;
 // How long what the rider is told of shows before it counts as seen.
@@ -602,6 +607,7 @@ function installHint() {
 // Signed in: what the server does, then the first page, now and again
 // while it shows.
 async function entered() {
+  if (onComputer.matches) return;
   const answer = await api("GET", "/server");
   served = answer.status === 200 ? answer.body : {};
   places = null;

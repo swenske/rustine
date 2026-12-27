@@ -6,6 +6,10 @@ html.app {
   background: var(--paper);
 }
 
+body.app::before {
+  content: none;
+}
+
 body.app {
   gap: 0;
   padding: 0;
@@ -19,6 +23,35 @@ body.app main.console {
   width: 100%;
   max-width: 640px;
   padding: env(safe-area-inset-top) 16px calc(88px + env(safe-area-inset-bottom));
+}
+
+/* An app for a phone or a tablet: on a computer (a mouse for its first
+   pointer), a word of it and its address to scan. A tablet or a phone
+   with a mouse or a pen beside keeps the app: its first pointer is a
+   finger. */
+.computer {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body.app main.console {
+    display: none;
+  }
+
+  body.app {
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+
+  .computer {
+    display: block;
+    text-align: center;
+  }
+
+  .computer .actions {
+    justify-content: center;
+  }
 }
 
 .bar {

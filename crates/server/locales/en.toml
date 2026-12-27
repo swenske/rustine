@@ -1,6 +1,7 @@
 # What the server says, in English. Same keys as the French catalogue.
 
 [web.nav]
+menu = "Menu"
 download = "Download"
 guide = "Guide"
 directory = "Directory"
@@ -1608,6 +1609,10 @@ proposals = "proposed routes"
 [web.app]
 name = "Rustine Companion"
 login_intro = "Sign in with your Rustine account."
+computer = "The companion is an app for phones and tablets. Scan this code with your phone to open it. On a computer, everything is on the website."
+computer_qr = "QR code of Rustine Companion's address"
+computer_profile = "My profile"
+computer_site = "The website"
 install = "Install the app on your phone"
 riding = "Riding right now"
 riding_none = "Nobody you follow is riding right now."

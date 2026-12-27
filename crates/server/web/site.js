@@ -77,6 +77,11 @@ function sections(menu) {
       if (link === current) link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
+    // Where the menu slides (a phone), the open one in its middle.
+    if (current && menu.scrollWidth > menu.clientWidth) {
+      const [strip, one] = [menu.getBoundingClientRect(), current.getBoundingClientRect()];
+      menu.scrollLeft += one.left + one.width / 2 - (strip.left + strip.width / 2);
+    }
   };
   for (const link of links) {
     link.addEventListener("click", (event) => {

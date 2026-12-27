@@ -330,6 +330,16 @@ page says it (`account_push`). The tests talk to a push service of
 their own (`--push-url`, hidden, as Strava's), which a phone of theirs
 opens what it was handed with (`api/push_flows.rs`).
 
+Every page is a phone's too (the end of `theme.css`, under 720 px; the
+owner's wish of 2026-12-27): the way around folds behind a button (the
+browser's own popover, `_nav.html`: no script, and side by side where a
+browser knows none), a page's margins go to what is read, what is
+touched is 40 px high at least, fields are in 16 px (an iPhone zooms a
+page on a smaller one), an account's sections slide under the thumb with
+the open one kept in sight (`sections`, `site.js`), and the hills are a
+sheet of the screen's size, as an iPhone holds no background still. A
+change to a page is looked at there as on a computer.
+
 `web/app/` is the companion as a web app, for a phone that has no app
 of its own (an iPhone: the owner's wish of 2026-12-27, confined to
 that use, not the whole website). It is one page, `/app/` (`site_file`:
@@ -356,7 +366,11 @@ the end of the ride once confirmed, the screen kept on where the
 browser lets it. The roads, for a friend's ride and for one to plan,
 are named by the server (`GET /meetups/roads`: the track, Listenbourg's
 own, the routes shared, by their rooms), as a page holds no route file.
-A page the tabs do not lead to has its own way back: an app installed
+It is for a phone or a tablet: on a computer (whose first pointer is a
+mouse) the page says so, with its address to scan (`/app/qr.svg`, from
+the server's public address, never from what was asked for) and the way
+to the site; a tablet with a mouse beside keeps it. A page the tabs do
+not lead to has its own way back: an app installed
 has no browser's button. The download page offers it, first on an
 iPhone. Its
 notifications are the browser's own Web Push, which is what the server

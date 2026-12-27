@@ -20,6 +20,15 @@
   <script src="/app/app.js" defer></script>
 </head>
 <body class="app">
+  <aside class="computer card">
+    <h1>{{app.name}}</h1>
+    <p>{{app.computer}}</p>
+    <p><img class="qr" id="app-qr" src="/app/qr.svg" alt="{{app.computer_qr}}" width="232" height="232"></p>
+    <p class="actions">
+      <a class="button" href="{{base}}/profil">{{app.computer_profile}}</a>
+      <a class="button quiet" href="{{base}}/">{{app.computer_site}}</a>
+    </p>
+  </aside>
   <main class="console">
     <header class="bar">
       <img src="/favicon.svg" alt="" width="32" height="32">

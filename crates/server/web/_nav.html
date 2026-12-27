@@ -1,11 +1,14 @@
   <nav class="top">
     <a class="brand" href="{{base}}/">Rustine</a>
-    <a href="{{base}}/telecharger">{{nav.download}}</a>
-    <a href="{{base}}/guide">{{nav.guide}}</a>
-    <a href="{{base}}/annuaire">{{nav.directory}}</a>
-    <a href="{{base}}/inscription" id="nav-register"{{guest_hidden}}>{{nav.register}}</a>
-    <a href="{{base}}/profil" id="nav-profile"{{member_hidden}}>{{nav.profile}}</a>
-    <a href="{{base}}/compte">{{nav.account}}</a>
-    <a href="{{base}}/admin" id="nav-admin"{{admin_hidden}}>{{nav.admin}}</a>
-    <span class="languages">{{languages}}</span>
+    <button class="menu" type="button" popovertarget="nav-ways">{{nav.menu}}</button>
+    <div class="ways" id="nav-ways" popover>
+      <a href="{{base}}/telecharger">{{nav.download}}</a>
+      <a href="{{base}}/guide">{{nav.guide}}</a>
+      <a href="{{base}}/annuaire">{{nav.directory}}</a>
+      <a href="{{base}}/inscription" id="nav-register"{{guest_hidden}}>{{nav.register}}</a>
+      <a href="{{base}}/profil" id="nav-profile"{{member_hidden}}>{{nav.profile}}</a>
+      <a href="{{base}}/compte">{{nav.account}}</a>
+      <a href="{{base}}/admin" id="nav-admin"{{admin_hidden}}>{{nav.admin}}</a>
+      <span class="languages">{{languages}}</span>
+    </div>
   </nav>
