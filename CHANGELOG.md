@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.102.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.101.0...v0.102.0) (2026-12-27)
+
+### Features
+
+* **server:** the website suits phones, and the web companion is for them ([91b25fb](https://gitlab.sw-servers.net/swenske/rustine/commit/91b25fb33b567a268781e78555f2892a6bc83c44))
+
+### Bug Fixes
+
+* **companion:** an update is offered when coming back to the app ([753fa5c](https://gitlab.sw-servers.net/swenske/rustine/commit/753fa5c305bf8ef35830acabef894df8aee317a3))
+
 ## [0.101.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.100.0...v0.101.0) (2026-12-27)
 
 ### Features
