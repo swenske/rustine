@@ -282,7 +282,10 @@ stays short (Claude Code warns past 150k characters of instructions).
   which the server relays between an account's own game and phones). `scripts/companion.sh` builds both halves
   (`make companion-apk` a release's, unsigned: the Android game's key
   signs it, the owner's choice of 2026-12-24); it updates itself as the
-  game on a tablet does, through the game's own check.
+  game on a tablet does, through the game's own check. On a phone
+  without such an app (an iPhone), the same pages are a web app the
+  server serves, confined to `/app/` (`crates/server/web/app/`, the
+  owner's wish of 2026-12-27: never the whole website).
   Each part: `docs/crates/companion.md`.
 - `scripts/game.sh` builds the game a release is made of: the library of
   `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through

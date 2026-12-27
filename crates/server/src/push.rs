@@ -247,11 +247,31 @@ fn send(
         .header("TTL", &kept_s.to_string())
         .header("Urgency", if urgent { "high" } else { "normal" })
         .send(&body[..]);
-    match sent.map(|answer| answer.status().as_u16()) {
-        Ok(200..300) => Sent::Taken,
-        Ok(404 | 410) => Sent::Gone,
-        Ok(status) => {
-            tracing::warn!(phone = phone.id, status, service = %audience, "notification refused");
+    // What the push service says of a notification it does not take: the
+    // start of its own words, which name no phone.
+    let sent = sent.map(|mut answer| {
+        let status = answer.status().as_u16();
+        let said = match status {
+            200..300 => String::new(),
+            _ => answer
+                .body_mut()
+                .with_config()
+                .limit(512)
+                .read_to_string()
+                .unwrap_or_default(),
+        };
+        (status, said.chars().take(160).collect::<String>())
+    });
+    match sent {
+        Ok((200..300, _)) => Sent::Taken,
+        Ok((status @ (404 | 410), said)) => {
+            // Said, as a phone that gets nothing has no other trace: its
+            // push service knows the address no more.
+            tracing::info!(phone = phone.id, status, service = %audience, said, "a phone's address is gone");
+            Sent::Gone
+        }
+        Ok((status, said)) => {
+            tracing::warn!(phone = phone.id, status, service = %audience, said, "notification refused");
             Sent::Failed
         }
         Err(e) => {

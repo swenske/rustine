@@ -25,10 +25,12 @@ pub const HEALTH_PATH: &str = "/healthz";
 
 /// The website loads nothing from elsewhere and runs no inline script;
 /// its own WebAssembly (`vault.wasm`) only, which no browser runs without
-/// `'wasm-unsafe-eval'`, and its own workers (`vault-worker.js`).
+/// `'wasm-unsafe-eval'`, its own workers (`vault-worker.js`, and the
+/// companion's, which shows what the server pushes), and its own
+/// manifest (the companion's web app, `/app/`).
 const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
      script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; \
-     img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; \
+     img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
      frame-ancestors 'none'; form-action 'self'";
 
 pub fn app(state: AppState) -> Router {

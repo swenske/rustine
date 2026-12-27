@@ -207,6 +207,15 @@ where the rider allows the app to install apps. A rider's no leaves
 the offer as it was; a build told of no releases (a trial's) asks
 nothing.
 
+## The web app, for an iPhone
+
+A phone that has no app of its own gets the same pages as a web app the
+server serves, confined to `/app/` and installed on the home screen
+(`crates/server/web/app/`, the owner's wish of 2026-12-27): it is the
+website's, not this crate's, and `docs/crates/server.md` says how it is
+made. What a page shows there is worded by the site's own catalogues,
+as the profile page words it.
+
 ## Building it
 
 `scripts/companion.sh` builds both halves: the library for the ABIs

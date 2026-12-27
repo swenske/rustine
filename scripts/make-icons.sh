@@ -4,8 +4,9 @@
 # its executable and its installer), the website's favicon, and a large
 # PNG for where a picture of the application is asked for (a project page,
 # the application a server registers with Strava), and the logo of the
-# server's mails; and the website's hills, as its still picture has them,
-# above and under a mail's message. The results are
+# server's mails, and the icons of the companion's web app; and the
+# website's hills, as its still picture has them, above and under a
+# mail's message. The results are
 # committed, so that building needs neither tool. Needs rsvg-convert
 # (librsvg2-bin) and icotool (icoutils).
 set -eu
@@ -47,6 +48,21 @@ cat >"$tmp/mail-hills.svg" <<'SVG'
   <polygon points="0,360 1600,305 1600,400 0,400" fill="#264653"/>
 </svg>
 SVG
+# The companion's web app (crates/server/web/app/), which a phone puts on
+# its home screen: the patch to the edges of its square, as the phone
+# rounds the corners itself (and an iPhone paints black what an icon
+# leaves empty).
+cat >"$tmp/app.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" fill="#e76f51"/>
+  <rect x="50" y="50" width="156" height="156" rx="36" fill="#2b2d42"/>
+  <circle cx="128" cy="128" r="45" fill="none" stroke="#fbf5ea" stroke-width="15"/>
+  <circle cx="128" cy="128" r="10" fill="#fbf5ea"/>
+</svg>
+SVG
+for size in 180 192 512; do
+    rsvg-convert -w "$size" -h "$size" "$tmp/app.svg" -o "crates/server/web/app/icon-$size.png"
+done
 rsvg-convert -w 1200 "$tmp/mail-sky.svg" -o crates/server/assets/mail-sky.png
 rsvg-convert -w 1200 "$tmp/mail-hills.svg" -o crates/server/assets/mail-hills.png
-ls -l assets/icon/rustine-512.png godot/icon.png godot/icon.ico crates/server/assets/mail-logo.png crates/server/assets/mail-sky.png crates/server/assets/mail-hills.png
+ls -l assets/icon/rustine-512.png godot/icon.png godot/icon.ico crates/server/assets/mail-logo.png crates/server/assets/mail-sky.png crates/server/assets/mail-hills.png crates/server/web/app/icon-*.png

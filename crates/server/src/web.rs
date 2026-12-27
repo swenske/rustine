@@ -166,9 +166,11 @@ fn texts_file(path: &str) -> Option<Lang> {
 }
 
 /// The file a request path names: `/` is `index.html`, `/a/b.css` is
-/// `a/b.css` and `/a/b` is `a/b.html`. Anything that is not made of plain
-/// names (dot files, `..`, encoded characters) names nothing, nor do the
-/// parts of pages (`_nav.html`).
+/// `a/b.css`, `/a/b` is `a/b.html` and `/a/` is `a/index.html` (the
+/// companion's web app, `/app/`, whose address is where it is confined
+/// to). Anything that is not made of plain names (dot files, `..`,
+/// encoded characters) names nothing, nor do the parts of pages
+/// (`_nav.html`).
 fn site_file(path: &str) -> Option<String> {
     let path = path.strip_prefix('/')?;
     if path.is_empty() {
@@ -181,6 +183,11 @@ fn site_file(path: &str) -> Option<String> {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     };
+    // A folder's own page.
+    if let Some(folder) = path.strip_suffix('/') {
+        return (folder.split('/').all(plain) && !folder.contains('.'))
+            .then(|| format!("{folder}/index.html"));
+    }
     if !path.split('/').all(plain) {
         return None;
     }
@@ -566,12 +573,17 @@ mod tests {
             site_file("/img/shot-1.png").as_deref(),
             Some("img/shot-1.png")
         );
+        // A folder's own page: the companion's web app.
+        assert_eq!(site_file("/app/").as_deref(), Some("app/index.html"));
+        assert_eq!(site_file("/app/app.js").as_deref(), Some("app/app.js"));
         for bad in [
             "/../secret",
             "/a/../b",
             "/.env",
             "/a//b",
-            "/a/",
+            "/a//",
+            "/a.css/",
+            "/_parts/",
             "/%2e%2e/x",
             "/a\\b",
             "/a b",
@@ -745,6 +757,76 @@ mod tests {
             }
         }
         assert!(pages >= 10);
+    }
+
+    /// The companion's web app, which a phone installs on its home
+    /// screen: a page of its own in its folder, with a manifest that
+    /// confines the app to it, and nothing of the way around the site.
+    #[tokio::test]
+    async fn the_companions_web_app_is_confined_to_its_folder() {
+        let server = TestServer::new();
+        let french = [("accept-language", "fr")];
+        let page = server.request("GET", "/app/", &french, None).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(page.header("content-language"), "fr");
+        assert!(
+            page.header("content-security-policy")
+                .contains("manifest-src 'self'")
+        );
+        let html = String::from_utf8(page.body.clone()).unwrap();
+        assert!(html.contains("<title>Rustine Compagnon</title>"), "{html}");
+        assert!(
+            html.contains("href=\"/app/manifest-fr.webmanifest\""),
+            "{html}"
+        );
+        assert!(!html.contains("<nav class=\"top\""), "{html}");
+        assert!(!html.contains("{{"), "something left unrendered: {html}");
+        // In German where the address says so.
+        let page = server.request("GET", "/de/app/", &french, None).await;
+        let html = String::from_utf8(page.body.clone()).unwrap();
+        assert!(
+            html.contains("href=\"/app/manifest-de.webmanifest\""),
+            "{html}"
+        );
+        // Without its last stroke it is no page: an app's address is its
+        // folder's, which its manifest names.
+        let page = server.request("GET", "/app", &french, None).await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND);
+        for lang in ["fr", "en", "de"] {
+            let manifest = server
+                .request(
+                    "GET",
+                    &format!("/app/manifest-{lang}.webmanifest"),
+                    &[],
+                    None,
+                )
+                .await;
+            assert_eq!(manifest.status, StatusCode::OK);
+            assert_eq!(manifest.header("content-type"), "application/manifest+json");
+            let said: serde_json::Value = serde_json::from_slice(&manifest.body).unwrap();
+            assert_eq!(said["id"], "/app/");
+            assert_eq!(said["scope"], "/app/");
+            assert_eq!(said["start_url"], "/app/");
+            assert_eq!(said["display"], "standalone");
+            assert_eq!(said["lang"], lang);
+            for icon in said["icons"].as_array().unwrap() {
+                let picture = server
+                    .request("GET", icon["src"].as_str().unwrap(), &[], None)
+                    .await;
+                assert_eq!(picture.status, StatusCode::OK, "{icon}");
+                assert_eq!(picture.header("content-type"), "image/png");
+            }
+        }
+        // What the page loads is there.
+        for file in [
+            "/app/app.js",
+            "/app/app.css",
+            "/app/sw.js",
+            "/app/icon-180.png",
+        ] {
+            let got = server.request("GET", file, &[], None).await;
+            assert_eq!(got.status, StatusCode::OK, "{file}");
+        }
     }
 
     #[tokio::test]

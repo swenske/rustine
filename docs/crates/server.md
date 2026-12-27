@@ -321,12 +321,51 @@ cannot read it: only to a known push service's address
 (`rustine_net::push::audience`: Google's, Mozilla's, Apple's,
 Microsoft's, in https), an address being what whoever subscribes
 gives; never anywhere else. A subscription its service knows no more
-is forgotten. Nothing of a subscription nor of what is sent is logged
-(`endpoint` and `auth` are among the tests' secrets). Pushing blocks:
+is forgotten, and the log says so with the service's own words, which
+name no phone (a phone that gets nothing has no other trace; a
+refusal is said the same way). Nothing of a subscription nor of what
+is sent is logged (`endpoint` and `auth` are among the tests' secrets). Pushing blocks:
 on the blocking pool, never while holding the database. The privacy
 page says it (`account_push`). The tests talk to a push service of
 their own (`--push-url`, hidden, as Strava's), which a phone of theirs
 opens what it was handed with (`api/push_flows.rs`).
+
+`web/app/` is the companion as a web app, for a phone that has no app
+of its own (an iPhone: the owner's wish of 2026-12-27, confined to
+that use, not the whole website). It is one page, `/app/` (`site_file`:
+a folder's address is its `index.html`), which a phone installs on its
+home screen: its manifests, one a language as the name under the icon
+is theirs (`manifest-<lang>.webmanifest`), say `scope` and `start_url`
+`/app/`, so that the icon opens nothing else, nothing of the way around
+the site shows in it, and a link to the rest opens in the browser; the
+content security policy lets a page load its manifest
+(`manifest-src 'self'`). The page is the profile's own, laid out as an
+app (`app.css`: a bar, its pages one at a time, their tabs at the
+bottom): it loads `profil.js` unchanged, which finds there the
+elements it fills (the rides, the riders followed and their rides,
+what was achieved, the sign-in of the site's pages), and `app.js` adds
+what a phone is for: the first page (who asks to follow, who of those
+followed rides now and where, by the shared routes' rooms, what the
+rider is told of, seen once shown a moment), how to install it (a
+browser offers nothing by itself on an iPhone), signing out. Its
+notifications are the browser's own Web Push, which is what the server
+sends (`push.rs`): the rider ticks a box, on their touch the browser
+asks its leave and subscribes with the server's key
+(`ServerInfo::push`), and the server is told the address and the keys
+as a phone's app tells them (`PUT /me/push/subscription`; again at each
+start, and taken back at a sign-out or when the box is unticked). A
+worker (`sw.js`, whose reach is `/app/`) shows what is pushed, the app
+open or not: the browser opens the message, the worker words it in the
+rider's language with the texts and the roads' names the page left it
+in the browser's cache the last time it was open (`leaveTexts`: a
+worker reads no page), and always shows something, as a browser takes
+the subscription back from an app that shows nothing. On an iPhone the
+browser subscribes only once the app is on the home screen (iOS 16.4):
+the page says so. Seen on 2026-12-27 in Chrome on Android with Google
+Play services 26.49: subscribed, and a bravo shown seconds later. The
+texts are the site's (`web.app`, `js.app`, the profile's own for the
+rest); the icons, the patch to the edges of its square
+(`scripts/make-icons.sh`).
 
 `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
 each ride itself, so one sent twice is kept once; the session it

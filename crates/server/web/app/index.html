@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="{{lang}}" data-base="{{base}}" class="app">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{app.name}}</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#fbf5ea">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{app.name}}">
+  <link rel="manifest" href="/app/manifest-{{lang}}.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/app/icon-180.png">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/app/app.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
+  <script src="/vault.js" defer></script>
+  <script src="/profil.js" defer></script>
+  <script src="/app/app.js" defer></script>
+</head>
+<body class="app">
+  <main class="console">
+    <header class="bar">
+      <img src="/favicon.svg" alt="" width="32" height="32">
+      <h1>{{app.name}}</h1>
+    </header>
+
+    <form id="login" hidden>
+      <p>{{app.login_intro}}</p>
+      <label>{{common.username}}
+        <input name="username" autocomplete="username" autocapitalize="none" required>
+      </label>
+      <label>{{common.password}}
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
+    </form>
+
+    <form id="code-form" hidden>
+      <p>{{common.code_intro}}</p>
+      <label>{{common.code}}
+        <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <label class="tick"><input name="remember" type="checkbox"> {{common.remember_browser}}</label>
+      <p><button class="button quiet use-key" type="button" hidden>{{common.use_key}}</button></p>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
+    </form>
+
+    <p class="note" id="enrol-first" hidden>{{profile.enrol_first}}</p>
+
+    <div class="layout" id="profile" hidden>
+      <div class="panes">
+        <section class="pane" id="home">
+          <h2 id="hello"></h2>
+          <div class="note" id="install" hidden>
+            <p><strong>{{app.install}}</strong></p>
+            <p id="install-how"></p>
+          </div>
+          <p id="home-requests" hidden><a class="button quiet" href="#friends" id="home-requests-link"></a></p>
+          <div id="riding" hidden>
+            <h3>{{app.riding}}</h3>
+            <ul class="people rows" id="riding-list"></ul>
+            <p class="meta" id="riding-none" hidden>{{app.riding_none}}</p>
+          </div>
+          <div id="notices" hidden>
+            <h3>{{app.notices}}</h3>
+            <ul class="people rows" id="notice-list"></ul>
+            <p class="meta" id="notices-none" hidden>{{app.notices_none}}</p>
+          </div>
+        </section>
+
+        <section class="pane" id="rides">
+          <h2>{{profile.rides_heading}}</h2>
+          <ul class="people rows" id="ride-list"></ul>
+          <p class="meta" id="no-rides" hidden>{{profile.no_rides}}</p>
+          <p class="meta" id="sealed-note" hidden>{{profile.sealed_note}}</p>
+          <p class="actions"><button class="button quiet" id="more-rides" type="button" hidden>{{profile.more_rides}}</button></p>
+        </section>
+
+        <section class="pane" id="friends" hidden>
+          <h2>{{profile.friends_heading}}</h2>
+          <p class="error" id="friends-error" hidden></p>
+          <div id="requests" hidden>
+            <h3>{{profile.requests}}</h3>
+            <p class="meta">{{profile.requests_note}}</p>
+            <ul class="people rows" id="request-list"></ul>
+          </div>
+          <div id="feed-block" hidden>
+            <h3>{{profile.feed}}</h3>
+            <ul class="people rows" id="feed"></ul>
+          </div>
+          <form id="search">
+            <h3>{{profile.search}}</h3>
+            <label>{{profile.search_hint}}
+              <input name="q" minlength="2" maxlength="64" autocomplete="off" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{profile.search_go}}</button></p>
+          </form>
+          <ul class="people rows" id="found"></ul>
+          <p class="meta" id="found-none" hidden></p>
+          <h3 id="following-heading"></h3>
+          <ul class="people rows" id="following"></ul>
+          <div id="asked" hidden>
+            <h3 id="asked-heading"></h3>
+            <ul class="people rows" id="asked-list"></ul>
+          </div>
+          <h3 id="followers-heading"></h3>
+          <ul class="people rows" id="followers"></ul>
+        </section>
+
+        <section class="pane" id="me">
+          <header class="rider">
+            <span class="portrait large" id="portrait"></span>
+            <div class="said">
+              <p class="who"><strong id="name"></strong> <span class="meta" id="username"></span></p>
+              <p class="meta" id="where" hidden></p>
+              <p class="meta" id="fitness" hidden></p>
+              <p class="meta" id="strava-line" hidden><a id="strava-page" rel="noopener">{{profile.strava_page}}</a></p>
+            </div>
+            <ul class="badges shown" id="showcase" aria-label="{{profile.showcase}}"></ul>
+          </header>
+          <p class="actions" id="to-achievements"><a class="button quiet" href="#achievements">{{profile.achievements}}</a></p>
+          <div id="push" hidden>
+            <h3>{{app.push}}</h3>
+            <p class="meta" id="push-how">{{app.push_hint}}</p>
+            <label class="tick"><input type="checkbox" id="push-on"> {{app.push_on}}</label>
+            <p class="error" id="push-error" hidden></p>
+            <fieldset class="choice" id="push-kinds" hidden>
+              <legend>{{app.push_kinds}}</legend>
+              <label class="tick"><input type="checkbox" name="follows"> {{app.push_follows}}</label>
+              <label class="tick"><input type="checkbox" name="bravos"> {{app.push_bravos}}</label>
+              <label class="tick"><input type="checkbox" name="firsts"> {{app.push_firsts}}</label>
+              <label class="tick"><input type="checkbox" name="riding"> {{app.push_riding}}</label>
+              <label class="tick" id="push-meetups"><input type="checkbox" name="meetups"> {{app.push_meetups}}</label>
+            </fieldset>
+          </div>
+          <p class="actions">
+            <a class="button quiet" href="{{base}}/compte">{{app.account}}</a>
+            <button class="button quiet" id="logout" type="button">{{app.log_out}}</button>
+          </p>
+          <p class="meta" id="about"></p>
+          <p class="meta">{{download.licence}}
+            <a href="https://gitlab.sw-servers.net/swenske/rustine" rel="noopener">{{download.source}}</a>.</p>
+        </section>
+
+        <section class="pane" id="achievements" hidden>
+          <h2>{{profile.achievements_heading}}</h2>
+          <fieldset class="choice" id="audience">
+            <legend>{{profile.audience}}</legend>
+            <label class="tick"><input type="radio" name="audience" value="followers"> {{profile.audience_followers}}</label>
+            <label class="tick"><input type="radio" name="audience" value="everyone"> {{profile.audience_everyone}}</label>
+            <p class="meta">{{profile.audience_hint}}</p>
+          </fieldset>
+          <p class="error" id="achievements-error" hidden></p>
+          <ul class="badges" id="badges"></ul>
+          <h3>{{profile.souvenirs}}</h3>
+          <p class="meta">{{profile.souvenirs_intro}}</p>
+          <ul class="badges" id="souvenirs"></ul>
+        </section>
+      </div>
+
+      <nav class="sections tabs" aria-label="{{profile.sections}}">
+        <a href="#home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20"/></svg>
+          <span>{{app.tab_home}}</span> <span class="count due" id="home-count"></span>
+        </a>
+        <a href="#rides">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l3.5-6.5h6L18 16M9.5 9.5l3 6.5 3-6.5-.9-2.5h2.2M8.3 7.6h2.3"/></svg>
+          <span>{{app.tab_rides}}</span>
+        </a>
+        <a href="#friends">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3.4 2.8-5 6-5s6 1.6 6 5M17 14c2.5.2 4 1.8 4 5"/><circle cx="17" cy="9" r="2.4"/></svg>
+          <span>{{app.tab_people}}</span> <span class="count due" id="requests-count"></span>
+        </a>
+        <a href="#me">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.8 3-5.8 7-5.8s7 2 7 5.8"/></svg>
+          <span>{{app.tab_me}}</span>
+        </a>
+        <a href="#achievements" class="aside">{{profile.achievements}}</a>
+      </nav>
+    </div>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
+  </main>
+</body>
+</html>

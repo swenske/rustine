@@ -273,16 +273,25 @@ mod tests {
 
     use super::*;
 
-    /// The files of `web/` with this extension, as one text.
+    /// The files of `web/` with this extension, its folders' too (the
+    /// companion's web app, `web/app/`), as one text.
     fn web(extension: &str) -> String {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-        let mut all = String::new();
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == extension) {
-                all.push_str(&std::fs::read_to_string(&path).unwrap());
+        fn read(dir: &Path, extension: &str, all: &mut String) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    read(&path, extension, all);
+                } else if path.extension().is_some_and(|e| e == extension) {
+                    all.push_str(&std::fs::read_to_string(&path).unwrap());
+                }
             }
         }
+        let mut all = String::new();
+        read(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("web"),
+            extension,
+            &mut all,
+        );
         all
     }
 
@@ -368,6 +377,8 @@ mod tests {
             "js.admin.scope.",
             "js.achievement.",
             "js.profile.source.",
+            "js.app.notice.",
+            "js.app.push.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
             let used = if let Some(page_key) = key.strip_prefix("web.") {
