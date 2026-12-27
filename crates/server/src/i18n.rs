@@ -379,6 +379,8 @@ mod tests {
             "js.profile.source.",
             "js.app.notice.",
             "js.app.push.",
+            "js.app.remote_done.",
+            "js.app.camera.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
             let used = if let Some(page_key) = key.strip_prefix("web.") {

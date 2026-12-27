@@ -60,6 +60,13 @@
             <p id="install-how"></p>
           </div>
           <p id="home-requests" hidden><a class="button quiet" href="#friends" id="home-requests-link"></a></p>
+          <div id="meetups" hidden>
+            <h3>{{app.meetups}}</h3>
+            <p class="error" id="meetups-error" hidden></p>
+            <ul class="people rows" id="meetup-list"></ul>
+            <p class="meta" id="meetups-none" hidden>{{app.meetups_none}}</p>
+            <p class="actions"><a class="button quiet" href="#plan">{{app.meetup_new}}</a></p>
+          </div>
           <div id="riding" hidden>
             <h3>{{app.riding}}</h3>
             <ul class="people rows" id="riding-list"></ul>
@@ -70,6 +77,34 @@
             <ul class="people rows" id="notice-list"></ul>
             <p class="meta" id="notices-none" hidden>{{app.notices_none}}</p>
           </div>
+        </section>
+
+        <section class="pane" id="plan" hidden>
+          <p><a class="back" href="#home">{{app.back}}</a></p>
+          <h2>{{app.meetup_new}}</h2>
+          <form id="plan-form">
+            <label>{{app.meetup_name}}
+              <input name="title" maxlength="80" autocomplete="off" required>
+            </label>
+            <label>{{app.meetup_road}}
+              <select name="road" id="plan-road" required></select>
+            </label>
+            <label>{{app.meetup_day}}
+              <input name="day" id="plan-day" type="date" required>
+            </label>
+            <label>{{app.meetup_hour}}
+              <input name="hour" id="plan-hour" type="time" required>
+            </label>
+            <label class="tick"><input name="together" type="checkbox"> {{app.meetup_together}}</label>
+            <p class="meta">{{app.meetup_together_hint}}</p>
+            <fieldset class="choice">
+              <legend>{{app.meetup_guests}}</legend>
+              <div id="plan-guests"></div>
+              <p class="meta" id="plan-no-friends" hidden>{{app.meetup_no_friends}}</p>
+            </fieldset>
+            <p class="error" hidden></p>
+            <p><button class="button" type="submit">{{app.meetup_propose}}</button></p>
+          </form>
         </section>
 
         <section class="pane" id="rides">
@@ -112,6 +147,47 @@
           <ul class="people rows" id="followers"></ul>
         </section>
 
+        <section class="pane" id="remote" hidden>
+          <h2>{{app.remote}}</h2>
+          <div id="remote-none">
+            <p id="remote-state"></p>
+            <p class="meta" id="remote-hint">{{app.remote_hint}}</p>
+          </div>
+          <div id="remote-ride" hidden>
+            <p class="meta" id="remote-route"></p>
+            <div class="figures">
+              <p><span>{{app.remote_power}}</span><strong id="remote-power">–</strong><small>W</small></p>
+              <p><span>{{app.remote_heart}}</span><strong id="remote-heart">–</strong><small>bpm</small></p>
+              <p><span>{{app.remote_cadence}}</span><strong id="remote-cadence">–</strong><small>{{app.remote_rpm}}</small></p>
+              <p><span>{{app.remote_speed}}</span><strong id="remote-speed">–</strong><small>km/h</small></p>
+              <p><span>{{app.remote_distance}}</span><strong id="remote-distance">–</strong><small>km</small></p>
+              <p><span>{{app.remote_grade}}</span><strong id="remote-grade">–</strong><small>%</small></p>
+            </div>
+            <div class="note" id="remote-step" hidden>
+              <p><strong id="remote-step-now"></strong></p>
+              <p class="meta" id="remote-step-next"></p>
+              <p><button class="button quiet" id="remote-skip" type="button">{{app.remote_skip}}</button></p>
+            </div>
+            <div id="remote-gear" hidden>
+              <h3>{{app.remote_gear}}</h3>
+              <p class="gear">
+                <button class="button" id="remote-easier" type="button" aria-label="{{app.remote_easier}}">−</button>
+                <strong id="remote-gear-now"></strong>
+                <button class="button" id="remote-harder" type="button" aria-label="{{app.remote_harder}}">+</button>
+              </p>
+            </div>
+            <h3>{{app.remote_cameras}}</h3>
+            <p class="picks" id="remote-cameras"></p>
+            <h3>{{app.remote_signs}}</h3>
+            <p class="picks signs" id="remote-signs"></p>
+            <p class="actions">
+              <button class="button quiet" id="remote-photo" type="button">{{app.remote_photo}}</button>
+              <button class="button quiet" id="remote-end" type="button">{{app.remote_end}}</button>
+            </p>
+          </div>
+          <p class="note" id="remote-said" hidden></p>
+        </section>
+
         <section class="pane" id="me">
           <header class="rider">
             <span class="portrait large" id="portrait"></span>
@@ -148,6 +224,7 @@
         </section>
 
         <section class="pane" id="achievements" hidden>
+          <p><a class="back" href="#me">{{app.back}}</a></p>
           <h2>{{profile.achievements_heading}}</h2>
           <fieldset class="choice" id="audience">
             <legend>{{profile.audience}}</legend>
@@ -176,11 +253,16 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3.4 2.8-5 6-5s6 1.6 6 5M17 14c2.5.2 4 1.8 4 5"/><circle cx="17" cy="9" r="2.4"/></svg>
           <span>{{app.tab_people}}</span> <span class="count due" id="requests-count"></span>
         </a>
+        <a href="#remote">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="8.5" r="2.2"/><path d="M10.2 14.2h.01M13.8 14.2h.01M10.2 17.4h.01M13.8 17.4h.01"/></svg>
+          <span>{{app.tab_remote}}</span>
+        </a>
         <a href="#me">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.8 3-5.8 7-5.8s7 2 7 5.8"/></svg>
           <span>{{app.tab_me}}</span>
         </a>
         <a href="#achievements" class="aside">{{profile.achievements}}</a>
+        <a href="#plan" class="aside">{{app.meetup_new}}</a>
       </nav>
     </div>
     <noscript><p class="note">{{common.needs_javascript}}</p></noscript>

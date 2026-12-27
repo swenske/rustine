@@ -344,10 +344,21 @@ app (`app.css`: a bar, its pages one at a time, their tabs at the
 bottom): it loads `profil.js` unchanged, which finds there the
 elements it fills (the rides, the riders followed and their rides,
 what was achieved, the sign-in of the site's pages), and `app.js` adds
-what a phone is for: the first page (who asks to follow, who of those
-followed rides now and where, by the shared routes' rooms, what the
-rider is told of, seen once shown a moment), how to install it (a
-browser offers nothing by itself on an iPhone), signing out. Its
+what a phone is for: the first page (who asks to follow, the rides
+with friends to come, answered, called off and planned there on a page
+of their own, who of those followed rides now and where, what the rider
+is told of, seen once shown a moment), how to install it (a browser
+offers nothing by itself on an iPhone), signing out; and the remote,
+while its page shows: a line to `/remote/ws?as=phone` with the site's
+own cookie, the ride's figures, the cameras the game says it has, the
+signs, the gears, a session's next step at a second press, a picture,
+the end of the ride once confirmed, the screen kept on where the
+browser lets it. The roads, for a friend's ride and for one to plan,
+are named by the server (`GET /meetups/roads`: the track, Listenbourg's
+own, the routes shared, by their rooms), as a page holds no route file.
+A page the tabs do not lead to has its own way back: an app installed
+has no browser's button. The download page offers it, first on an
+iPhone. Its
 notifications are the browser's own Web Push, which is what the server
 sends (`push.rs`): the rider ticks a box, on their touch the browser
 asks its leave and subscribes with the server's key

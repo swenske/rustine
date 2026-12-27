@@ -153,6 +153,16 @@ pub struct Brief {
     pub starts_at: i64,
 }
 
+/// A road a meetup may be on, as a server names it for who holds no
+/// route file (a phone's web app; a game names its own): its room, and
+/// its name. The track has none: who reads it words it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Road {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

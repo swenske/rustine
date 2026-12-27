@@ -13,9 +13,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use rustine_net::api::ErrorCode;
 use rustine_net::meetups::{
-    AHEAD, Answer, Answered, FURTHEST_S, GUESTS, Meetup, NewMeetup, TITLE_CHARS,
+    AHEAD, Answer, Answered, FURTHEST_S, GUESTS, Meetup, NewMeetup, Road, TITLE_CHARS,
 };
-use rustine_net::ride::valid_room;
+use rustine_net::ride::{route_room, track_room, valid_room};
 
 use super::clean;
 use crate::db;
@@ -38,6 +38,35 @@ pub async fn list(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<V
         None,
         db::now(),
     )?))
+}
+
+/// `GET /meetups/roads`: the roads a meetup may be on, as this server
+/// can name them by their rooms: the track, Listenbourg's own roads, then
+/// the routes it shares, by name. For who holds no route file (the
+/// companion's web app, which also names where a friend rides with it).
+pub async fn roads(State(state): State<AppState>, _auth: Auth) -> ApiResult<Json<Vec<Road>>> {
+    let shared = db::routes(&state.db())?;
+    let mut named: Vec<(&str, f32)> = shared
+        .iter()
+        .map(|route| (route.name.as_str(), route.length_m))
+        .collect();
+    named.sort_by_key(|(name, _)| name.to_lowercase());
+    let listenbourg = std::iter::once((
+        rustine_world::listenbourg::NAME,
+        rustine_world::listenbourg::LENGTH_M,
+    ))
+    .chain(rustine_world::corridor::roads());
+    let track = Road {
+        room: track_room(),
+        route: None,
+    };
+    let roads = std::iter::once(track)
+        .chain(listenbourg.chain(named).map(|(name, length_m)| Road {
+            room: route_room(name, length_m),
+            route: Some(name.to_string()),
+        }))
+        .collect();
+    Ok(Json(roads))
 }
 
 /// `POST /meetups`: the rider hosts one.

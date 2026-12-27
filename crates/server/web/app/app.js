@@ -23,26 +23,25 @@ const installed = () =>
   (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
   navigator.standalone === true;
 
-// The room of a route, as riding together names it: the SHA-256 of its
-// name and of its length in whole metres (crates/net's `route_room`).
-// None where the browser digests nothing (a page not served over HTTPS).
-async function roomOf(name, length) {
-  if (!window.crypto || !window.crypto.subtle) return null;
-  const said = new TextEncoder().encode(`${name.trim()}\n${Math.round(length)}`);
-  const digest = await window.crypto.subtle.digest("SHA-256", said);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+// The roads this server can name by the rooms riding together names
+// them by (Listenbourg's own, the routes it shares), read once: where a
+// friend rides, and what a ride with friends may be on.
+let roads = null;
+async function knownRoads() {
+  if (roads) return roads;
+  roads = [];
+  if (!served.meetups) return roads;
+  const answer = await api("GET", "/meetups/roads");
+  if (answer.status === 200) roads = answer.body;
+  return roads;
 }
 
-// The shared routes' names by their rooms, read once.
+// Their names by their rooms; the track has its own in every language.
 async function knownPlaces() {
   if (places) return places;
   places = new Map();
-  if (!served.routes) return places;
-  const answer = await api("GET", "/routes");
-  if (answer.status !== 200) return places;
-  for (const route of answer.body) {
-    const room = await roomOf(route.name, route.length_m);
-    if (room) places.set(room, route.name);
+  for (const road of await knownRoads()) {
+    if (road.route) places.set(road.room, road.route);
   }
   return places;
 }
@@ -99,22 +98,161 @@ async function notices() {
   }
 }
 
+// Who follows whom, as the server last said: who may be asked along.
+let circle = { following: [], followers: [] };
+
 // Who asks to follow the rider: how many, and the way to them.
 async function requests() {
   section("home-requests").hidden = true;
   if (!served.social) return;
   const answer = await api("GET", "/social");
+  if (answer.status === 200) circle = answer.body;
   const asking = answer.status === 200 ? answer.body.requests.length : 0;
   section("home-requests-link").textContent = t("app.requests", { n: asking });
   section("home-requests").hidden = asking === 0;
   section("requests-count").textContent = asking || "";
 }
 
+// The rides with friends to come (crates/net's `meetups`): those the
+// rider hosts or is asked along to. They are agreed on here and ridden
+// from the game, whose home page has the way there a little before.
+
+// From how long before its hour, and for how long after, a game offers to
+// go to one, seconds.
+const OPENS_BEFORE_S = 600;
+const OPEN_FOR_S = 7200;
+
+function meetupsError(text) {
+  const error = section("meetups-error");
+  error.textContent = text || "";
+  error.hidden = !text;
+}
+
+function meetupItem(meetup) {
+  const item = element("li");
+  item.append(element("p", "who", meetup.title));
+  const when = new Date(meetup.starts_at * 1000).toLocaleString(LOCALE, {
+    weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+  });
+  item.append(element("p", null, `${when} · ${meetup.route || t("app.velodrome")}`));
+  // The host comes, and who said yes.
+  const coming = 1 + meetup.guests.filter((guest) => guest.answer === "yes").length;
+  const about = [
+    meetup.yours ? t("app.meetup_yours") : t("app.meetup_by", { name: meetup.host.display_name }),
+    t("app.meetup_coming", { n: coming }),
+  ];
+  if (meetup.together) about.push(t("app.meetup_together"));
+  item.append(element("p", "meta", about.join(" · ")));
+  const now = Date.now() / 1000;
+  const open = now >= meetup.starts_at - OPENS_BEFORE_S && now <= meetup.starts_at + OPEN_FOR_S;
+  if (open && (meetup.yours || meetup.answer === "yes")) {
+    item.append(element("p", "who", t("app.meetup_open")));
+  }
+  const row = element("p", "actions");
+  // What came of it: the list again, or why not.
+  const ask = async (method, path, body) => {
+    meetupsError("");
+    const answer = await api(method, path, body);
+    if (answer.status >= 300) meetupsError(refusal(answer));
+    await meetups();
+  };
+  if (meetup.yours) {
+    row.append(button(t("app.meetup_call_off"), async () => {
+      if (window.confirm(t("app.meetup_call_off_ask", { title: meetup.title }))) {
+        await ask("DELETE", `/meetups/${meetup.id}`);
+      }
+    }));
+  } else {
+    // The answer given stands out; the other may still be.
+    for (const said of ["yes", "no"]) {
+      const given = meetup.answer === said;
+      const label = said === "yes"
+        ? t(given ? "app.meetup_said_yes" : "app.meetup_yes")
+        : t(given ? "app.meetup_said_no" : "app.meetup_no");
+      const one = button(label, () => ask("PUT", `/meetups/${meetup.id}/answer`, { answer: said }), !given);
+      one.setAttribute("aria-pressed", given ? "true" : "false");
+      row.append(one);
+    }
+  }
+  item.append(row);
+  return lined(item);
+}
+
+async function meetups() {
+  const offered = Boolean(served.meetups && served.social);
+  section("meetups").hidden = !offered;
+  if (!offered) return;
+  const answer = await api("GET", "/meetups");
+  if (answer.status !== 200) return;
+  section("meetup-list").replaceChildren(...answer.body.map(meetupItem));
+  section("meetups-none").hidden = answer.body.length > 0;
+}
+
+// The page that plans one: tomorrow at six in the evening, on the track,
+// until said otherwise; what was typed stays while the page is left and
+// come back to.
+const twoDigits = (n) => String(n).padStart(2, "0");
+const dayOf = (date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+
+async function plan() {
+  const today = new Date();
+  const day = section("plan-day");
+  day.min = dayOf(today);
+  if (!day.value) day.value = dayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+  if (!section("plan-hour").value) section("plan-hour").value = "18:00";
+  const road = section("plan-road");
+  if (!road.options.length) {
+    const known = await knownRoads();
+    road.replaceChildren(...known.map((one) => {
+      const option = element("option", null, one.route || t("app.velodrome"));
+      option.value = one.room;
+      return option;
+    }));
+  }
+  // Whoever the rider follows, or who follows them, once each.
+  const friends = new Map();
+  for (const rider of [...circle.following, ...circle.followers]) friends.set(rider.username, rider);
+  const ticked = new Set([...section("plan-guests").querySelectorAll("input:checked")].map((box) => box.value));
+  section("plan-guests").replaceChildren(...[...friends.values()].map((rider) => {
+    const label = element("label", "tick");
+    const box = element("input");
+    box.type = "checkbox";
+    box.name = "guest";
+    box.value = rider.username;
+    box.checked = ticked.has(rider.username);
+    label.append(box, " " + rider.display_name);
+    return label;
+  }));
+  section("plan-no-friends").hidden = friends.size > 0;
+}
+
+onSubmit(section("plan-form"), async (form) => {
+  const guests = form.getAll("guest");
+  if (guests.length === 0) return t("app.meetup_nobody");
+  // The day and the hour of this phone's clock.
+  const startsAt = Math.floor(new Date(`${form.get("day")}T${form.get("hour")}`).getTime() / 1000);
+  if (!(startsAt > Date.now() / 1000)) return t("app.meetup_past");
+  const road = (await knownRoads()).find((one) => one.room === form.get("road"));
+  if (!road) return t("app.meetup_failed");
+  const answer = await api("POST", "/meetups", {
+    title: form.get("title").trim(),
+    room: road.room,
+    route: road.route,
+    starts_at: startsAt,
+    together: form.get("together") === "on",
+    guests,
+  });
+  if (answer.status !== 201) return answer.status === 400 ? t("app.meetup_failed") : refusal(answer);
+  section("plan-form").reset();
+  location.hash = "#home";
+  return null;
+});
+
 // The first page, read again.
 async function home() {
   if (section("profile").hidden || !me) return;
   section("hello").textContent = t("app.hello", { name: me.display_name });
-  await Promise.all([requests(), riding(), notices()]);
+  await Promise.all([requests(), meetups(), riding(), notices()]);
 }
 
 // Notifications on this phone, where the rider's server pushes any: the
@@ -139,8 +277,8 @@ async function leaveTexts() {
   if (!window.caches) return;
   const texts = {};
   for (const key of PUSH_TEXTS) texts[key] = (window.RUSTINE_TEXTS || {})[key];
-  const roads = await knownPlaces();
-  const said = { texts, places: Object.fromEntries(roads) };
+  const named = await knownPlaces();
+  const said = { texts, places: Object.fromEntries(named) };
   const cache = await caches.open("rustine-app");
   await cache.put("/app/said.json", new Response(JSON.stringify(said), { headers: { "Content-Type": "application/json" } }));
 }
@@ -290,6 +428,169 @@ section("push-kinds").addEventListener("change", async (event) => {
   if (answer.status !== 200) box.checked = !box.checked;
 });
 
+// The remote: while its page shows, a line to the server on which the
+// rider's game, signed in to the same account, says what its ride shows,
+// and this phone what the Ride's pad would ask (crates/net's `remote`).
+// The server relays between an account's own game and phones, and keeps
+// nothing.
+
+// The signs a rider makes to the others, and the cameras this page can
+// name, among those the game says it has.
+const SIGNS = { thumbs_up: "👍", wave: "👋", fire: "🔥", strong: "💪", phew: "😅", cheers: "🎉" };
+const CAMERAS = ["behind", "close", "speed", "side", "front", "drone", "orbit"];
+// How long a second press is waited for, to leave a session's step, and
+// how long what came of an ask stays said, milliseconds.
+const SKIP_WITHIN_MS = 3000;
+const SAID_FOR_MS = 4000;
+// How long before a line that closed is opened again.
+const LINE_AGAIN_MS = 3000;
+
+let line = null;
+let lineAgain = null;
+let skipping = null;
+let saying = null;
+let awake = null;
+
+const remoteShown = () => location.hash === "#remote" && !document.hidden && !section("profile").hidden;
+
+// A figure as people read it.
+const figure = (value, digits) => value.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+function remoteSay(text) {
+  const said = section("remote-said");
+  clearTimeout(saying);
+  said.textContent = text;
+  said.hidden = false;
+  saying = setTimeout(() => { said.hidden = true; }, SAID_FOR_MS);
+}
+
+// No ride on the line: why, and what to do about it.
+function remoteNone(key) {
+  section("remote-state").textContent = t(key);
+  section("remote-hint").hidden = key !== "app.remote_none";
+  section("remote-none").hidden = false;
+  section("remote-ride").hidden = true;
+  if (awake) awake.release().catch(() => {});
+  awake = null;
+}
+
+function send(command) {
+  if (line && line.readyState === WebSocket.OPEN) line.send(JSON.stringify({ type: "command", ...command }));
+}
+
+// A choice among a few: one of them on, perhaps.
+function picks(id, some, press) {
+  section(id).replaceChildren(...some.map(({ key, label, on }) => {
+    const pick = element("button", null, label);
+    pick.type = "button";
+    if (on !== undefined) pick.setAttribute("aria-pressed", on ? "true" : "false");
+    pick.addEventListener("click", () => press(key));
+    return pick;
+  }));
+}
+
+// What the ride shows now.
+function remoteRide(status) {
+  section("remote-none").hidden = true;
+  section("remote-ride").hidden = false;
+  const whole = (value) => (typeof value === "number" ? String(value) : "–");
+  section("remote-route").textContent = status.route || t("app.velodrome");
+  section("remote-power").textContent = whole(status.power_w);
+  section("remote-heart").textContent = whole(status.heart_bpm);
+  section("remote-cadence").textContent = whole(status.cadence_rpm);
+  section("remote-speed").textContent = figure((status.speed_mps || 0) * 3.6, 1);
+  section("remote-distance").textContent = figure((status.distance_m || 0) / 1000, 2);
+  section("remote-grade").textContent = figure((status.grade_pm || 0) / 10, 1);
+  const step = status.step;
+  section("remote-step").hidden = !step;
+  if (step) {
+    section("remote-step-now").textContent = [step.step, step.target, step.left].filter(Boolean).join(" · ");
+    section("remote-step-next").textContent = step.next ? t("app.remote_next", { step: step.next }) : "";
+  }
+  section("remote-gear").hidden = !status.gear;
+  if (status.gear) section("remote-gear-now").textContent = `${status.gear.at} / ${status.gear.of}`;
+  const cameras = (status.cameras || []).filter((view) => CAMERAS.includes(view));
+  picks("remote-cameras", cameras.map((view) => {
+    const name = "app.camera." + view;
+    return { key: view, label: t(name), on: view === status.camera };
+  }), (view) => send({ do: "camera", view }));
+  // The screen stays on while a ride shows, where the browser lets it.
+  if (!awake && navigator.wakeLock) {
+    navigator.wakeLock.request("screen").then((lock) => { awake = lock; }).catch(() => {});
+  }
+}
+
+function took(word) {
+  if (word.type === "there" && !word.game) remoteNone("app.remote_none");
+  else if (word.type === "status") remoteRide(word);
+  else if (word.type === "done") {
+    const said = "app.remote_done." + word.done;
+    if (known(said)) remoteSay(t(said));
+    if (word.done === "ended") remoteNone("app.remote_none");
+  }
+}
+
+function remoteOpen() {
+  if (line || !served.remote || !remoteShown()) return;
+  remoteNone("app.remote_connecting");
+  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
+  line = new WebSocket(`${scheme}${location.host}/api/v1/remote/ws?as=phone`);
+  line.addEventListener("message", (event) => {
+    try {
+      took(JSON.parse(event.data));
+    } catch {
+      // Not a word of the remote's.
+    }
+  });
+  line.addEventListener("close", () => {
+    line = null;
+    if (!remoteShown()) return;
+    remoteNone("app.remote_connecting");
+    clearTimeout(lineAgain);
+    lineAgain = setTimeout(remoteOpen, LINE_AGAIN_MS);
+  });
+}
+
+// The remote shows no more: the line is let go.
+function remoteClose() {
+  clearTimeout(lineAgain);
+  if (awake) awake.release().catch(() => {});
+  awake = null;
+  if (!line) return;
+  const closing = line;
+  line = null;
+  closing.close();
+}
+
+function remoteFollow() {
+  if (remoteShown()) remoteOpen();
+  else remoteClose();
+}
+
+picks("remote-signs", Object.entries(SIGNS).map(([key, label]) => ({ key, label })), (emote) => send({ do: "emote", emote }));
+section("remote-easier").addEventListener("click", () => send({ do: "shift", by: -1 }));
+section("remote-harder").addEventListener("click", () => send({ do: "shift", by: 1 }));
+section("remote-photo").addEventListener("click", () => send({ do: "photo" }));
+// A step is left at a second press: a thumb on the bars slips.
+section("remote-skip").addEventListener("click", (event) => {
+  const skip = event.currentTarget;
+  if (skipping) {
+    clearTimeout(skipping);
+    skipping = null;
+    skip.textContent = t("app.remote_skip");
+    send({ do: "skip" });
+    return;
+  }
+  skip.textContent = t("app.remote_skip_confirm");
+  skipping = setTimeout(() => {
+    skipping = null;
+    skip.textContent = t("app.remote_skip");
+  }, SKIP_WITHIN_MS);
+});
+section("remote-end").addEventListener("click", () => {
+  if (window.confirm(t("app.remote_end_ask"))) send({ do: "end" });
+});
+
 // How to put the app on the phone's home screen, until it is there: a
 // browser does not offer it by itself on an iPhone.
 function installHint() {
@@ -304,10 +605,17 @@ async function entered() {
   const answer = await api("GET", "/server");
   served = answer.status === 200 ? answer.body : {};
   places = null;
+  roads = null;
   section("about").textContent = served.version ? t("app.version", { version: served.version }) : "";
   section("to-achievements").hidden = !served.achievements;
+  // Its page, and its tab, where the server relays it.
+  section("remote").hidden = !served.remote;
+  section("plan").hidden = !(served.meetups && served.social);
+  choose();
+  remoteFollow();
   installHint();
   await home();
+  if (location.hash === "#plan") await plan();
   await pushState().catch(() => pushError(t("app.push_failed")));
   clearInterval(reading);
   reading = setInterval(() => {
@@ -318,18 +626,33 @@ async function entered() {
 // The profile page's script shows the pages once signed in, and hides
 // them when not: that is when this one starts and stops.
 new MutationObserver(() => {
-  if (section("profile").hidden) clearInterval(reading);
-  else entered().catch(() => {});
+  if (section("profile").hidden) {
+    clearInterval(reading);
+    remoteClose();
+  } else entered().catch(() => {});
 }).observe(section("profile"), { attributes: true, attributeFilter: ["hidden"] });
 
 // Back on the app, or on its first page: read again.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) home().catch(() => {});
+  remoteFollow();
 });
-window.addEventListener("hashchange", () => {
-  if (location.hash === "" || location.hash === "#home") home().catch(() => {});
-  window.scrollTo(0, 0);
-});
+
+// Another page shows: a tab touched (which changes the address without a
+// word to the page), a link inside a page, or the gesture back.
+let turning = null;
+function turned() {
+  clearTimeout(turning);
+  turning = setTimeout(() => {
+    if (location.hash === "" || location.hash === "#home") home().catch(() => {});
+    if (location.hash === "#plan") plan().catch(() => {});
+    remoteFollow();
+    window.scrollTo(0, 0);
+  }, 0);
+}
+document.querySelector("#profile .sections").addEventListener("click", turned);
+window.addEventListener("popstate", turned);
+window.addEventListener("hashchange", turned);
 
 // Signing out: this phone is told nothing more of the account.
 section("logout").addEventListener("click", async () => {

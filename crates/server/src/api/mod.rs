@@ -178,6 +178,7 @@ pub fn router() -> Router<AppState> {
         .route(rustine_net::ride::ROOMS_PATH, get(crate::presence::rooms))
         .route(rustine_net::remote::PATH, get(crate::remote::connect))
         .route("/meetups", get(meetups::list).post(meetups::create))
+        .route("/meetups/roads", get(meetups::roads))
         .route("/meetups/{id}", delete(meetups::call_off))
         .route("/meetups/{id}/answer", put(meetups::answer))
         .route("/me/push", get(push::settings).put(push::set_settings))

@@ -112,8 +112,19 @@ body.app .tabs .count {
   line-height: 18px;
 }
 
-/* Buttons a thumb finds. */
+/* Buttons a thumb finds, links made like them among them. */
 body.app .button {
+  min-height: 44px;
+}
+
+body.app a.button {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The choice of a road, as wide as the fields around it. */
+body.app label > select {
+  width: 100%;
   min-height: 44px;
 }
 
@@ -138,4 +149,98 @@ body.app .people.rows .what {
 /* The rider's card, as wide as the page. */
 body.app .rider {
   margin-bottom: 16px;
+}
+
+/* The remote: the ride's figures as a HUD's, large enough for a phone
+   on the bars, then what the pad would ask. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.figures p {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 10px 4px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.figures span,
+.figures small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.figures strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.gear {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.gear .button {
+  flex: 1 1 0;
+  min-height: 64px;
+  border: 0;
+  font-size: 30px;
+}
+
+.gear strong {
+  flex: none;
+  min-width: 96px;
+  font-size: 22px;
+  text-align: center;
+}
+
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.picks button {
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 0;
+  border-radius: 999px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.picks button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.picks.signs button {
+  min-width: 56px;
+  font-size: 24px;
+}
+
+/* The way back from a page the tabs do not lead to: an app installed has
+   no browser around it, nor its button. */
+.back {
+  display: inline-block;
+  padding: 10px 14px 10px 0;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.back::before {
+  content: "‹ ";
 }

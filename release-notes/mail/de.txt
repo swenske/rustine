@@ -1,7 +1,4 @@
-📱 Rustine Companion: eine App für Android-Telefone, von der Download-Seite.
-👥 Deine Fahrten, deine Community und deine Erfolge in der Tasche.
-🎮 Während der Fahrt ist das Telefon die Fernbedienung des Spiels: Live-Werte, Gänge, Kamera, Zeichen, Foto.
-🔒 Benachrichtigungen, wenn du möchtest, die nur dein Telefon lesen kann.
-📅 Ausfahrten mit Freunden: Plane eine im Companion, tritt ihr von der Startseite des Spiels aus bei, gemeinsamer Start zur vereinbarten Zeit.
-🚴 „Zusammenbleiben“: Ein Gummiband hält die Gruppe zusammen; ihre Zeiten zählen nicht für die Ranglisten.
-📖 Der Leitfaden der Website erklärt den Companion.
+📱 Rustine Companion kommt auf das iPhone: eine Web-App für den Home-Bildschirm, von der Download-Seite.
+🎮 Dieselben Tabs wie auf Android: Fahrten, Community, Fernbedienung, Ausfahrten mit Freunden.
+🔒 Auch Benachrichtigungen, ab iOS 16.4.
+🔧 Behoben: die Benachrichtigungen des Companion auf Android, die sich nicht einschalten ließen.

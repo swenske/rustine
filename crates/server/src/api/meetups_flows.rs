@@ -36,6 +36,45 @@ async fn listed(server: &TestServer, who: &Session) -> Vec<Meetup> {
 }
 
 #[tokio::test]
+async fn the_roads_a_meetup_may_be_on_are_named_for_who_holds_no_file() {
+    use rustine_net::meetups::Road;
+    let server = open_server();
+    let seb = server.admin().await;
+    let (status, roads) = server
+        .call("GET", "/meetups/roads", Some(&seb.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let roads: Vec<Road> = parse(roads);
+    // The track first, which who reads it names; then Listenbourg's own
+    // roads, by the rooms riding together names them by.
+    assert_eq!(
+        roads[0],
+        Road {
+            room: track_room(),
+            route: None
+        }
+    );
+    let col = Road {
+        room: route_room(
+            rustine_world::listenbourg::NAME,
+            rustine_world::listenbourg::LENGTH_M,
+        ),
+        route: Some("Col du Lurenberg".into()),
+    };
+    assert_eq!(roads[1], col);
+    assert_eq!(roads.len(), 2 + rustine_world::corridor::roads().len());
+    for (name, length_m) in rustine_world::corridor::roads() {
+        assert!(roads.contains(&Road {
+            room: route_room(name, length_m),
+            route: Some(name.to_string()),
+        }));
+    }
+    // A member's only.
+    let (status, _) = server.call("GET", "/meetups/roads", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn a_rider_hosts_a_ride_with_friends_who_say_whether_they_come() {
     let server = open_server();
     let seb = server.admin().await;

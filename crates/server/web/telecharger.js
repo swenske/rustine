@@ -91,4 +91,11 @@ if (/Android/i.test(navigator.userAgent)) {
   }
 }
 
+// And from an iPhone or an iPad, what there is for them: the companion
+// as a web app.
+if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+  const windows = document.getElementById("windows");
+  windows.parentNode.insertBefore(document.getElementById("iphone"), windows);
+}
+
 showRelease().catch(() => {});
