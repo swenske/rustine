@@ -5,17 +5,27 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What a notification says, opened and worded by the library. */
 @Serializable
@@ -24,7 +34,7 @@ data class PushSaid(val channel: String, val title: String, val text: String, va
 /**
  * Notifications pushed to the phone. Android's push service (Google's,
  * which the phone already has: the app carries none of Google's code,
- * and talks to it with Android's own intents) gives the phone an address
+ * and talks to it with Android's own messages) gives the phone an address
  * for the rider's server, and hands the app what that server sends,
  * encrypted for this phone: the library opens and words it, and Android
  * shows it.
@@ -32,8 +42,10 @@ data class PushSaid(val channel: String, val title: String, val text: String, va
 object Push {
     private const val SERVICES = "com.google.android.gms"
     private const val REGISTER = "com.google.android.c2dm.intent.REGISTER"
-    const val REGISTRATION = "com.google.android.c2dm.intent.REGISTRATION"
     const val RECEIVE = "com.google.android.c2dm.intent.RECEIVE"
+
+    /** What a message to the services asks: an address. */
+    private const val REGISTER_ME = 1
 
     /** Where the push service takes messages for an address it gave. */
     private const val ADDRESS = "https://fcm.googleapis.com/fcm/send/"
@@ -42,9 +54,14 @@ object Push {
     /** The kinds of notifications, each a channel the rider sets in Android. */
     private val CHANNELS = listOf("follows", "bravos", "firsts", "riding", "meetups")
 
-    /** The answer the push service owes the last asking. */
-    @Volatile
-    private var waiting: CompletableDeferred<Result<String>>? = null
+    /** The askings' number, which an answer carries back. */
+    private val asked = AtomicInteger(0)
+
+    /** The push service said no: why, in its own word (`SERVICE_NOT_AVAILABLE`…). */
+    class Refused(val why: String) : Exception(why)
+
+    /** It said nothing at all. */
+    class Silent : Exception("no answer")
 
     /** Whether the phone has a push service at all. */
     fun available(context: Context): Boolean = try {
@@ -56,36 +73,77 @@ object Push {
 
     /**
      * Asks the push service for this phone's address for the server whose
-     * key is [key], under [name], the same every time: the address the
-     * server sends this phone's notifications to.
+     * key is [key], under [name] (the library's, one a subscription): the
+     * address the server sends this phone's notifications to. [Refused]
+     * where the service says no, [Silent] where it says nothing.
+     *
+     * Asked as Google's own libraries ask: bound to the services, a
+     * message there and one back. The same asking sent as an intent, the
+     * way of before, gets no answer from the Google Play services of a
+     * phone (26.49, seen on 2026-12-27; an emulator's 25.26 answered it).
      */
     suspend fun register(context: Context, key: String, name: String): String {
+        val app = context.applicationContext
+        val number = asked.incrementAndGet()
         val answer = CompletableDeferred<Result<String>>()
-        waiting = answer
-        val asked = Intent(REGISTER).setPackage(SERVICES)
-            // Who asks, as the service checks it.
-            .putExtra("app", PendingIntent.getBroadcast(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE))
-            .putExtra("sender", key)
-            .putExtra("subscription", key)
-            .putExtra("X-subscription", key)
-            .putExtra("subtype", "wp:$name")
-            .putExtra("X-subtype", "wp:$name")
-            .putExtra("scope", "GCM")
-        context.startService(asked) ?: throw IllegalStateException("no push service")
-        val token = withTimeout(ANSWER_WITHIN_MS) { answer.await() }.getOrThrow()
-        return ADDRESS + token
+        val back = Messenger(
+            Handler(Looper.getMainLooper()) { message ->
+                if (message.arg1 == number) answer.complete(answered(message.data))
+                true
+            },
+        )
+        val asking = Bundle().apply {
+            putBoolean("oneWay", false)
+            putString("pkg", app.packageName)
+            putBundle(
+                "data",
+                Bundle().apply {
+                    putString("sender", key)
+                    putString("subscription", key)
+                    putString("X-subscription", key)
+                    putString("subtype", "wp:$name")
+                    putString("X-subtype", "wp:$name")
+                    putString("scope", "GCM")
+                },
+            )
+        }
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(component: ComponentName, binder: IBinder) {
+                val message = Message.obtain().apply {
+                    what = REGISTER_ME
+                    arg1 = number
+                    replyTo = back
+                    data = asking
+                }
+                try {
+                    Messenger(binder).send(message)
+                } catch (e: RemoteException) {
+                    answer.complete(Result.failure(Silent()))
+                }
+            }
+
+            override fun onServiceDisconnected(component: ComponentName) {
+                answer.complete(Result.failure(Silent()))
+            }
+        }
+        val door = Intent(REGISTER).setPackage(SERVICES)
+        try {
+            if (!app.bindService(door, connection, Context.BIND_AUTO_CREATE)) throw Silent()
+            val token = withTimeoutOrNull(ANSWER_WITHIN_MS) { answer.await() } ?: throw Silent()
+            return ADDRESS + token.getOrThrow()
+        } finally {
+            runCatching { app.unbindService(connection) }
+        }
     }
 
-    /** The push service answered an asking. */
-    fun registered(intent: Intent) {
-        val token = intent.getStringExtra("registration_id")
-        val answer = when {
-            // A token may come after a mark of who asked: the token is what follows.
-            token != null -> Result.success(token.substringAfter("|:", token))
-            else -> Result.failure(IllegalStateException(intent.getStringExtra("error") ?: "no answer"))
-        }
-        waiting?.complete(answer)
-        waiting = null
+    /** What the services answered: an address, or why not. */
+    private fun answered(said: Bundle): Result<String> {
+        val data = said.getBundle("data")
+        val token = data?.getString("registration_id")
+        if (token != null) return Result.success(token)
+        val why = data?.getString("error") ?: if (said.getBoolean("unsupported")) "unsupported" else "no answer"
+        Log.w("rustine-companion", "push: the services refused: $why")
+        return Result.failure(Refused(why))
     }
 
     /** The channels, named in the rider's language: made again when it changes. */
@@ -139,23 +197,19 @@ object Push {
     }
 }
 
-/** What the push service says to the app: an address asked for, or a notification. */
+/** A notification, as the push service hands it to the app. */
 class PushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            Push.REGISTRATION -> Push.registered(intent)
-            Push.RECEIVE -> {
-                val raw = intent.getByteArrayExtra("rawData") ?: return
-                // Opened off the thread that draws: the receiver waits for it.
-                val pending = goAsync()
-                Thread {
-                    try {
-                        Push.received(context.applicationContext, raw)
-                    } finally {
-                        pending.finish()
-                    }
-                }.start()
+        if (intent.action != Push.RECEIVE) return
+        val raw = intent.getByteArrayExtra("rawData") ?: return
+        // Opened off the thread that draws: the receiver waits for it.
+        val pending = goAsync()
+        Thread {
+            try {
+                Push.received(context.applicationContext, raw)
+            } finally {
+                pending.finish()
             }
-        }
+        }.start()
     }
 }

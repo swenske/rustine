@@ -314,6 +314,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             subscribe()
         } catch (failed: Failed) {
             throw failed
+        } catch (refused: Push.Refused) {
+            error = tr("push.refused", "why" to refused.why)
+        } catch (_: Push.Silent) {
+            error = t("push.silent")
         } catch (e: Exception) {
             error = tr("push.failed", "why" to (e.message ?: e.javaClass.simpleName))
         }

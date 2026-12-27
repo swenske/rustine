@@ -68,13 +68,22 @@ pub fn begin() -> Result<Value, ApiError> {
     let (server, username) = account().ok_or_else(unsupported)?;
     let key = session::with(|session| session.info.as_ref().and_then(|info| info.push.clone()))
         .ok_or_else(unsupported)?;
-    if kept_keys().is_none() {
-        let keys = Keys::generate()
-            .and_then(|keys| keys.kept())
-            .map_err(|e| ApiError::Network(e.to_string()))?;
-        secrets::set(&keys_key(&server, &username), &keys);
-    }
-    Ok(json!({ "key": key, "name": format!("{server}#{username}") }))
+    let keys = match kept_keys() {
+        Some(keys) => keys,
+        None => {
+            let drawn = Keys::generate().map_err(|e| ApiError::Network(e.to_string()))?;
+            let kept = drawn.kept().map_err(|e| ApiError::Network(e.to_string()))?;
+            secrets::set(&keys_key(&server, &username), &kept);
+            drawn
+        }
+    };
+    // A name of this subscription's alone, from its own keys: the same as
+    // long as they are kept, another once the rider turned notifications
+    // off and on again. Google's push service gives an address back for a
+    // name it knows, a dead one among them (seen on 2026-12-27).
+    let own = encoded(keys.public());
+    let own = own.get(1..17).unwrap_or_default();
+    Ok(json!({ "key": key, "name": format!("{server}#{username}#{own}") }))
 }
 
 /// Android's push service gave the phone an address: the server is told,
@@ -178,10 +187,12 @@ mod tests {
         signed_in();
         let begun = begin().unwrap();
         assert_eq!(begun["key"], "BSERVERKEY");
-        assert_eq!(begun["name"], "https://rustine.example.org#lea");
+        let name = begun["name"].as_str().unwrap().to_string();
+        let own = name.strip_prefix("https://rustine.example.org#lea#");
+        assert_eq!(own.map(str::len), Some(16), "{name}");
         let keys = kept_keys().expect("keys kept");
-        // The same keys the next time.
-        begin().unwrap();
+        // The same keys the next time, and the same name.
+        assert_eq!(begin().unwrap()["name"], name);
         assert_eq!(kept_keys().unwrap().public(), keys.public());
 
         // What the server seals for them opens, and is worded.
@@ -224,5 +235,8 @@ mod tests {
         unsubscribe(None);
         assert!(kept_keys().is_none());
         assert_eq!(state()["on"], false);
+        // Said again, it is another subscription, under another name.
+        assert_ne!(begin().unwrap()["name"], name);
+        unsubscribe(None);
     }
 }

@@ -174,12 +174,22 @@ release packed them). Its colours are the website's
 
 Notifications (`Push.kt`, the Profile's switches): the app holds none
 of Google's code. It asks the push service the phone already has
-(Google's, by Android's own intents: `com.google.android.c2dm.intent.REGISTER`
-with the server's key as its sender, which is how a browser subscribes
-to Web Push on Android) for this phone's address for the rider's
-server, under a name that is the same every time, and gives the server
-that address; asked again each time the app opens, as the service may
-change it. What the service hands over (`PushReceiver`, which only it
+(Google's, `Push.register`) for this phone's address for the rider's
+server, with the server's key as its sender, which is how a browser
+subscribes to Web Push on Android, and gives the server that address;
+asked again each time the app opens, as the service may change it. It
+asks as Google's own libraries do: bound to the services
+(`com.google.android.c2dm.intent.REGISTER`), a message there and one
+back. The same asking sent as an intent, which is how 0.100.0 asked,
+gets no answer from the Google Play services of a phone (26.49; seen on
+2026-12-27, where an emulator's 25.26 answered). The name it asks under
+is one subscription's alone (`push::begin`: from the phone's own keys,
+the same as long as they are kept, another once notifications were
+turned off and on): the service gives an address back for a name it
+knows, a dead one among them, which it then refuses (410) at the first
+notification. A refusal and a silence are each said in plain words.
+Trying it takes an emulator with the real services
+(`google_apis_playstore`), as those of `google_apis` are older. What the service hands over (`PushReceiver`, which only it
 may talk to) is what the server sent, encrypted for this phone: the
 library opens and words it, and Android shows it, in a channel a kind
 (the rider's to set in Android too), named in the account's language.

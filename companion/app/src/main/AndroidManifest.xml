@@ -41,15 +41,14 @@
             </intent-filter>
         </activity>
 
-        <!-- What the push service says to the app, which nobody else may
-             say: the address it gave this phone, and a notification. -->
+        <!-- A notification, as the push service hands it to the app,
+             which nobody else may do. -->
         <receiver
             android:name=".PushReceiver"
             android:exported="true"
             android:permission="com.google.android.c2dm.permission.SEND">
             <intent-filter>
                 <action android:name="com.google.android.c2dm.intent.RECEIVE" />
-                <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
             </intent-filter>
         </receiver>
     </application>
