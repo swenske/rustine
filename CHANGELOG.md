@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.101.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.100.0...v0.101.0) (2026-12-27)
+
+### Features
+
+* the companion for iPhone, a web app with its remote and rides with friends ([93e2bf4](https://gitlab.sw-servers.net/swenske/rustine/commit/93e2bf43dd760942293ef24a7cf8597b837cfb7c))
+
+### Bug Fixes
+
+* **companion:** notifications are turned on with today's Google Play services ([ca6e3da](https://gitlab.sw-servers.net/swenske/rustine/commit/ca6e3da25885fd2c026313a86e5f7128f64cb6b0))
+
 ## [0.100.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.99.0...v0.100.0) (2026-12-25)
 
 ### Features
