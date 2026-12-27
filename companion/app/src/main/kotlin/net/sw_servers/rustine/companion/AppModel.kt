@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
 import java.io.File
+
+/** How long before a newer app is asked for again, milliseconds. */
+private const val UPDATE_EVERY_MS = 10 * 60_000L
 
 /** Which screen is up. */
 enum class Screen {
@@ -179,6 +183,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init {
         start()
+    }
+
+    /** When a newer app was last asked for, on the phone's own clock. */
+    private var askedAt: Long? = null
+
+    /**
+     * The app shows, opened or come back to: whether a newer one is out
+     * is asked, now and then. Asking when it starts is not enough:
+     * Android keeps an app alive behind the others for days.
+     */
+    fun shown() {
+        if (update != null || updating is Updating.Downloading || updating is Updating.Handed) return
+        val now = SystemClock.elapsedRealtime()
+        if (askedAt?.let { now - it < UPDATE_EVERY_MS } == true) return
+        askedAt = now
         load { update = ask<Update?>("update_check") }
     }
 

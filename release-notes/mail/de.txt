@@ -1,4 +1,1 @@
-📱 Rustine Companion kommt auf das iPhone: eine Web-App für den Home-Bildschirm, von der Download-Seite.
-🎮 Dieselben Tabs wie auf Android: Fahrten, Community, Fernbedienung, Ausfahrten mit Freunden.
-🔒 Auch Benachrichtigungen, ab iOS 16.4.
-🔧 Behoben: die Benachrichtigungen des Companion auf Android, die sich nicht einschalten ließen.
+🔧 Behoben: Der Android-Companion bietet seine Updates an, sobald du zu ihm zurückkehrst, ohne ihn neu zu starten.

@@ -1,2 +1,1 @@
-Rustine Companion comes to iPhone: a web app to add to the Home Screen, from the Download page.
-Fixed: the companion's notifications on Android, which could not be turned on.
+Fixed: the Android companion offers its updates as soon as you come back to it, without restarting it.

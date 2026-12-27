@@ -1,4 +1,1 @@
-📱 Rustine Companion comes to iPhone: a web app to add to the Home Screen, from the Download page.
-🎮 The same tabs as on Android: rides, community, remote, rides with friends.
-🔒 Notifications too, with iOS 16.4 or later.
-🔧 Fixed: the companion's notifications on Android, which could not be turned on.
+🔧 Fixed: the Android companion offers its updates as soon as you come back to it, without restarting it.

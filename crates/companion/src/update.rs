@@ -52,7 +52,7 @@ fn said(offer: &Offer) -> Value {
     })
 }
 
-/// Asks whether a newer app is out, at the app's start: what to show of
+/// Asks whether a newer app is out, as the app shows: what to show of
 /// it, or nothing: none newer, a release without the app, a build told
 /// of no releases, or nobody to ask (said in the log alone: the app is
 /// used all the same).

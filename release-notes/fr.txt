@@ -1,2 +1,1 @@
-Rustine Compagnon arrive sur iPhone : une appli web à ajouter à l'écran d'accueil, depuis la page Télécharger.
-Corrigé : les notifications du compagnon sur Android, qui ne s'activaient pas.
+Corrigé : le compagnon Android propose ses mises à jour dès qu'on y revient, sans avoir à le relancer.

@@ -200,8 +200,11 @@ without that push service is told so, and gets none.
 Its own updates (`update.rs`, `Update.kt`, `ui/About.kt`'s
 `UpdateCard`): a release carries the companion beside the game
 (`companion-android-arm64` among the manifest's files,
-`scripts/make-manifest.sh`), and the app asks for it at its start as
-the game asks for its own, through the game's check
+`scripts/make-manifest.sh`), and the app asks for it as it shows, at
+its start and when come back to, every ten minutes at most
+(`AppModel.shown`: Android keeps an app alive behind the others for
+days, and 0.100.0, which asked at its start alone, offered nothing
+until then), as the game asks for its own, through the game's check
 (`rustine_game::update::check_as` and `fetch_as`: the manifest signed
 by a key the build was told, a strictly newer version, the file served
 from where the releases are, its size and SHA-256 the manifest's). A
