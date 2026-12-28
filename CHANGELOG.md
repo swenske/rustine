@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.102.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.0...v0.102.1) (2026-12-28)
+
+### Bug Fixes
+
+* a phone's remote stays connected to a game on Windows, and a photo no longer freezes it ([79f7328](https://gitlab.sw-servers.net/swenske/rustine/commit/79f732889fa3c51f0a747856da914d019f314655))
+
 ## [0.102.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.101.0...v0.102.0) (2026-12-27)
 
 ### Features
