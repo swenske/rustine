@@ -748,7 +748,10 @@ or the server says there is no point (a session it does not take, a
 channel it does not have). A word said while the connection is down is
 let go: a moment later it is no longer what would be said. Riding
 together opens its connection there too (`socket::open`), and keeps its
-own thread. The token that opens a line never reaches the log
+own thread. Both hear the server through `socket::look`, never by a time
+limit set on another handle on the connection, which Windows does not
+apply to the first (up to 0.102 a game there said its ride ten seconds at
+a time, and was hung up on). The token that opens a line never reaches the log
 (`logfile::QUIET`).
 
 `remote.rs` is the game's end of a phone's remote
@@ -756,8 +759,8 @@ own thread. The token that opens a line never reaches the log
 during a ride, for who is signed in to a server that says `remote`
 (never in a demo nor for a route looked over), a line to that server.
 While a phone of the account listens, and only then, the game says
-where the ride stands twice a second, and at once to a phone that
-comes (`status`: what the HUD shows, the road, the clock, the watts,
+where the ride stands four times a second, and at once to a phone that
+comes and when the gear or the camera changes (`status`: what the HUD shows, the road, the clock, the watts,
 the heart, the camera in use and those it has, the gear where the
 trainer has gears, the session's step in the strip's own words); what
 the phone asks is handed to the game shell (`Asked`), which does it as
@@ -770,7 +773,8 @@ hardware rule is kept there, `trainer::wish`), the session's next step
 its rider's (`Action::EndRide`; the only ask taken while the ride asks
 whether it is to end), and a picture of the ride as the game draws it:
 the world as the ride's camera sees it, without the HUD, twice the
-window (`photo::ride_size`), kept with the photo mode's pictures, the
+window (`photo::ride_size`), kept with the photo mode's pictures
+(written on a thread, `photo::write_png`: the ride does not wait), the
 phone told whether it is (`Done`). The ride over, the phones are told
 and the line let go.
 

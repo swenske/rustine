@@ -1,3 +1,1 @@
-🌐 Die Website passt sich Telefonen an: ein einklappbares Menü, Texte und Knöpfe in der richtigen Größe.
-📱 Der Web-Companion ist für Telefon und Tablet: Am Computer öffnet ihn ein Code zum Scannen auf deinem Telefon.
-🔧 Behoben: Der Android-Companion bietet seine Updates an, sobald du zu ihm zurückkehrst, ohne ihn neu zu starten.
+🔧 Behoben: Die Fernbedienung des Companion bleibt verbunden und zeigt die Fahrt live, samt Gang; ein Foto hält das Spiel nicht mehr an.

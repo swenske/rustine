@@ -1,2 +1,1 @@
-Le site s'adapte aux téléphones : un menu qui se replie, des textes et des boutons à la bonne taille.
-Corrigé : le compagnon Android propose ses mises à jour dès qu'on y revient, sans avoir à le relancer.
+Corrigé : la télécommande du compagnon reste connectée et suit la sortie en direct, rapport compris ; une photo ne fige plus le jeu.

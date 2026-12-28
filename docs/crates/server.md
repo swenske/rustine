@@ -268,7 +268,8 @@ administrator no more than anyone (tested). One game an account, the
 latest to come (two games of one account take the seat from each other,
 as on the track), and a few phones, the oldest giving its seat to one
 too many; a phone that reads slowly misses where the ride stood, which
-is said again in a moment, not its seat. With a cookie, only this
+is said again in a moment, not its seat; words beyond so many a second
+are let go, and only a flood loses its seat. With a cookie, only this
 site's own pages get there, as on the track. The privacy page says it
 (`connections_remote`). Whole journeys in `api/remote_flows.rs`.
 

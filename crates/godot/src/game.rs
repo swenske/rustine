@@ -305,6 +305,8 @@ pub struct RustineGame {
     photo_asks: Vec<PhotoAsk>,
     photo_note: Option<String>,
     shooting: Option<Shooting>,
+    /// The picture being written to its file, on a thread.
+    keeping: Option<Keeping>,
     /// The picture on its way is of the ride, which a phone asked for
     /// (`take_ride_photo`).
     ride_shot: bool,
@@ -397,6 +399,15 @@ struct Shooting {
     viewport: Gd<SubViewport>,
     frames: u32,
     shot: Shot,
+}
+
+/// A picture being written, on a thread of its own: a large one takes
+/// seconds, which the ride does not wait for.
+struct Keeping {
+    done: Receiver<Result<(), String>>,
+    path: PathBuf,
+    /// Of the ride, which a phone asked for: it is told.
+    of_ride: bool,
 }
 
 /// What a picture is for: a file in the pictures' folder, or a report of
@@ -514,6 +525,7 @@ impl INode3D for RustineGame {
             photo_asks: Vec::new(),
             photo_note: None,
             shooting: None,
+            keeping: None,
             ride_shot: false,
             remote: Remote::default(),
             remote_shifts: 0,
@@ -2809,7 +2821,7 @@ impl RustineGame {
         let camera = self.config.hud.camera;
         let gear = self.devices.gears().then_some(self.devices.gear);
         let (session, course, workout) = (&self.session, &self.course, &self.workout);
-        let asked = self.remote.step(dt, || {
+        let asked = self.remote.step(dt, camera, gear, || {
             let strip = workout
                 .as_ref()
                 .map(|w| w.strip(session.power_smooth_w, session.cadence_rpm));
@@ -5093,6 +5105,7 @@ impl RustineGame {
     /// mouse and the panel; the arrows held; a picture on its way; a
     /// season on its way. Only while a route is looked over.
     fn photo_frame(&mut self, dt: f32, delta: f32) {
+        self.keeping_on();
         // On a route once it is there, or on the track.
         let possible = self.inspection.is_some()
             && self.menus.screen == Screen::Ride
@@ -5115,6 +5128,7 @@ impl RustineGame {
             && self.seconds - self.ride_began > 3.0
             && self.reseason.is_none()
             && self.shooting.is_none()
+            && self.keeping.is_none()
         {
             if self.photo.is_none() {
                 self.enter_photo();
@@ -5357,7 +5371,8 @@ impl RustineGame {
     /// report (`report`), as large as the window, some 1920 pixels across
     /// at most, and sent with it.
     fn take_photo(&mut self, report: Option<rustine_net::feedback::NewReport>) {
-        if self.shooting.is_some() {
+        // One at a time, until it is in its file.
+        if self.shooting.is_some() || (report.is_none() && self.keeping.is_some()) {
             return;
         }
         let Some(photo) = &self.photo else {
@@ -5397,7 +5412,7 @@ impl RustineGame {
     /// it, without the HUD, twice the window, kept with the photo mode's
     /// pictures. Whether it is on its way.
     fn take_ride_photo(&mut self) -> bool {
-        if self.shooting.is_some() {
+        if self.shooting.is_some() || self.keeping.is_some() {
             return false;
         }
         let window_px = self.window_px();
@@ -5493,7 +5508,38 @@ impl RustineGame {
         Some(viewport)
     }
 
-    /// A picture on its way: saved once rendered.
+    /// The picture being written, once it is: said on the photo mode's
+    /// panel, or to the phone that asked for one of the ride.
+    fn keeping_on(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(keeping) = &self.keeping else {
+            return;
+        };
+        let kept = match keeping.done.try_recv() {
+            Ok(kept) => kept,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("its thread stopped".to_string()),
+        };
+        let Some(Keeping { path, of_ride, .. }) = self.keeping.take() else {
+            return;
+        };
+        let said = match &kept {
+            Ok(()) => tr!("photo.saved", path = path.display().to_string()),
+            Err(why) => tr!("photo.failed", why = why.clone()),
+        };
+        info!("photo: {said}");
+        if of_ride {
+            self.remote.done(if kept.is_ok() {
+                RemoteDone::PhotoKept
+            } else {
+                RemoteDone::PhotoFailed
+            });
+        } else {
+            self.photo_note = Some(said);
+        }
+    }
+
+    /// A picture on its way: written to its file once rendered.
     fn shooting_on(&mut self) {
         match &mut self.shooting {
             Some(shot) if shot.frames > 0 => {
@@ -5512,11 +5558,6 @@ impl RustineGame {
             .and_then(|texture| texture.get_image());
         match shot.shot {
             Shot::File(path, website) => {
-                if let Some(dir) = path.parent()
-                    && let Err(why) = std::fs::create_dir_all(dir)
-                {
-                    warn!("{}: {why}", dir.display());
-                }
                 // The website's: its 16:9 middle, brought down to its size.
                 let image = match image {
                     Some(image) if website => {
@@ -5537,25 +5578,25 @@ impl RustineGame {
                     }
                     image => image,
                 };
-                let kept = image.map_or(Error::FAILED, |image| {
-                    image.save_png(&path.to_string_lossy().to_string())
-                });
-                let said = match kept {
-                    Error::OK => tr!("photo.saved", path = path.display().to_string()),
-                    error => tr!("photo.failed", why = format!("{error:?}")),
-                };
-                info!("photo: {said}");
-                // A picture of the ride, which a phone asked for: the
-                // phone is told; the photo mode's is said on its panel.
-                if std::mem::take(&mut self.ride_shot) {
-                    self.remote.done(if kept == Error::OK {
-                        RemoteDone::PhotoKept
-                    } else {
-                        RemoteDone::PhotoFailed
-                    });
-                } else {
-                    self.photo_note = Some(said);
+                let of_ride = std::mem::take(&mut self.ride_shot);
+                let (tell, done) = std::sync::mpsc::channel();
+                let file = path.clone();
+                match image.and_then(rgb_of) {
+                    Some((size, rgb)) => {
+                        std::thread::spawn(move || {
+                            let wrote = photo::write_png(&file, size, &rgb);
+                            let _ = tell.send(wrote.map_err(|why| why.to_string()));
+                        });
+                    }
+                    None => {
+                        let _ = tell.send(Err("no picture".to_string()));
+                    }
                 }
+                self.keeping = Some(Keeping {
+                    done,
+                    path,
+                    of_ride,
+                });
             }
             // A JPEG, under what a server takes: the menus send it.
             Shot::Report(report) => {
@@ -6205,6 +6246,15 @@ impl RustineGame {
             self.updater.system_said(&said);
         }
     }
+}
+
+/// A picture's size and its bytes, red, green and blue: what a thread may
+/// take, which a picture of Godot's is not.
+fn rgb_of(mut image: Gd<godot::classes::Image>) -> Option<((u32, u32), Vec<u8>)> {
+    image.convert(godot::classes::image::Format::RGB8);
+    let size = (image.get_width() as u32, image.get_height() as u32);
+    let rgb = image.get_data().to_vec();
+    (!rgb.is_empty() && rgb.len() == size.0 as usize * size.1 as usize * 3).then_some((size, rgb))
 }
 
 /// The file the system's window chose: on Android, where it is a

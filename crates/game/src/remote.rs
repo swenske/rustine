@@ -12,6 +12,8 @@ use rustine_net::remote::{
     Command, Done, Gear as GearSaid, PATH, ROLE_QUERY, Role, STATUS_PER_SECOND, Status, Step, Word,
 };
 
+use tracing::info;
+
 use crate::camera::View;
 use crate::ride::RideSession;
 use crate::session::Strip;
@@ -91,8 +93,10 @@ pub struct Remote {
     line: Option<Line<Word, Word>>,
     /// How many phones of the account listen.
     phones: u32,
-    /// Seconds since the ride was last said.
+    /// Seconds since the ride was last said, and the camera and the gear
+    /// it was in then.
     since_said: f32,
+    said: Option<(View, Option<Gear>)>,
 }
 
 impl Remote {
@@ -116,6 +120,7 @@ impl Remote {
         }
         self.phones = 0;
         self.since_said = 0.0;
+        self.said = None;
     }
 
     /// Whether a phone of the account listens.
@@ -126,8 +131,15 @@ impl Remote {
     /// A frame of the ride, `dt` seconds: what the phones asked since
     /// the last, and the ride said to them (`status`, asked only when it
     /// is to be said) a few times a second while one listens, at once to
-    /// one that comes.
-    pub fn step(&mut self, dt: f32, status: impl FnOnce() -> Status) -> Vec<Asked> {
+    /// one that comes and when the camera or the gear is no more what was
+    /// said.
+    pub fn step(
+        &mut self,
+        dt: f32,
+        camera: View,
+        gear: Option<Gear>,
+        status: impl FnOnce() -> Status,
+    ) -> Vec<Asked> {
         let Some(line) = &self.line else {
             return Vec::new();
         };
@@ -141,11 +153,18 @@ impl Remote {
                     self.phones = phones;
                 }
                 Event::Word(Word::Command(command)) => all.extend(asked(&command)),
-                Event::Word(_) | Event::Open => {}
-                Event::Lost => self.phones = 0,
+                Event::Open => info!("remote: the line is open"),
+                Event::Word(_) => {}
+                Event::Lost => {
+                    info!("remote: the line dropped, tried again");
+                    self.phones = 0;
+                }
                 // A server that does not relay, or takes the session no
                 // more: no more tries.
-                Event::Ended(_) => over = true,
+                Event::Ended(why) => {
+                    info!(?why, "remote: no line to this server");
+                    over = true;
+                }
             }
         }
         if over {
@@ -155,8 +174,10 @@ impl Remote {
         }
         self.since_said += dt;
         let due = self.since_said >= 1.0 / STATUS_PER_SECOND as f32;
-        if self.phones > 0 && (due || came || !all.is_empty()) {
+        let changed = self.said != Some((camera, gear));
+        if self.phones > 0 && (due || came || changed) {
             self.since_said = 0.0;
+            self.said = Some((camera, gear));
             line.say(Word::Status(Box::new(status())));
         }
         all
@@ -239,7 +260,7 @@ mod tests {
     fn without_a_line_nothing_is_asked_nor_said() {
         let mut remote = Remote::default();
         assert!(!remote.listening());
-        let asked = remote.step(1.0, || unreachable!("nobody to tell"));
+        let asked = remote.step(1.0, View::Behind, None, || unreachable!("nobody to tell"));
         assert!(asked.is_empty());
         remote.done(Done::PhotoKept);
         remote.leave();

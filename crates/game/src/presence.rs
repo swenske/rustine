@@ -15,7 +15,6 @@
 //! [`Presence::place`] puts them, and leave when the ride ends.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::TcpStream;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
@@ -104,7 +103,6 @@ const NAME_CHARS: usize = 24;
 
 /// How long the thread waits for the server's word before looking at what
 /// the game has to say.
-const POLL: Duration = Duration::from_millis(40);
 /// The server says something every 15 s at least: after this long without
 /// a word, the connection is dead.
 const SILENCE: Duration = Duration::from_secs(40);
@@ -925,7 +923,7 @@ fn ride_url(url: &str, route: Option<&Route>, virtual_riders: bool) -> String {
 }
 
 /// Reaches the server and gets on its track (`socket::open`).
-fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), End> {
+fn open(url: &str, token: &str) -> Result<Socket, End> {
     socket::open(url, token).map_err(|failed| match failed {
         Failed::Lost => End::Lost,
         Failed::Refused => End::Ended(Link::Refused),
@@ -937,14 +935,9 @@ fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), End> {
 /// is gone.
 fn converse(
     mut socket: Socket,
-    control: &TcpStream,
     from_game: &mpsc::Receiver<ClientMessage>,
     to_game: &mpsc::Sender<Event>,
 ) -> End {
-    // Short waits for the server, so that the game's word leaves in time.
-    if control.set_read_timeout(Some(POLL)).is_err() {
-        return End::Lost;
-    }
     let mut heard = Instant::now();
     // Pings carry when they left, microseconds since the connection began.
     let began = Instant::now();
@@ -982,7 +975,7 @@ fn converse(
                 return End::Lost;
             }
         }
-        match socket.read() {
+        match socket::look(&mut socket) {
             Ok(Message::Text(text)) => {
                 heard = Instant::now();
                 // What this build cannot read is skipped: the server may
@@ -1027,9 +1020,9 @@ fn link(
     let mut wait = RETRY_FIRST;
     loop {
         let end = match open(url, token) {
-            Ok((socket, control)) => {
+            Ok(socket) => {
                 wait = RETRY_FIRST;
-                converse(socket, &control, from_game, to_game)
+                converse(socket, from_game, to_game)
             }
             Err(end) => end,
         };

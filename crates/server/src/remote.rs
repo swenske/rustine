@@ -37,8 +37,14 @@ const SILENCE: Duration = Duration::from_secs(30);
 /// A word from the server at least this often, so that a quiet end knows
 /// its connection lives.
 const PING: Duration = Duration::from_secs(15);
-/// Words an end may say per second, with some slack.
+/// Words of an end that go by in a second, with some slack; those beyond
+/// are let go: a network that stalled gives back at once what was said
+/// meanwhile, and games up to 0.102 on Windows said ten seconds of their
+/// ride at a time.
 const WORDS_PER_SECOND: u32 = STATUS_PER_SECOND * 4 + 8;
+/// An end that says this many in a second is not one of ours: it loses
+/// its seat.
+const FLOOD: u32 = WORDS_PER_SECOND * 20;
 const MAX_MESSAGE_BYTES: usize = 4096;
 
 struct Seat {
@@ -215,9 +221,12 @@ async fn relay(socket: WebSocket, state: AppState, user: User, role: Role) {
                             second = (Instant::now(), 0);
                         }
                         second.1 += 1;
-                        if second.1 > WORDS_PER_SECOND {
+                        if second.1 > FLOOD {
                             tracing::warn!(username = %user.username, "a remote says too much");
                             break;
+                        }
+                        if second.1 > WORDS_PER_SECOND {
+                            continue;
                         }
                         // What does not read as a word is skipped: the
                         // other end may be newer.

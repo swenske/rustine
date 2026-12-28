@@ -222,3 +222,39 @@ async fn a_page_of_another_site_gets_no_remote_with_a_riders_cookie() {
         Word::There { .. }
     ));
 }
+
+/// A game that says ten seconds of its ride at once (a network that
+/// stalled, a game up to 0.102 on Windows) keeps its seat.
+#[tokio::test]
+async fn a_game_that_catches_up_keeps_its_seat() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let addr = server.listen().await;
+    let bearer = format!("Bearer {}", lea.token);
+    let headers = [("authorization", bearer.as_str())];
+    let mut game = remote(addr, "?as=game", &headers).await.unwrap();
+    let mut phone = remote(addr, "?as=phone", &headers).await.unwrap();
+    let together = |word: &Word| {
+        *word
+            == Word::There {
+                game: true,
+                phones: 1,
+            }
+    };
+    heard(&mut game, together).await;
+    let at = |elapsed_s| {
+        Word::Status(Box::new(Status {
+            riding: true,
+            elapsed_s,
+            ..Status::default()
+        }))
+    };
+    for k in 0..60 {
+        say(&mut game, &at(k)).await;
+    }
+    // Some of it was let go, not the game: a second later it is heard.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    say(&mut game, &at(1000)).await;
+    heard(&mut phone, |word| *word == at(1000)).await;
+}

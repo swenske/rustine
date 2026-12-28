@@ -11,6 +11,10 @@
 //! nothing over it. The game shell (`crates/godot`'s `photo.rs`) draws its
 //! panel, moves the camera and takes the picture.
 
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+
 use glam::{Vec2, Vec3};
 
 use crate::clock::{Shown, local_offset_s, shown};
@@ -424,6 +428,33 @@ pub fn ride_size(window: (u32, u32)) -> (u32, u32) {
     )
 }
 
+/// Writes a picture (`size`, red, green and blue a byte each) as a PNG
+/// file at `path`, its folder made first: seconds for a large one, so on
+/// a thread of its own. Under another name until it is whole.
+pub fn write_png(path: &Path, size: (u32, u32), rgb: &[u8]) -> anyhow::Result<()> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::{ExtendedColorType, ImageEncoder};
+
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = path.with_extension("png.part");
+    let written = File::create(&part)
+        .map_err(anyhow::Error::from)
+        .and_then(|file| {
+            let mut out = BufWriter::new(file);
+            PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive)
+                .write_image(rgb, size.0, size.1, ExtendedColorType::Rgb8)?;
+            out.flush()?;
+            std::fs::rename(&part, path)?;
+            Ok(())
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
 /// The middle of a picture `size` large cut to 16:9, the website's
 /// shape: its width and height.
 pub fn website_cut(size: (u32, u32)) -> (u32, u32) {
@@ -812,6 +843,22 @@ mod tests {
             lon(200.0)
         );
         rustine_world::Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_picture_is_written_whole_or_not_at_all() {
+        let dir = std::env::temp_dir().join(format!("rustine-photo-{}", std::process::id()));
+        let path = dir.join("of a ride.png");
+        let rgb: Vec<u8> = (0..4 * 3 * 3).collect();
+        write_png(&path, (4, 3), &rgb).unwrap();
+        let read = image::open(&path).unwrap().into_rgb8();
+        assert_eq!((read.dimensions(), read.as_raw()), ((4, 3), &rgb));
+        // Fewer bytes than its size says: no file, and nothing left behind.
+        let short = dir.join("short.png");
+        let wrote = std::panic::catch_unwind(|| write_png(&short, (4, 3), &rgb[..5]));
+        assert!(!matches!(wrote, Ok(Ok(()))));
+        assert!(!short.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

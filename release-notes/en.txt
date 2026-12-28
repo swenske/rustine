@@ -1,2 +1,1 @@
-The website suits phones: a menu that folds, text and buttons of the right size.
-Fixed: the Android companion offers its updates as soon as you come back to it, without restarting it.
+Fixed: the companion's remote stays connected and follows the ride live, gear included; a photo no longer freezes the game.

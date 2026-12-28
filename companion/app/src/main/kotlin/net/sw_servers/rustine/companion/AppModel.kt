@@ -166,6 +166,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private var listening: Job? = null
 
+    /** The remote's line being let go: another opens only after. */
+    private var closing: Job? = null
+
     /** Whether this phone is told of what happens, and of what. */
     var push by mutableStateOf(PushState())
         private set
@@ -418,7 +421,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      */
     fun listen() {
         if (listening?.isActive == true || tab != Tab.Remote || user == null) return
+        val before = closing
         listening = load {
+            before?.join()
             took(ask<RemoteSeen>("remote_open"))
             while (true) {
                 // A line that is not open says nothing: no hurry to ask again.
@@ -436,7 +441,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         listening = null
         job.cancel()
         remote = RemoteSeen()
-        viewModelScope.launch {
+        closing = viewModelScope.launch {
             try {
                 tell("remote_close")
             } catch (_: Failed) {

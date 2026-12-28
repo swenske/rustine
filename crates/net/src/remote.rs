@@ -23,8 +23,9 @@ use crate::ride::Emote;
 pub const PATH: &str = "/remote/ws";
 /// The query that says which end connects: [`Role::key`].
 pub const ROLE_QUERY: &str = "as";
-/// How often a game says where its ride stands, at most.
-pub const STATUS_PER_SECOND: u32 = 2;
+/// How often a game says where its ride stands; at once when its rider
+/// changes gear or camera.
+pub const STATUS_PER_SECOND: u32 = 4;
 /// The phones an account may have on its game at once.
 pub const PHONES: usize = 4;
 

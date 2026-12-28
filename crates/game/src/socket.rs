@@ -29,9 +29,9 @@ use crate::api::normalize_server;
 
 /// A server has this long to answer when a connection is made.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the thread waits for the server's word before it looks at
-/// what it is given to say.
-const POLL: Duration = Duration::from_millis(40);
+/// How long the thread rests when the server says nothing, before it looks
+/// again at what it is given to say.
+const REST: Duration = Duration::from_millis(10);
 /// A server that says nothing for this long is gone (it pings).
 const SILENCE: Duration = Duration::from_secs(40);
 /// How often the line pings, so that a dead connection is found out.
@@ -72,10 +72,38 @@ pub fn timed_out(e: &WsError) -> bool {
     matches!(e, WsError::Io(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut))
 }
 
+/// The connection under a channel.
+fn stream(socket: &Socket) -> io::Result<&TcpStream> {
+    match socket.get_ref() {
+        MaybeTlsStream::Plain(stream) => Ok(stream),
+        MaybeTlsStream::Rustls(stream) => Ok(&stream.sock),
+        _ => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+/// What the server said, if it said something: a short rest and an error
+/// that `timed_out` knows when it did not, so that whoever has something
+/// to say goes on saying it.
+///
+/// Never by a time limit on the reads, set on a second handle on the
+/// connection: Windows keeps that limit for each handle, so the reads
+/// kept the ten seconds of the handshake, and what a game had to say left
+/// all at once when they were over (a server then took it for a flood and
+/// hung up).
+pub fn look(socket: &mut Socket) -> Result<Message, WsError> {
+    stream(socket)?.set_nonblocking(true)?;
+    let read = socket.read();
+    // What is said is written whole, whatever it takes.
+    stream(socket)?.set_nonblocking(false)?;
+    if matches!(&read, Err(e) if timed_out(e)) {
+        std::thread::sleep(REST);
+    }
+    read
+}
+
 /// Reaches the server and opens the channel at `url` with a session's
-/// `token`. Also returns a second handle on the connection, to set how
-/// long reads may wait.
-pub fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), Failed> {
+/// `token`.
+pub fn open(url: &str, token: &str) -> Result<Socket, Failed> {
     // rustls wants its cryptography named once per process (ureq names
     // its own): aws-lc-rs, as everywhere else in the game.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -100,12 +128,11 @@ pub fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), Failed> {
     let timeouts = stream
         .set_read_timeout(Some(CONNECT_TIMEOUT))
         .and_then(|()| stream.set_write_timeout(Some(CONNECT_TIMEOUT)));
-    let control = stream.try_clone();
-    let (Ok(()), Ok(control)) = (timeouts, control) else {
+    if timeouts.is_err() {
         return Err(Failed::Lost);
-    };
+    }
     match tungstenite::client_tls(request, stream) {
-        Ok((socket, _)) => Ok((socket, control)),
+        Ok((socket, _)) => Ok(socket),
         Err(HandshakeError::Failure(WsError::Http(response))) => {
             Err(match response.status().as_u16() {
                 401 | 403 => Failed::Refused,
@@ -197,14 +224,9 @@ enum End {
 /// them is gone.
 fn converse<Out: Serialize, In: DeserializeOwned>(
     mut socket: Socket,
-    control: &TcpStream,
     from_holder: &mpsc::Receiver<Out>,
     to_holder: &mpsc::Sender<Event<In>>,
 ) -> End {
-    // Short waits for the server, so that the holder's word leaves in time.
-    if control.set_read_timeout(Some(POLL)).is_err() {
-        return End::Lost;
-    }
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
     loop {
@@ -231,7 +253,7 @@ fn converse<Out: Serialize, In: DeserializeOwned>(
                 }
             }
         }
-        match socket.read() {
+        match look(&mut socket) {
             Ok(Message::Text(text)) => {
                 heard = Instant::now();
                 if let Ok(word) = serde_json::from_str::<In>(text.as_str())
@@ -263,12 +285,12 @@ fn link<Out: Serialize, In: DeserializeOwned>(
     let mut wait = RETRY_FIRST;
     loop {
         let end = match open(url, token) {
-            Ok((socket, control)) => {
+            Ok(socket) => {
                 wait = RETRY_FIRST;
                 if to_holder.send(Event::Open).is_err() {
                     return;
                 }
-                converse(socket, &control, from_holder, to_holder)
+                converse(socket, from_holder, to_holder)
             }
             Err(Failed::Lost) => End::Lost,
             Err(failed) => {
@@ -362,6 +384,32 @@ mod tests {
         assert_eq!(next(&line), Event::Word(json!({ "n": 1 })));
         assert!(line.heard().is_empty());
         drop(line);
+    }
+
+    #[test]
+    fn a_word_leaves_at_once_while_the_server_says_nothing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (heard, hears) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            while let Ok(message) = socket.read() {
+                if matches!(message, Message::Text(_)) && heard.send(Instant::now()).is_err() {
+                    break;
+                }
+            }
+        });
+        let line: Line<Value, Value> =
+            Line::open("test-line", format!("ws://{addr}/"), "token".into()).unwrap();
+        assert_eq!(next(&line), Event::Open);
+        for n in 0..5 {
+            std::thread::sleep(Duration::from_millis(100));
+            let said = Instant::now();
+            line.say(json!({ "n": n }));
+            let came = hears.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert!(came - said < Duration::from_secs(1), "{:?}", came - said);
+        }
     }
 
     #[test]
