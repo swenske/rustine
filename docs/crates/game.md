@@ -933,6 +933,12 @@ the light mode nor where a processor draws the picture
 "Wind in the trees", `Video::wind`: what grows sways, not in the light
 mode (the hidden `--calm`: no wind, for a series of frames to show
 what flickers and not what the wind moves);
+the sun's fine shadows take as many samples as Godot can where no
+temporal smoothing evens them out (`Picture::even_shadows`: with fewer,
+the rider was speckled with dots in the shade);
+"Materials of walls, roofs and tracks", `Video::materials`: what the
+registry says a house is made of shows on it, and the stones of a track
+(`crates/godot`'s `land.gdshader`), flat colours in the light mode;
 no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
 frames a second and the graphics card in a corner over everything,
 top left in a ride and bottom left in the menus, `crates/godot`'s

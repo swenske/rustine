@@ -1,2 +1,2 @@
-No more tall diamond-shaped bushes under the trees: avenues and tall hedges are proper rows of trees.
-Fixed: the side windows of cars.
+Houses show what they are made of: stone, brick, wood, tiles and slates; tracks show their gravel. A box in Settings › Video takes it away.
+Fixed: the small bright dots on the rider in the shade.

@@ -40,6 +40,28 @@ pub fn shining(color: [f32; 4], shine: f32) -> [f32; 4] {
     [color[0], color[1], color[2], 1.0 - shine.clamp(0.0, 1.0)]
 }
 
+/// What a wall or a roof is made of, as the shader of the ground draws it
+/// (`shaders/land.gdshader`): kept where [`shining`] keeps its shine, in
+/// steps too small to shine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matter {
+    Rubble = 1,
+    Ashlar,
+    Brick,
+    Wood,
+    Render,
+    Tiles,
+    Slate,
+}
+
+/// What each matter's shine is a multiple of (the shader's 0.02).
+pub const MATTER_STEP: f32 = 0.02;
+
+/// A wall's or a roof's colour, with what it is made of.
+pub fn made_of(color: [f32; 4], matter: Matter) -> [f32; 4] {
+    shining(color, matter as u8 as f32 * MATTER_STEP)
+}
+
 /// How much a colour shines when wet ([`shining`]).
 pub fn shine_of(color: [f32; 4]) -> f32 {
     1.0 - color[3]

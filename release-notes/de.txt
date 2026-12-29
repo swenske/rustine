@@ -1,2 +1,2 @@
-Keine großen rautenförmigen Büsche mehr unter den Bäumen: Alleen und hohe Hecken sind richtige Baumreihen.
-Behoben: die Seitenfenster der Autos.
+Häuser zeigen ihr Material: Stein, Ziegel, Holz, Dachziegel und Schiefer; Wege zeigen ihren Schotter. Ein Kästchen in Einstellungen › Video schaltet es ab.
+Behoben: die kleinen hellen Punkte auf dem Fahrer im Schatten.

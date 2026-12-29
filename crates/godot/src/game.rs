@@ -3447,6 +3447,7 @@ impl RustineGame {
         self.base_mut().add_child(&root);
         let mut materials = Materials::new();
         materials.windy = picture.wind && !self.args.calm;
+        materials.show(picture.materials);
         let models = Models::new(&materials.lit);
         let (drawn, scoreboard, big_screen) = Scenery::velodrome(&materials, self.velodrome_look());
         let life = Life::velodrome(&models);
@@ -4743,6 +4744,9 @@ impl RustineGame {
                     if let Some(falling) = self.scenery.as_mut().map(|s| &mut s.falling) {
                         falling.of_their_own(own);
                     }
+                    if let Some(scenery) = &mut self.scenery {
+                        scenery.materials.show(picture.materials);
+                    }
                     // What sways in the wind, or no longer.
                     let windy = picture.wind && !self.args.calm;
                     if let Some(scenery) = &mut self.scenery
@@ -5505,6 +5509,7 @@ impl RustineGame {
         self.base_mut().add_child(&viewport);
         lens.make_current();
         RenderingServer::singleton().directional_shadow_atlas_set_size(8192, true);
+        crate::light::sample_shadows(true);
         Some(viewport)
     }
 
@@ -5623,7 +5628,9 @@ impl RustineGame {
             }
         }
         viewport.queue_free();
-        let fine = self.make_picture().fine_shadows;
+        let picture = self.make_picture();
+        let fine = picture.fine_shadows;
+        crate::light::sample_shadows(picture.even_shadows);
         RenderingServer::singleton()
             .directional_shadow_atlas_set_size(if fine { 4096 } else { 2048 }, true);
     }

@@ -5442,6 +5442,7 @@ pub fn building(
     } else {
         (walls, roof)
     };
+    let (walls, roof) = in_matter(b.0, style, south, walls, roof);
     let dressing = styled
         .then(|| match style.walls {
             [_, second] if second != 0 => material_of(second, 33, n),
@@ -5694,7 +5695,10 @@ pub fn building(
     // A chimney on an older house near the road.
     if windows && styled && b.0 == Building::HOUSE && style.year > 0 && style.year < 1975 {
         let at = centre + along * reach * (chance(n, 22) - 0.5) * 1.2;
-        let stack = material_of(Style::BRICK, 34, n).unwrap_or(walls);
+        let stack = crate::geometry::made_of(
+            material_of(Style::BRICK, 34, n).unwrap_or(walls),
+            crate::geometry::Matter::Brick,
+        );
         m.cuboid(
             flat(at, eaves + rise + 0.25),
             Vec3::new(0.3, 0.75, 0.35),
@@ -5847,6 +5851,40 @@ fn bunker(m: &mut FlatMesh, g: &Grid, outline: &[Vec2], height: f32, n: u32) {
         turn,
         rgb(0x2b2d30),
     );
+}
+
+/// A house's walls and roof, with what each is made of.
+fn in_matter(
+    kind: u8,
+    style: Style,
+    south: bool,
+    walls: [f32; 4],
+    roof: [f32; 4],
+) -> ([f32; 4], [f32; 4]) {
+    use crate::geometry::{Matter, made_of};
+    let wall = match (kind, style.walls[0]) {
+        (Building::GREENHOUSE, _) => return (walls, roof),
+        (Building::CHURCH | Building::CHAPEL | Building::CASTLE | Building::TOWER, _) => {
+            Matter::Ashlar
+        }
+        (_, Style::STONE | Style::MILLSTONE | Style::BASALT) => Matter::Rubble,
+        (_, Style::BRICK) => Matter::Brick,
+        (_, Style::WOOD) => Matter::Wood,
+        _ => Matter::Render,
+    };
+    let red = roof[0] > roof[2] * 1.5;
+    let cover = match style.roof {
+        Style::METAL | Style::TERRACE => None,
+        Style::SLATE => Some(Matter::Slate),
+        Style::TILES => Some(Matter::Tiles),
+        _ if south || red => Some(Matter::Tiles),
+        _ if matches!(kind, Building::BARN | Building::SHED) => None,
+        _ => Some(Matter::Slate),
+    };
+    (
+        made_of(walls, wall),
+        cover.map_or(roof, |cover| made_of(roof, cover)),
+    )
 }
 
 /// The colour of a wall of this material (`Style`), one of a few, picked
@@ -8265,6 +8303,7 @@ pub mod tests {
 
     #[test]
     fn a_house_looks_as_the_registry_says() {
+        use crate::geometry::Matter;
         // Five of the village's houses are known to the land registry
         // (`scripts/tests/village.py`, LOOKS): each is drawn as it says.
         let route = village();
@@ -8290,11 +8329,18 @@ pub mod tests {
             );
             m
         };
-        let colors = |m: &FlatMesh| -> Vec<[f32; 4]> { m.faces().map(|(_, c)| c).collect() };
+        // Their colours, whatever they say they are made of.
+        let colors = |m: &FlatMesh| -> Vec<[f32; 4]> {
+            m.faces().map(|(_, [r, g, b, _])| [r, g, b, 1.0]).collect()
+        };
         let any_of = |m: &FlatMesh, palette: &[u32]| {
             colors(m)
                 .iter()
                 .any(|c| palette.iter().any(|p| *c == rgb(*p)))
+        };
+        let of = |m: &FlatMesh, matter: Matter| {
+            let said = crate::geometry::made_of(rgb(0), matter)[3];
+            m.faces().any(|(_, c)| c[3] == said)
         };
         let stone = [0xd8ccb0, 0xd0c3a5, 0xcfc6b2, 0xe0d4b8];
         let tiles = [0xa95e41, 0x9b5239, 0x8b5a45, 0xb0694a, 0x93573f];
@@ -8305,9 +8351,12 @@ pub mod tests {
         let old = draw(0);
         assert!(any_of(&old, &stone) && any_of(&old, &tiles) && any_of(&old, &shutters));
         assert!(any_of(&old, &brick), "no chimney");
+        assert!(of(&old, Matter::Rubble) && of(&old, Matter::Tiles));
+        assert!(of(&old, Matter::Brick) && !of(&old, Matter::Slate));
         // Millstone and brick under slate: its windows framed in brick.
         let millstone = draw(2);
         assert!(any_of(&millstone, &slate) && any_of(&millstone, &brick));
+        assert!(of(&millstone, Matter::Rubble) && of(&millstone, Matter::Slate));
         // Concrete under a roof terrace: nothing rises above its parapet.
         let (b, ground) = (&route.buildings[4], |p: &[f32; 2]| {
             route.grid.height(p[0], p[1])
@@ -8433,7 +8482,9 @@ pub mod tests {
         let route = made_up();
         let (ground, water) = terrain_parts(&route, true, Look::default());
         assert_eq!((most(&ground), most(&water)), (0.0, 0.0));
-        assert_eq!(most(&houses(&route).0), 0.0);
+        // Houses keep there what they are made of, which the shader
+        // never lets shine.
+        assert!(most(&houses(&route).0) <= 7.5 * crate::geometry::MATTER_STEP);
     }
 
     #[test]

@@ -106,6 +106,19 @@ const FLASH: f32 = 2.5;
 /// And the haze, as a share of its own light.
 const HAZE_FLASH: f32 = 1.6;
 
+/// How many samples a pixel takes of the sun's soft shadows: as many as
+/// Godot knows to take, or as `project.godot` says
+/// (`rustine_game::picture::Picture::even_shadows`).
+pub fn sample_shadows(even: bool) {
+    use godot::classes::rendering_server::ShadowQuality;
+    let quality = if even {
+        ShadowQuality::SOFT_ULTRA
+    } else {
+        ShadowQuality::SOFT_MEDIUM
+    };
+    RenderingServer::singleton().directional_soft_shadow_filter_set_quality(quality);
+}
+
 /// How much of the sky's light a tunnel shuts out, well inside it.
 const TUNNEL_SHUTS: f32 = 0.92;
 
@@ -227,6 +240,7 @@ impl Light {
         self.exposure.set_dof_blur_near_enabled(picture.bokeh);
         let size = if picture.fine_shadows { 4096 } else { 2048 };
         RenderingServer::singleton().directional_shadow_atlas_set_size(size, true);
+        sample_shadows(picture.even_shadows);
     }
 
     /// Where the lens focuses: on the rider, `distance` metres away. The

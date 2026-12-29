@@ -114,6 +114,9 @@ pub struct Video {
     pub falling: bool,
     /// The trees, the flowers and the ferns sway in the wind.
     pub wind: bool,
+    /// What walls, roofs and roads are made of shows: stones, bricks,
+    /// tiles, gravel.
+    pub materials: bool,
     /// Shadows drawn finer.
     pub fine_shadows: bool,
     /// The frames drawn a second, in a corner, with the graphics card
@@ -151,6 +154,7 @@ impl Default for Video {
             reflections: true,
             falling: true,
             wind: true,
+            materials: true,
             fine_shadows: true,
             fps: false,
             details: false,
@@ -714,7 +718,7 @@ mod tests {
         assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
         assert!(video.fps);
         // What it knew nothing of (a game of before the reflections).
-        assert!(video.reflections && video.falling && video.wind);
+        assert!(video.reflections && video.falling && video.wind && video.materials);
         let amd = GpuId {
             vendor: 0x1002,
             device: 0x150e,

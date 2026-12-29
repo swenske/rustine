@@ -85,6 +85,14 @@ impl Materials {
         }
     }
 
+    /// Whether what walls, roofs and roads are made of shows
+    /// (`rustine_game::geometry::Matter`), or their colours alone.
+    pub fn show(&mut self, matter: bool) {
+        let matter = if matter { 1.0f32 } else { 0.0 };
+        self.land
+            .set_shader_parameter("matter", &matter.to_variant());
+    }
+
     /// How wet the ground is, 0 to 1
     /// (`rustine_game::weather::Weather::soaked`): what a road is made of
     /// shines for it. Told only as it changes.

@@ -718,6 +718,22 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
+            let mut r = row();
+            let mut materials = tick(
+                t("video.materials"),
+                video.materials,
+                !low,
+                actions,
+                Change::Materials,
+            );
+            materials.set_tooltip_text(t("video.materials_hint"));
+            r.add_child(&materials);
+            if news::is_new(config, news::MATERIALS) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             b.add_child(&tick(
                 t("video.fine_shadows"),
                 video.fine_shadows,

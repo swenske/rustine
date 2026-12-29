@@ -20,7 +20,15 @@ pub struct Picture {
     pub falling: bool,
     /// What grows sways in the wind.
     pub wind: bool,
+    /// What things are made of shows on them.
+    pub materials: bool,
     pub fine_shadows: bool,
+    /// The sun's shadows sampled as finely as can be: each pixel draws its
+    /// own few samples of a soft shadow, and only the temporal smoothing
+    /// evens them out from a frame to the next. Without it, some pixels
+    /// find nothing in the sun's way and shine in the shade: a rider
+    /// speckled with dots.
+    pub even_shadows: bool,
 }
 
 impl Picture {
@@ -40,7 +48,9 @@ impl Picture {
                 reflections: false,
                 falling: false,
                 wind: false,
+                materials: false,
                 fine_shadows: false,
+                even_shadows: false,
             };
         }
         Self {
@@ -59,7 +69,9 @@ impl Picture {
             reflections: video.reflections,
             falling: video.falling,
             wind: video.wind,
+            materials: video.materials,
             fine_shadows: video.fine_shadows,
+            even_shadows: video.fine_shadows && video.anti_aliasing != AntiAliasing::Temporal,
         }
     }
 }
@@ -91,17 +103,29 @@ mod tests {
         assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
         assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
         assert!(!low.sharpening && !low.fine_shadows && low.bloom);
-        assert!(!low.reflections && !low.falling && !low.wind);
-        assert!(full.falling && full.wind);
+        assert!(!low.reflections && !low.falling && !low.wind && !low.materials);
+        // The temporal smoothing evens the soft shadows out; without it
+        // they are sampled finely, where they are to be fine.
+        assert!(!full.even_shadows && !low.even_shadows);
+        for (fine_shadows, even) in [(true, true), (false, false)] {
+            let video = Video {
+                anti_aliasing: AntiAliasing::Multisample,
+                fine_shadows,
+                ..Video::default()
+            };
+            assert_eq!(Picture::of(false, &video).even_shadows, even);
+        }
+        assert!(full.falling && full.wind && full.materials);
         // Unticked, none in the full picture either.
         let plain = Video {
             reflections: false,
             falling: false,
             wind: false,
+            materials: false,
             ..Video::default()
         };
         let plain = Picture::of(false, &plain);
-        assert!(!plain.reflections && !plain.falling && !plain.wind);
+        assert!(!plain.reflections && !plain.falling && !plain.wind && !plain.materials);
         // No darkened corners with several samples a pixel.
         let msaa = Video {
             anti_aliasing: AntiAliasing::Multisample,

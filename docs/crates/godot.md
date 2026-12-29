@@ -136,7 +136,14 @@ steps only, bands at night and in the woods):
 one material for what is lit (`mesh::Materials`' `lit`), the same as a
 shader for the squares of a route's world (`land`,
 `shaders/land.gdshader`: that material to the pixel while the ground is
-dry, and its answer to the rain; it leaves the corners where they are,
+dry and `Video::materials` unticked, its answer to the rain, and what
+things are made of, `made_of`: stones, bricks, boards, tiles, slates,
+drawn by the shader from where a point is, no picture; a wall or a roof
+says which in its colour's fourth number, `geometry::Matter`, in steps
+too small to shine, told only where all three corners say the same; a
+road of stones or earth by its shine, its stones thinning out into the
+grass, `thinning`; a pattern fades before it would shimmer, `shows`, and has no relief: a
+normal bent from a pixel to the next tore the shadows that fall on it; it leaves the corners where they are,
 so Godot draws the squares' shadows and depth as every plain
 surface's), another for what sways in the wind (`swaying`,
 `shaders/swaying.gdshader`, which moves the corners: only the trees

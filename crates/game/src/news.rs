@@ -165,6 +165,13 @@ pub const WIND: New = New {
     tab: Some(Tab::Video),
 };
 
+/// What walls, roofs and roads are made of, on the video page (0.103).
+pub const MATERIALS: New = New {
+    key: "materials",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What to draw with, Vulkan or Direct3D 12, on the video page (0.80):
 /// on Windows only.
 pub const DRIVER: New = New {
@@ -258,7 +265,7 @@ pub struct Here {
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 29] = [
+pub const NEWS: [New; 30] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -279,6 +286,7 @@ pub const NEWS: [New; 29] = [
     REFLECTIONS,
     FALLING,
     WIND,
+    MATERIALS,
     DRIVER,
     MONITOR,
     HDR,
