@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.102.2](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.1...v0.102.2) (2026-12-29)
+
+### Bug Fixes
+
+* no tall bush stands under a tree ([85271ad](https://gitlab.sw-servers.net/swenske/rustine/commit/85271adaa93bb991a1b8321b0ea1c6b145b65469)), references [#33](https://gitlab.sw-servers.net/swenske/rustine/issues/33)
+* the side windows of cars are whole ([068c542](https://gitlab.sw-servers.net/swenske/rustine/commit/068c54213f71202eb0dd53cfa963b88cda8811bb)), references [#32](https://gitlab.sw-servers.net/swenske/rustine/issues/32)
+
 ## [0.102.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.0...v0.102.1) (2026-12-28)
 
 ### Bug Fixes

@@ -3264,7 +3264,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-companion"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "base64 0.23.1",
  "jni",
@@ -3282,7 +3282,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-game"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3320,7 +3320,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-godot"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "ash",
  "btleplug",
@@ -3346,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-hub"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -3360,14 +3360,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-i18n"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "rustine-net"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3380,14 +3380,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-proto"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-push"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3396,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-server"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "anyhow",
  "argon2 0.6.0",
@@ -3440,11 +3440,11 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.102.1"
+version = "0.102.2"
 
 [[package]]
 name = "rustine-vault"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "argon2 0.6.0",
  "base64 0.23.1",
@@ -3459,14 +3459,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-vault-wasm"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "rustine-vault",
 ]
 
 [[package]]
 name = "rustine-workout"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "roxmltree",
  "rustine-sim",
@@ -3476,7 +3476,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-world"
-version = "0.102.1"
+version = "0.102.2"
 dependencies = [
  "base64 0.23.1",
  "roxmltree",
