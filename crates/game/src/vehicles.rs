@@ -975,9 +975,21 @@ fn car(kit: &mut Kit, vehicle: Vehicle, shape: &Shape, paint: [f32; 4], k: u32, 
         } else {
             shape.doors[0]
         };
+        // The cabin's side is not flat (the body narrows towards its
+        // back): what goes on it follows its faces, or its middle would
+        // sink into the paint.
+        let faces = side_faces(&rings, i, side);
+        let on_side = |kit: &mut Kit, points: &[Vec3], proud: f32, color| {
+            for face in &faces {
+                let piece = laid_on(points, face, side, proud);
+                if piece.len() >= 3 {
+                    kit.poly(&piece, side_out, color);
+                }
+            }
+        };
         let kept = clip_z(&window, f32::NEG_INFINITY, glass_to);
         if kept.len() >= 3 {
-            kit.poly(&kept, side_out, glass);
+            on_side(kit, &kept, 0.006, glass);
             // Its trim under the glass: chrome on a saloon, black on the
             // others.
             let trim = if vehicle == Vehicle::Saloon {
@@ -991,15 +1003,10 @@ fn car(kit: &mut Kit, vehicle: Vehicle, shape: &Shape, paint: [f32; 4], k: u32, 
             } else {
                 b
             };
-            let lift = side_out * 0.003;
-            kit.poly(
-                &[
-                    a - Vec3::Y * 0.04 + lift,
-                    b - Vec3::Y * 0.04 + lift,
-                    b + lift,
-                    a + lift,
-                ],
-                side_out,
+            on_side(
+                kit,
+                &[a - Vec3::Y * 0.04, b - Vec3::Y * 0.04, b, a],
+                0.009,
                 trim,
             );
         }
@@ -1010,8 +1017,7 @@ fn car(kit: &mut Kit, vehicle: Vehicle, shape: &Shape, paint: [f32; 4], k: u32, 
             }
             let pillar = clip_z(&window, z - 0.05, z + 0.05);
             if pillar.len() >= 3 {
-                let raised: Vec<Vec3> = pillar.iter().map(|p| *p + side_out * 0.004).collect();
-                kit.poly(&raised, side_out, roof_paint);
+                on_side(kit, &pillar, 0.012, roof_paint);
             }
         }
         // The lines of its doors, down its side; a handle on each door,
@@ -1346,6 +1352,62 @@ fn clip_z(points: &[Vec3], from: f32, to: f32) -> Vec<Vec3> {
         return after;
     }
     cut(&after, &|z| to - z)
+}
+
+/// The faces of a cabin's side, as its rings are lofted: triangles, from
+/// the ring points `i` (its foot, its top) of each ring to the next.
+fn side_faces(rings: &[Vec<Vec3>], i: (usize, usize), side: f32) -> Vec<[Vec3; 3]> {
+    let mut faces = Vec::new();
+    for pair in rings.windows(2) {
+        let [a, b, c, d] = [pair[0][i.0], pair[0][i.1], pair[1][i.1], pair[1][i.0]];
+        // The loft goes round the ring: up the right side, down the left,
+        // and cuts each side along another of its diagonals.
+        let halves = if side > 0.0 {
+            [[a, b, c], [a, c, d]]
+        } else {
+            [[b, a, d], [b, d, c]]
+        };
+        for face in halves {
+            let [p, q, r] = face;
+            if ((q.z - p.z) * (r.y - p.y) - (q.y - p.y) * (r.z - p.z)).abs() > 1e-5 {
+                faces.push(face);
+            }
+        }
+    }
+    faces
+}
+
+/// The part of a polygon that is over a face of a car's side, seen from
+/// the side, laid on it and `proud` of it.
+fn laid_on(points: &[Vec3], face: &[Vec3; 3], side: f32, proud: f32) -> Vec<Vec3> {
+    let across = |a: Vec3, b: Vec3, p: Vec3| (b.z - a.z) * (p.y - a.y) - (b.y - a.y) * (p.z - a.z);
+    let way = across(face[0], face[1], face[2]).signum();
+    let mut kept = points.to_vec();
+    for k in 0..3 {
+        let (a, b) = (face[k], face[(k + 1) % 3]);
+        let within = |p: Vec3| across(a, b, p) * way;
+        let mut cut = Vec::new();
+        for j in 0..kept.len() {
+            let (p, q) = (kept[j], kept[(j + 1) % kept.len()]);
+            let (sp, sq) = (within(p), within(q));
+            if sp >= 0.0 {
+                cut.push(p);
+            }
+            if (sp >= 0.0) != (sq >= 0.0) {
+                cut.push(p + (q - p) * (sp / (sp - sq)));
+            }
+        }
+        kept = cut;
+    }
+    let mut normal = (face[1] - face[0]).cross(face[2] - face[0]).normalize();
+    if normal.x * side < 0.0 {
+        normal = -normal;
+    }
+    for p in &mut kept {
+        p.x = face[0].x - ((p.y - face[0].y) * normal.y + (p.z - face[0].z) * normal.z) / normal.x;
+        *p += normal * proud;
+    }
+    kept
 }
 
 /// The arch over a wheel on a car's side, behind the wheel: a ring of
@@ -2335,6 +2397,62 @@ mod tests {
         };
         assert_eq!(glass_behind(Vehicle::Van), 0);
         assert!(glass_behind(Vehicle::Hatch) > 0);
+    }
+
+    #[test]
+    fn no_paint_covers_the_glass_of_a_cars_sides() {
+        // Seen from the side, nothing painted lies over the glass but the
+        // pillars between its windows, which stand proud of it.
+        let over = |[a, b, c]: [Vec3; 3], y: f32, z: f32| -> Option<f32> {
+            let area = (b.z - a.z) * (c.y - a.y) - (b.y - a.y) * (c.z - a.z);
+            if area.abs() < 1e-6 {
+                return None;
+            }
+            let v = ((z - a.z) * (c.y - a.y) - (y - a.y) * (c.z - a.z)) / area;
+            let w = ((b.z - a.z) * (y - a.y) - (b.y - a.y) * (z - a.z)) / area;
+            (v >= 0.0 && w >= 0.0 && v + w <= 1.0)
+                .then_some(a.x + (b.x - a.x) * v + (c.x - a.x) * w)
+        };
+        for vehicle in Vehicle::ALL.into_iter().filter(|v| !v.two_wheels()) {
+            let shape = vehicle.shape().unwrap();
+            let mesh = drawn(vehicle, 0, false, false);
+            let faces: Vec<_> = mesh.faces().collect();
+            let is_glass = |c: &[f32; 4]| (0..3).all(|k| (c[k] - rgb(GLASS)[k]).abs() < 1e-4);
+            for side in [-1.0f32, 1.0] {
+                let mut seen = 0;
+                for (corners, _) in faces.iter().filter(|(corners, colour)| {
+                    let n = (corners[1] - corners[0])
+                        .cross(corners[2] - corners[0])
+                        .normalize_or_zero();
+                    is_glass(colour) && n.x.abs() > 0.8 && corners.iter().all(|p| p.x * side > 0.3)
+                }) {
+                    for (u, v) in [(0.33, 0.33), (0.1, 0.1), (0.8, 0.1), (0.1, 0.8)] {
+                        let p = corners[0]
+                            + (corners[1] - corners[0]) * u
+                            + (corners[2] - corners[0]) * v;
+                        // Not a pillar's, nor the mirror's.
+                        if shape.doors.iter().any(|z| (z - p.z).abs() < 0.06)
+                            || p.z < shape.cabin[0][0] + 0.35
+                        {
+                            continue;
+                        }
+                        seen += 1;
+                        for (other, colour) in &faces {
+                            if is_glass(colour) {
+                                continue;
+                            }
+                            if let Some(x) = over(*other, p.y, p.z) {
+                                assert!(
+                                    x * side < p.x * side,
+                                    "{vehicle:?}: paint over the glass at {p}"
+                                );
+                            }
+                        }
+                    }
+                }
+                assert!(seen > 0, "{vehicle:?} has no glass on its side {side}");
+            }
+        }
     }
 
     #[test]
