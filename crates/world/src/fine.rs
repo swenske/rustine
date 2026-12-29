@@ -261,6 +261,40 @@ fn free(grid: &Grid, fine: &Fine, i: usize, j: usize, s: usize, a: usize, b: usi
     })
 }
 
+/// In how few squares the cells node `(a, b)` of cell `(i, j)` is in are
+/// cut (`s` in this one); None where one of them is the grid's.
+fn fewest(
+    grid: &Grid,
+    fine: &Fine,
+    i: usize,
+    j: usize,
+    s: usize,
+    a: usize,
+    b: usize,
+) -> Option<usize> {
+    let range = |n: usize, at: usize| {
+        let n = n as isize;
+        if at == 0 {
+            n - 1..=n
+        } else if at == s {
+            n..=n + 1
+        } else {
+            n..=n
+        }
+    };
+    range(i, a)
+        .flat_map(|ci| range(j, b).map(move |cj| (ci, cj)))
+        .map(|(ci, cj)| {
+            if ci < 0 || cj < 0 {
+                0
+            } else {
+                fine.steps(grid, ci as usize, cj as usize)
+            }
+        })
+        .min()
+        .filter(|least| *least > 0)
+}
+
 /// The height of the road's surface at the foot of `(x, z)` on the line,
 /// near point `k`.
 fn road_at(route: &Route, k: usize, x: f32, z: f32) -> f32 {
@@ -600,6 +634,259 @@ pub(crate) fn ramps(route: &mut Route) {
     }
     fine.heights = heights;
     route.grid.fine = Some(fine);
+}
+
+/// The even ground of a car park: its height at a point, `x` east and `z`
+/// south. It may slope, as a whole: it has no bump nor hollow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plane {
+    middle: [f32; 2],
+    height: f32,
+    slope: [f32; 2],
+}
+
+/// How steep a car park is at most: a trolley stays where it is left.
+const STEEPEST: f32 = 0.09;
+/// How far under a car park's surface its ground lies.
+const UNDER_PARK_M: f32 = 0.05;
+/// How near the road a car park's edge is to be at the road's height, and
+/// how much each such point of its edge counts against one inside it.
+const LEVEL_WITH_ROAD_M: f32 = 3.4;
+const ROAD_COUNTS: f32 = 3.0;
+
+impl Plane {
+    pub fn at(&self, x: f32, z: f32) -> f32 {
+        self.height + (x - self.middle[0]) * self.slope[0] + (z - self.middle[1]) * self.slope[1]
+    }
+
+    /// The plane nearest to these points (`[x, z, height, weight]`), those
+    /// far off a first one left out: a wall's foot, a planted mound.
+    fn through(points: &[[f32; 4]]) -> Option<Self> {
+        let fit = |points: &[[f32; 4]]| -> Option<Self> {
+            let sum = |of: &dyn Fn(&[f32; 4]) -> f32| -> f64 {
+                points.iter().map(|p| f64::from(of(p) * p[3])).sum()
+            };
+            let all = sum(&|_| 1.0);
+            if points.len() < 3 || all <= 0.0 {
+                return None;
+            }
+            let mean = |of: &dyn Fn(&[f32; 4]) -> f32| (sum(of) / all) as f32;
+            let (x, z, y) = (mean(&|p| p[0]), mean(&|p| p[1]), mean(&|p| p[2]));
+            let (xx, zz, xz) = (
+                sum(&|p| (p[0] - x) * (p[0] - x)),
+                sum(&|p| (p[1] - z) * (p[1] - z)),
+                sum(&|p| (p[0] - x) * (p[1] - z)),
+            );
+            let (xy, zy) = (
+                sum(&|p| (p[0] - x) * (p[2] - y)),
+                sum(&|p| (p[1] - z) * (p[2] - y)),
+            );
+            let det = xx * zz - xz * xz;
+            let slope = if det > 1e-3 {
+                [
+                    ((xy * zz - zy * xz) / det) as f32,
+                    ((zy * xx - xy * xz) / det) as f32,
+                ]
+            } else {
+                [0.0; 2]
+            };
+            let steep = slope[0].hypot(slope[1]);
+            let keep = if steep > STEEPEST {
+                STEEPEST / steep
+            } else {
+                1.0
+            };
+            Some(Self {
+                middle: [x, z],
+                height: y,
+                slope: slope.map(|s| s * keep),
+            })
+        };
+        let first = fit(points)?;
+        let off = |p: &[f32; 4]| (first.at(p[0], p[1]) - p[2]).abs();
+        let mean = points.iter().map(off).sum::<f32>() / points.len() as f32;
+        let near: Vec<[f32; 4]> = points
+            .iter()
+            .filter(|p| off(p) <= (2.0 * mean).max(0.2))
+            .copied()
+            .collect();
+        fit(&near).or(Some(first))
+    }
+}
+
+/// Makes the ground of the car parks even: a plane under each, as near as
+/// can be to the ground that was there and level with the road beside it;
+/// beyond its edge the ground is as it was, but for what stood over the
+/// car park. None where the ground is not cut fine all over it: its nodes
+/// are too far apart to make an edge.
+pub(crate) fn level(route: &mut Route) {
+    route.levels = vec![None; route.car_parks.len()];
+    let Some(mut fine) = route.grid.fine.take() else {
+        return;
+    };
+    route.grid.fine = Some(fine.clone());
+    let line = Line::of(route);
+    let mut levels = Vec::with_capacity(route.car_parks.len());
+    for ring in &route.car_parks {
+        let grid = &route.grid;
+        let (low, high) = ring
+            .iter()
+            .fold(([f32::MAX; 2], [f32::MIN; 2]), |(low, high), p| {
+                (
+                    [low[0].min(p[0]), low[1].min(p[1])],
+                    [high[0].max(p[0]), high[1].max(p[1])],
+                )
+            });
+        let within = |p: [f32; 2], reach: f32| crate::near::within_outline(ring, p, reach);
+        let side = ((high[0] - low[0]).max(high[1] - low[1]) / 40.0).max(1.5);
+        let mut points = Vec::new();
+        let mut cut = true;
+        let steps = |k: usize| ((high[k] - low[k]) / side).ceil() as usize;
+        for a in 0..=steps(0) {
+            for b in 0..=steps(1) {
+                let p = [low[0] + a as f32 * side, low[1] + b as f32 * side];
+                if !within(p, 0.0) {
+                    continue;
+                }
+                cut &= grid
+                    .cell_at(p[0], p[1])
+                    .is_some_and(|(i, j)| grid.steps(i, j) > 0);
+                // Under the road and its strips, the ground is the road's.
+                if line
+                    .off(p[0], p[1])
+                    .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k))
+                {
+                    points.push([p[0], p[1], grid.height(p[0], p[1]), 1.0]);
+                }
+            }
+        }
+        // Its edge beside the road, at the road's height.
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let pieces = ((b[0] - a[0]).hypot(b[1] - a[1]) / side).ceil().max(1.0) as usize;
+            for j in 0..pieces {
+                let t = j as f32 / pieces as f32;
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                if let Some((d, k, _)) = line.off(p[0], p[1])
+                    && d < route.half_width_at(k) + route.shoulder_at(k) + LEVEL_WITH_ROAD_M
+                    && !route.on_bridge(k)
+                    && !route.in_tunnel(k)
+                {
+                    let road = road_at(route, k, p[0], p[1]);
+                    if (road - grid.height(p[0], p[1])).abs() < 1.2 {
+                        points.push([p[0], p[1], road, ROAD_COUNTS]);
+                    }
+                }
+            }
+        }
+        levels.push(if cut { Plane::through(&points) } else { None });
+    }
+    // The nodes under each, and those whose squares reach into it.
+    let bands: Vec<f32> = (0..route.line.len())
+        .map(|k| route.half_width_at(k) + route.shoulder_at(k))
+        .collect();
+    let mut ground = route.grid.heights.clone();
+    let grid = &route.grid;
+    let was = fine.heights.clone();
+    let band = |x: f32, z: f32| line.off(x, z).is_some_and(|(d, k, _)| d <= bands[k]);
+    // Under every slab first, then nothing over any of them: of two car
+    // parks side by side, the ground of the higher stays under the lower.
+    for under in [true, false] {
+        for (ring, plane) in route.car_parks.iter().zip(&levels) {
+            let Some(plane) = plane else {
+                continue;
+            };
+            // Where a node goes. The road hides its own ground, which may
+            // sink under it so far.
+            let moved = |p: [f32; 2], reach: f32, now: f32, was: f32| {
+                let even = plane.at(p[0], p[1]) - UNDER_PARK_M;
+                if under {
+                    if crate::near::within_outline(ring, p, 0.0) && !band(p[0], p[1]) {
+                        even
+                    } else {
+                        now
+                    }
+                } else if now > even && crate::near::within_outline(ring, p, reach) {
+                    let least = if band(p[0], p[1]) {
+                        was - SUNK_M
+                    } else {
+                        f32::MIN
+                    };
+                    even.max(least).min(now)
+                } else {
+                    now
+                }
+            };
+            let (low, high) = ring
+                .iter()
+                .fold(([f32::MAX; 2], [f32::MIN; 2]), |(low, high), p| {
+                    (
+                        [low[0].min(p[0]), low[1].min(p[1])],
+                        [high[0].max(p[0]), high[1].max(p[1])],
+                    )
+                });
+            let cells = |low: f32, high: f32, from: f32, most: usize| {
+                let first = ((low - from) / grid.cell - 1.5).floor().max(0.0) as usize;
+                let last = ((high - from) / grid.cell + 1.5).ceil().max(0.0) as usize;
+                first.min(most)..last.min(most)
+            };
+            for j in cells(low[1], high[1], grid.z0, grid.nz) {
+                for i in cells(low[0], high[0], grid.x0, grid.nx) {
+                    let cell = j * grid.nx + i;
+                    let n = fine.slot[cell];
+                    if n == NONE {
+                        // The grid's own nodes: a cell cut beside this one
+                        // has them on the side they share.
+                        for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let p = [
+                                grid.x0 + (i + a) as f32 * grid.cell,
+                                grid.z0 + (j + b) as f32 * grid.cell,
+                            ];
+                            let node = (j + b) * (grid.nx + 1) + i + a;
+                            ground[node] =
+                                moved(p, grid.cell * 1.45, ground[node], grid.heights[node]);
+                        }
+                        continue;
+                    }
+                    let s = usize::from(fine.steps[n as usize]);
+                    for b in 0..=s {
+                        for a in 0..=s {
+                            // As far as the largest of the squares around
+                            // it: the same for every cell it is in.
+                            let Some(least) = fewest(grid, &fine, i, j, s, a, b) else {
+                                continue;
+                            };
+                            let (x, z) = position(grid, i, j, s, a, b);
+                            let at = fine.at[cell] as usize + b * (s + 1) + a;
+                            let reach = grid.cell / least as f32 * 1.5;
+                            fine.heights[at] = moved([x, z], reach, fine.heights[at], was[at]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A corner of a cut cell that only touches one that is not is the
+    // grid's too, and moved with it (`seal` sees to the sides).
+    for cell in 0..fine.at.len() {
+        if fine.slot[cell] == NONE {
+            continue;
+        }
+        let (i, j) = (cell % grid.nx, cell / grid.nx);
+        let s = fine.steps(grid, i, j);
+        for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let node = (j + b) * (grid.nx + 1) + i + a;
+            if ground[node] != grid.heights[node]
+                && fewest(grid, &fine, i, j, s, a * s, b * s).is_none()
+            {
+                fine.heights[fine.at[cell] as usize + b * s * (s + 1) + a * s] = ground[node];
+            }
+        }
+    }
+    route.grid.heights = ground;
+    fine.seal(&route.grid);
+    route.grid.fine = Some(fine);
+    route.levels = levels;
 }
 
 /// How low each node near the road may come, by its place on the finest

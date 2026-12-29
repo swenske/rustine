@@ -18,7 +18,7 @@
 //! under the planes of an avenue (`bushes`).
 
 use crate::near::{Houses, Line, Near, Rails, Ways};
-use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
+use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, PoiKind, Route, Tree, Way};
 
 /// Raises the ends of the other roads' bridges (a way with heights) to
 /// the ground they rest on, where the file has them lower: from that end
@@ -119,7 +119,19 @@ pub(crate) fn trees(route: &mut Route) {
                     }
                 }
             }
-            if on_a_way(tree.0, tree.1)
+            // Nor in what is built that is no house: a wash house, a
+            // monument.
+            let in_a_monument = route.pois.iter().any(|poi| {
+                let around = match poi.kind {
+                    PoiKind::Lavoir => 4.2,
+                    PoiKind::Memorial | PoiKind::Transformer | PoiKind::BusStop => 1.9,
+                    PoiKind::Calvary | PoiKind::Statue => 1.3,
+                    _ => return false,
+                };
+                (poi.x - tree.0).hypot(poi.z - tree.1) < around + foot(&tree) * 0.5
+            });
+            if in_a_monument
+                || on_a_way(tree.0, tree.1)
                 || on_a_railway(tree.0, tree.1)
                 || houses.within(tree.0, tree.1, foot(&tree))
                 || route.grid.cover_at(tree.0, tree.1) == Some(Cover::Water)
@@ -135,6 +147,32 @@ pub(crate) fn trees(route: &mut Route) {
     route.trees = kept;
     route.species = species;
     bushes(route);
+}
+
+/// A road longer than this is a street with a car park beside it, not the
+/// aisle of the car park.
+const AISLE_MOST_M: f32 = 90.0;
+
+/// Makes a car park's aisle of the short one-way street that runs along
+/// it: the data draws a car park beside the lane that serves it, and a
+/// kerb and a pavement stood between the lane and its bays.
+pub(crate) fn aisles(route: &mut Route) {
+    for way in &mut route.ways {
+        let length: f32 = way
+            .points
+            .windows(2)
+            .map(|pair| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]))
+            .sum();
+        if way.kind == Way::ROAD
+            && way.oneway != 0
+            && way.heights.is_none()
+            && !way.parking
+            && length <= AISLE_MOST_M
+            && route.car_parks.iter().any(|park| way.runs_by(park))
+        {
+            way.parking = true;
+        }
+    }
 }
 
 /// The tallest a hedge is, metres: what the file has taller is a row of

@@ -314,6 +314,28 @@ impl<T: Copy> Default for Near<T> {
     }
 }
 
+/// Whether a point is inside an outline, or within `reach` of its edge.
+pub(crate) fn within_outline(outline: &[[f32; 2]], p: [f32; 2], reach: f32) -> bool {
+    let n = outline.len();
+    let mut inside = false;
+    for k in 0..n {
+        let (a, b) = (outline[k], outline[(k + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+        let along = [b[0] - a[0], b[1] - a[1]];
+        let t = (((p[0] - a[0]) * along[0] + (p[1] - a[1]) * along[1])
+            / (along[0] * along[0] + along[1] * along[1]).max(1e-6))
+        .clamp(0.0, 1.0);
+        if (p[0] - a[0] - along[0] * t).hypot(p[1] - a[1] - along[1] * t) < reach {
+            return true;
+        }
+    }
+    inside
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

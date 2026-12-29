@@ -293,7 +293,12 @@ was against the LiDAR's (1.5 m at most, so that what lay level with
 the road still does); a node on a side shared with a cell not cut
 (water, not flown) is the grid's, the middle of one shared by a cell
 of 2.5 m and one of 5 m lies between its ends, so the ground has no
-crack (made sure again when it is read, `seal`). Reading a route puts
+crack (made sure again when it is read, `seal`). Reading a route makes
+the ground under each car park a plane (`fine::level`: the nearest to
+what was there, 9 % steep at most, level with the road beside it; its
+nodes 5 cm under the slab the game draws, none over it, the grid's own
+where a cell is not cut).
+Reading a route puts
 that ground under the road and all beside it (`fine::carve`), between
 its nodes too: where a square's triangle would rise across them, its
 nodes come down, those under the asphalt and the shoulder by a metre

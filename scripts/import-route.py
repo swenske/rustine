@@ -4145,6 +4145,17 @@ if at_portals:
     tree_species = [species for n, species in enumerate(tree_species) if n not in at_portals]
     print(f"trees: {len(at_portals)} at a tunnel's mouth left out")
 
+# Nor in what is built that is no house (a wash house, a monument, a bus shelter): the game's rule (crates/world, tidy.rs),
+# a few centimetres stricter.
+BUILT_AROUND = {"lavoir": 4.2, "memorial": 1.9, "transformer": 1.9, "bus_stop": 1.9, "calvary": 1.3, "statue": 1.3}
+built = [(poi["x"], poi["z"], BUILT_AROUND[poi["kind"]]) for poi in pois if poi["kind"] in BUILT_AROUND]
+in_a_monument = {n for n, (x, z, h, kind) in enumerate(trees)
+                 if any(math.dist((x, z), (px, pz)) < around + foot(h, kind) * 0.5 + 0.05 for px, pz, around in built)}
+if in_a_monument:
+    trees = [tree for n, tree in enumerate(trees) if n not in in_a_monument]
+    tree_species = [species for n, species in enumerate(tree_species) if n not in in_a_monument]
+    print(f"trees: {len(in_a_monument)} in a wash house or a monument left out")
+
 # The roundabouts near the route (found with the roads, `rings`), those the file says.
 round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r, w in rings
                  if route_distance(x, z, 12)[0] <= 300.0]

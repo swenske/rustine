@@ -1929,7 +1929,21 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         // stand, and the side of it, down to the ground. A bridge: its kerb
         // and its footway.
         let here = |k: usize| walkway(k) && (!open(k, side) || past(k, side));
-        let clear = |k: usize, p: Vec3| again.clear(k, p).min(cut(p));
+        // Down to the road where people cross (`pavement.rs`), but where
+        // another stretch of it comes by, or a street comes in.
+        let lowered = crate::pavement::dropped(route, side, |k, p| {
+            here(k) && again.clear(k, p).min(cut(p)) > 0.0
+        });
+        for dropped in &lowered {
+            dropped.draw(&mut m, route);
+        }
+        let clear = |k: usize, p: Vec3| {
+            let flat = Vec2::new(p.x, p.z);
+            lowered
+                .iter()
+                .map(|dropped| dropped.clear(flat))
+                .fold(again.clear(k, p).min(cut(p)), f32::min)
+        };
         band_clear(
             &mut m,
             &points,
@@ -2062,6 +2076,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         })
         .collect();
     let count = points.len();
+    let car_parks = crate::car_park::Paved::of(route);
     for side in [-1.0f32, 1.0] {
         let edge = |k: usize| {
             let k = k % count;
@@ -2096,14 +2111,37 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
             // Grown over as the ground at its foot is, down from the colour
             // of what lies at its top.
             let (foot_a, foot_b) = (foot(a, out_a, up_a), foot(b, out_b, up_b));
-            let ground = |p: Vec3| ground_at(route, look, Vec2::new(p.x, p.z));
+            // Into a car park, its asphalt goes up to the pavement.
+            let into_a_car_park = [(foot_a, out_a), (foot_b, out_b)].iter().any(|(p, out)| {
+                [0.0, 1.5].iter().any(|more| {
+                    car_parks.hold(Vec2::new(p.x, p.z) + Vec2::new(out.x, out.z) * *more)
+                })
+            });
+            // Straight down to it: a kerb, not a bank over its bays.
+            let (foot_a, foot_b) = if into_a_car_park {
+                let down = |top: Vec3, out: Vec3| {
+                    let at = top + out * 0.04;
+                    at.with_y(route.grid.height(at.x, at.z) - 0.3)
+                };
+                (down(a, out_a), down(b, out_b))
+            } else {
+                (foot_a, foot_b)
+            };
+            let ground = |p: Vec3| {
+                if into_a_car_park {
+                    brighten(pavement, 0.8)
+                } else {
+                    ground_at(route, look, Vec2::new(p.x, p.z))
+                }
+            };
             let top = |p: Vec3, foot: Vec3, j: usize| {
                 let beside = if fading(j) {
                     shoulder_ends(j, side, drawn(k)).1
                 } else {
                     beside(j)
                 };
-                (p, mix(beside, ground(foot), 0.6))
+                let share = if into_a_car_park { 1.0 } else { 0.6 };
+                (p, mix(beside, ground(foot), share))
             };
             // Not over the band of a way that comes in beside it.
             let coming = coming_in(route, k);
@@ -2230,6 +2268,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         [0.055, 0.055],
         |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
     );
+    crate::pavement::covers(&mut m, route);
     markings(&mut m, route, paint);
     // Between the wheels of a track, grass, its edges fading into the
     // earth; down the middle of a path, darker earth where it is worn.
@@ -3755,6 +3794,8 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
     // Near the route, roads are built as its own is.
     let dressed = Within::of(route, DRESSED_M);
     let way_ends = WayEnds::of(route);
+    // A track that goes through a car park is its asphalt there.
+    let car_parks = crate::car_park::Paved::of(route);
     // How high each way's ends are drawn, for the patches where they meet.
     let mut ends: HashMap<(usize, bool), f32> = HashMap::new();
     let mut joined = None;
@@ -3785,7 +3826,9 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
         // A track or a path keeps off the other roads too.
         let path_like = matches!(way.kind, Way::TRACK | Way::PATH);
         let more = if way.kind == Way::ROAD { 0.6 } else { 0.0 };
-        let into = |p: Vec2, y: f32| kept(p, y, more) > 0.0 || (path_like && on_a_road(p));
+        let into = |p: Vec2, y: f32| {
+            kept(p, y, more) > 0.0 || (path_like && (on_a_road(p) || car_parks.hold(p)))
+        };
         if stream {
             stretches.push((points.clone(), [false; 2]));
         } else {
@@ -4053,9 +4096,10 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                     // Grown over as the ground at its foot is; in a car
                     // park, its asphalt.
                     let (foot_a, foot_b) = (foot(a, outward[k]), foot(b, outward[k + 1]));
+                    let bank_of_asphalt = if way.parking { bank } else { color };
                     let ground = |p: Vec3| {
-                        if way.parking {
-                            bank
+                        if way.parking || car_parks.hold(Vec2::new(p.x, p.z)) {
+                            bank_of_asphalt
                         } else {
                             ground_at(route, look, Vec2::new(p.x, p.z))
                         }
@@ -4305,6 +4349,7 @@ fn leans(route: &Route, mouth: &Mouth) -> f32 {
 pub fn patches(m: &mut FlatMesh, route: &Route, ends_at: &HashMap<(usize, bool), f32>) {
     let g = &route.grid;
     let line = Line::of(route);
+    let car_parks = crate::car_park::Paved::of(route);
     let joins = |way: &Way| way.kind != Way::STREAM && way.heights.is_none();
     let mut ends: Near<(usize, [f32; 2])> = Near::new();
     for (n, way) in route.ways.iter().enumerate().filter(|(_, way)| joins(way)) {
@@ -4347,6 +4392,10 @@ pub fn patches(m: &mut FlatMesh, route: &Route, ends_at: &HashMap<(usize, bool),
             let (radius, lift) = (way.width / 2.0, lift_of(way.kind));
             let color = way_color(way);
             if painted(way) {
+                // In a car park, its asphalt.
+                if car_parks.hold(here) {
+                    continue;
+                }
                 // Painted on the ground, as they are.
                 let around = |k: usize| {
                     let turn = k as f32 / 8.0 * std::f32::consts::TAU;
@@ -4411,6 +4460,12 @@ pub fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh, Vec<Vec3>) {
     };
     for (n, k) in (0..route.line.len()).step_by(every).enumerate() {
         let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+        // Beside a crossing, not where its kerb is dropped.
+        let k = if crate::pavement::by_a_crossing(route, k as f32 * route.step(), 2.6) {
+            (k + (4.0 / route.step()).ceil() as usize).min(last)
+        } else {
+            k
+        };
         if !route.street_at(k)
             || route.in_tunnel(k)
             || (k.saturating_sub(2)..=k + 2).any(|at| route.in_mouth(at, side))

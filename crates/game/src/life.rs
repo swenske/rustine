@@ -1872,6 +1872,11 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
                 Some(way.width / 2.0 + beyond + 0.2)
             })
         });
+        // Nor in a car park, whose bays it would stand across.
+        let in_a_car_park = route.car_parks.iter().any(|ring| {
+            let ring: Vec<Vec2> = ring.iter().map(|p| Vec2::from(*p)).collect();
+            outline.iter().any(|p| crate::cemetery::inside(&ring, *p))
+        });
         let in_a_tree = trees
             .around(at.x, at.y)
             .any(|(tree, keep)| tree.distance(at) < keep);
@@ -1884,6 +1889,7 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
         if !on_its_strip
             || in_a_wall
             || on_a_way
+            || in_a_car_park
             || in_a_tree
             || off_the_ground
             || cover_at(route, at) == Some(Cover::Water)

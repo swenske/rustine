@@ -635,6 +635,24 @@ pub struct Way {
 }
 
 impl Way {
+    /// Whether it runs in a car park, or along its edge, over half its
+    /// length and more: its aisle, where it is a road that serves it.
+    pub fn runs_by(&self, outline: &[[f32; 2]]) -> bool {
+        let reach = self.width / 2.0 + 1.0;
+        let (mut all, mut by) = (0, 0);
+        for pair in self.points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let pieces = (b[0] - a[0]).hypot(b[1] - a[1]).ceil().max(1.0) as usize;
+            for k in 0..pieces {
+                let t = (k as f32 + 0.5) / pieces as f32;
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                all += 1;
+                by += usize::from(near::within_outline(outline, p, reach));
+            }
+        }
+        all > 0 && by * 20 >= all * 11
+    }
+
     /// What it is made of.
     pub fn surface(&self) -> Surface {
         match (self.surface, self.kind) {
@@ -1552,6 +1570,9 @@ pub struct Route {
     /// Each cell of the terrain, whether a waterwork stands in it or close
     /// by: no boat goes there.
     worked: Vec<bool>,
+    /// The even ground of each car park, where it could be made
+    /// (`fine::level`).
+    levels: Vec<Option<fine::Plane>>,
 }
 
 fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
@@ -1927,6 +1948,7 @@ impl Route {
                 .collect(),
             railed: Vec::new(),
             worked: Vec::new(),
+            levels: Vec::new(),
         };
         if let Some(fine) = &g.fine {
             route.grid.fine = Some(fine::Fine::read(fine, &route.grid)?);
@@ -1938,9 +1960,22 @@ impl Route {
         rounded::round(&mut route);
         tidy::decks(&mut route);
         tidy::trees(&mut route);
+        tidy::aisles(&mut route);
         route.mouths = junction::mouths(&route);
         fine::ramps(&mut route);
+        fine::level(&mut route);
         Ok(route)
+    }
+
+    /// Makes the ground under its car parks even (`fine::level`): done as
+    /// a route is read; again where its car parks are changed.
+    pub fn level_car_parks(&mut self) {
+        fine::level(self);
+    }
+
+    /// The even ground of car park `n`, where it could be made even.
+    pub fn level_of(&self, n: usize) -> Option<fine::Plane> {
+        self.levels.get(n).copied().flatten()
     }
 
     /// The distance between two points of the line.
@@ -3115,6 +3150,53 @@ mod tests {
         // On the road itself there is nowhere to move it to.
         let on_it = square_with("", "[[50,0,4,2]]");
         assert!(on_it.trees.is_empty());
+    }
+
+    #[test]
+    fn a_car_park_is_even_and_nothing_of_the_ground_stands_over_it() {
+        // The village's, near its road; the ground under it is not.
+        let mut route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        route.car_parks = vec![vec![
+            [120.0, 12.0],
+            [160.0, 12.0],
+            [160.0, 32.0],
+            [120.0, 32.0],
+        ]];
+        let bumps = |route: &Route| {
+            // How far the ground is from straight between two points.
+            let y = |x: f32| route.grid.height(x, 22.0);
+            (1..20)
+                .map(|k| {
+                    (y(120.0 + 2.0 * k as f32) - y(120.0) - (y(160.0) - y(120.0)) * k as f32 / 20.0)
+                        .abs()
+                })
+                .fold(0.0, f32::max)
+        };
+        let before = bumps(&route);
+        route.level_car_parks();
+        let level = route.level_of(0).expect("cut fine all over it");
+        assert!(bumps(&route) < 0.01 && bumps(&route) <= before);
+        for i in 0..=80 {
+            for j in 0..=40 {
+                let (x, z) = (120.0 + i as f32 * 0.5, 12.0 + j as f32 * 0.5);
+                let over = route.grid.height(x, z) - level.at(x, z);
+                assert!(over < 0.0, "{over} at {x}, {z}");
+            }
+        }
+        // It may slope, as a whole, and gently.
+        let slope = (level.at(160.0, 22.0) - level.at(120.0, 22.0)).abs() / 40.0;
+        assert!(slope < 0.1, "{slope}");
+    }
+
+    #[test]
+    fn no_tree_stands_in_a_wash_house() {
+        let route = square_with(
+            r#""pois":[{"kind":"lavoir","x":60,"z":30},{"kind":"bench","x":90,"z":30}],"#,
+            "[[61,31,12,0],[63,30,12,0],[67,30,12,0],[90,30.5,12,0]]",
+        );
+        let stand: Vec<f32> = route.trees.iter().map(|tree| tree.0).collect();
+        assert_eq!(stand, [67.0, 90.0]);
     }
 
     #[test]

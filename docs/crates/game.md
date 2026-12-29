@@ -1357,13 +1357,25 @@ goes through it opens it; where its ground stands higher than the
 wall's foot, the wall holds it up and still stands its height above
 it), opens its gate in the middle of the side that runs along the
 nearest road, puts a cross in its
-middle and graves in rows in those near the route. `car_park.rs` paves
-the car parks, their asphalt laid on the ground as paint is (under the
-paths and tracks that cross them), and near the route paints their
-bays on both sides of their aisles, square to them (as deep as the car
-park leaves room for, 3.5 m at least), or along their sides where they
-have none, never one across another; nothing of the undergrowth grows
-in one.
+middle and graves in rows in those near the route. `pavement.rs` draws
+what a street has besides: on each side of a crossing, where there is a
+pavement and no mouth, a dropped kerb (a hole cut in the bands of the
+kerb and the pavement, `Dropped::clear`, and what fills it), its strip
+to feel and its bollards; the covers of the sewers and the grates along
+the kerbs, which nobody maps: placed by `dice`, never by a crossing.
+`car_park.rs` paves the car parks up to the pavements and the aisles
+beside them, each an even slab on ground made even for it
+(`Route::level_of`: `rustine_world`'s `fine::level`), its side straight
+down (a track stops at it, and is its aisle), and near the route paints their bays: in rows
+of three at least, along the aisles that go through (`Way::parking`) or
+backed against its sides, each with room before it to drive (`ROOM_M`)
+that no other bay takes, as deep as there is room for, 3.5 m at least. A
+short one-way street that runs along a car park is its aisle
+(`rustine_world`'s `tidy::aisles`): no pavement nor dashes. The trees
+that stand in one grow in planted islands with a kerb, those that touch
+made one, which the bays keep off; from eight bays on, the one nearest
+to a house is for the disabled, a hatched way beside it; nothing of the
+undergrowth grows in one, and nobody parks across it.
 
 `lake.rs` is life on and by the water near the road (a body of water
 of 2000 m² at least): ducks and swans (not at sea), rowing boats, and on still
@@ -1414,7 +1426,7 @@ across the mouth of a ring's piece where the route goes onto it.
 fountains, calvaries, statues, wash houses and war memorials
 (`heritage.rs`; and the houses dug into the cliffs, the BD TOPO's
 troglodytes, their front at the foot of the rock) where they stand (off the road, the ways, the houses
-and the water, as much room around them as they take, facing the road
+and the water, as much room around them as they take and clear of the trees, facing the road
 when it is near); the signs a rider reads stand on the verge beyond
 all that lies beside the road, never on a bridge, in front of the
 fences and walls (never in a garden) and clear of the trunks (never

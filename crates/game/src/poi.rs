@@ -17,7 +17,7 @@
 use std::f32::consts::PI;
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Building, Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
+use rustine_world::{Building, Cover, Houses, Line, Poi, PoiKind, Route, Tree, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::heritage;
@@ -1491,7 +1491,7 @@ pub fn place(route: &Route) -> Placed {
         {
             continue;
         }
-        let Some(spot) = by_the_road
+        let spots: Vec<Vec2> = by_the_road
             .into_iter()
             .chain(std::iter::once(p))
             .chain((1..=3 + room.ceil() as i32 * 2).flat_map(|r| {
@@ -1500,11 +1500,23 @@ pub fn place(route: &Route) -> Placed {
                     p + Vec2::new(a.cos(), a.sin()) * r as f32
                 })
             }))
-            .find(|q| {
+            .filter(|q| {
                 by_the_road == Some(*q)
                     || free(*q, room) && (poi.kind != PoiKind::Hydrant || in_front(*q))
             })
-        else {
+            .collect();
+        // What takes room stands clear of the trees too, where it can: a
+        // trunk went through a wash house's roof.
+        let clear_of_trees = |q: &&Vec2| {
+            room < 1.0
+                || !route.trees.iter().any(|tree| {
+                    let reach = room + if tree.3 == Tree::HEDGE { 1.5 } else { 0.7 };
+                    (tree.0 - q.x).abs() < reach
+                        && (tree.1 - q.y).abs() < reach
+                        && Vec2::new(tree.0, tree.1).distance(**q) < reach
+                })
+        };
+        let Some(&spot) = spots.iter().find(clear_of_trees).or(spots.first()) else {
             continue;
         };
         // Facing the road when it is near; else as the dice say.
@@ -1597,6 +1609,42 @@ mod tests {
             );
             assert!(d < FRONT_M);
         }
+    }
+
+    #[test]
+    fn a_wash_house_steps_aside_of_a_tree() {
+        let mut route = village();
+        let poi = route
+            .pois
+            .iter()
+            .find(|poi| poi.kind == PoiKind::Lavoir)
+            .expect("the village has one")
+            .clone();
+        route.pois = vec![poi.clone()];
+        // Where its basin is drawn.
+        let stands = |route: &Route| {
+            let water = rgb(0x4f6f78);
+            let of: Vec<Vec3> = place(route)
+                .still
+                .faces()
+                .filter(|(_, color)| *color == water)
+                .flat_map(|(corners, _)| corners)
+                .collect();
+            assert!(!of.is_empty());
+            let middle = of.iter().sum::<Vec3>() / of.len() as f32;
+            Vec2::new(middle.x, middle.z)
+        };
+        route.trees.clear();
+        let there = stands(&route);
+        route.trees = vec![Tree(there.x + 1.0, there.y, 12.0, Tree::BROADLEAF)];
+        route.species.clear();
+        let aside = stands(&route);
+        let tree = there + Vec2::X;
+        assert!(
+            aside.distance(tree) > room_of(PoiKind::Lavoir) + 0.4,
+            "{aside}"
+        );
+        assert!(aside.distance(there) < 12.0);
     }
 
     #[test]

@@ -1,2 +1,3 @@
 🏡 Häuser zeigen ihr Material: Stein, Ziegel, Holz, Dachziegel und Schiefer; Wege zeigen ihren Schotter. Ein Kästchen in Einstellungen › Video schaltet es ab.
-🔧 Behoben: die kleinen hellen Punkte auf dem Fahrer im Schatten.
+🚧 Parkplätze haben ihre Bäume in bepflanzten Inseln und einen Behindertenparkplatz; an Zebrastreifen senkt sich der Gehweg ab; Kanaldeckel in den Straßen.
+🔧 Behoben: holprige Parkplätze, jetzt eben; die kleinen hellen Punkte auf dem Fahrer im Schatten; der Ortsname nach einem Sprung in der Inspektion.
