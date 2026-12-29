@@ -276,7 +276,9 @@ ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
 BATHING = box(-345, 75, -305, 100)                   # a bathing place on the pond's west shore, half in its water
 BATHING_POINT = box(-277.5, 82.5, -272.5, 87.5)      # and one by its east shore, a square of 5 m around a point
 HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
-          [(0, 4.2), (120, 4.2)]]            # along the road, a step from its shoulder, and across the path
+          [(0, 4.2), (120, 4.2)],            # along the road, a step from its shoulder, and across the path
+          [(205, 240), (265, 240)]]          # under the tall trees of an avenue
+AVENUE = box(200, 235, 270, 245)
 WHEAT, MEADOW = box(-200, 120, 180, 280), box(-190, 20, -130, 110)
 VINES, VINES_FIELD = box(380, 160, 440, 220), box(380, 230, 440, 290)       # a vineyard the BD TOPO has, one the RPG has
 VILLAGE = box(-150, -130, 100, 60)
@@ -364,13 +366,14 @@ TRANSFORMER, TOWN_HALL = (-100, -30), box(-60, -16, -50, -7)          # a tower 
 
 
 def canopy(x, z):
-    """What stands on the ground at a point, metres: woods, roofs, the two lone trees; the road's bridge, a lamp
+    """What stands on the ground at a point, metres: woods, an avenue, roofs, the two lone trees; the road's bridge, a lamp
     post on it, and a barge on the river seen beside it."""
     if BRIDGE[0] < x < BRIDGE[1] and abs(z - road_z(x)) < 3.5:
         if abs(x - BARGE) < 1: return 3.0
         return deck(x) - ground(x, z) + (6.0 if abs(x - LAMP[0]) < 1 and abs(z - LAMP[1]) < 1 else 0.0)
     for ring in (WOOD, CONIFERS):
         if within(ring, x, z): return 12.0 + 3.0 * math.sin(x / 7) * math.cos(z / 9)
+    if within(AVENUE, x, z): return 14.0
     if within(POPLARS, x, z): return 20.0 + 2.0 * math.cos((x - 303.5) / 7 * 2 * math.pi) * math.cos((z - 63.5) / 7 * 2 * math.pi)
     for ring, _, _, height in BUILDINGS:
         if within(ring, x, z): return height

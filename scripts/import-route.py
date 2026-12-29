@@ -2879,6 +2879,36 @@ def clear_of_trees(x, z):
     if k >= 0 and bridge_at[k] is not None: return d > HALF[surface[k]] + DECK_BEYOND + 1.5      # the deck, and its parapet
     return k < 0 or d > HALF[surface[k]] + 1.2
 trees = [t for t in trees if clear_of_trees(t[0], t[1])]
+# A hedge knows nothing of the trees that grow in it: the surface model says their tops, and a "bush" of 14 m stood under
+# the planes of an avenue. A hedge too tall to be one is a row of trees, where none stands already; a bush taller than
+# undergrowth goes where it is under a tree or against its leaves. The game does the same as it reads a route
+# (crates/world, tidy.rs, `bushes`), a few centimetres less strictly.
+HEDGE_MOST, UNDERGROWTH = 5.0, 3.0
+def crown_of(height, kind):
+    """How far around its middle a tree's leaves go, about as the game draws them."""
+    if kind == HEDGE: return min(max(0.45 * height, 1.2), 3.2)
+    if kind == FRUIT_TREE: return 1.7
+    if kind == OLIVE_TREE: return 0.5 * height
+    if kind == PINE: return min(max(0.42 * height, 2.2), 5.5)
+    if kind == CONIFER: return min(max(0.2 * height, 1.6), 4.5)
+    return min(max(0.3 * height, 2.0), 6.5)
+def bushes_and_trees(trees):
+    crowns = Hash(25.0)
+    def clear(x, z, own): return not any(math.dist((x, z), (ox, oz)) < leaves + own + 0.05 for ox, oz, leaves in crowns.near(x, z))
+    for x, z, h, kind in trees:
+        if kind != HEDGE: crowns.add(x, z, (x, z, crown_of(h, kind)))
+    stand = []
+    for x, z, h, kind in trees:
+        if kind == HEDGE and h > HEDGE_MOST:
+            kind = BROADLEAF
+            leaves = crown_of(h, kind)
+            if not clear(x, z, leaves * 0.5): continue
+            crowns.add(x, z, (x, z, leaves))
+        stand.append((x, z, h, kind))
+    return [t for t in stand if t[3] != HEDGE or t[2] <= UNDERGROWTH or clear(t[0], t[1], crown_of(t[2], HEDGE))]
+before = len(trees)
+trees = bushes_and_trees(trees)
+print(f"hedges: {before - len(trees)} bushes left out under trees or against them")
 if len(trees) > TREES:
     # A long route through woods and groves has more trees than a game can draw: all of the first rows along
     # the road, and of the others as many as there is room for.
@@ -3456,7 +3486,7 @@ for x, z, h, kind in trees:
     else: standing.append((x, z, h, kind))
 print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water, "
       f"{in_houses} in a house, {by_pools} in a pool or a wall; {len(standing)} stand")
-trees = standing
+trees = bushes_and_trees(standing)                     # again: some were moved back, and the cemeteries have theirs
 
 # The species of each tree in a wood the forests' maps name, drawn by its position among the wood's shares: a
 # conifer of a wood of conifers whatever the dice said where it was mixed, and the other way round. Hedges,

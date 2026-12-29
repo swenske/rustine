@@ -12,8 +12,12 @@
 //! keep off the ways", "no tree at a tunnel's mouth"), which is a few
 //! centimetres stricter: nothing is taken from a file it made. And the
 //! decks of the other roads' bridges rest on the ground at their ends.
+//!
+//! Nor does a hedge know of the trees that grow in it: the surface model
+//! says their tops where the hedge is, and files held "bushes" of 14 m
+//! under the planes of an avenue (`bushes`).
 
-use crate::near::{Houses, Line, Rails, Ways};
+use crate::near::{Houses, Line, Near, Rails, Ways};
 use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
 
 /// Raises the ends of the other roads' bridges (a way with heights) to
@@ -130,4 +134,63 @@ pub(crate) fn trees(route: &mut Route) {
     }
     route.trees = kept;
     route.species = species;
+    bushes(route);
+}
+
+/// The tallest a hedge is, metres: what the file has taller is a row of
+/// trees, the surface model having said their tops.
+const HEDGE_MOST_M: f32 = 5.0;
+/// Up to here a bush is undergrowth, and may grow under a tree.
+const UNDERGROWTH_M: f32 = 3.0;
+
+/// How far around its middle a tree's leaves go, about as the game draws
+/// them.
+fn crown(tree: &Tree) -> f32 {
+    let height = tree.2;
+    match tree.3 {
+        Tree::HEDGE => (0.45 * height).clamp(1.2, 3.2),
+        Tree::ORCHARD => 1.7,
+        Tree::OLIVE => 0.5 * height,
+        Tree::PINE => (0.42 * height).clamp(2.2, 5.5),
+        Tree::CONIFER => (0.2 * height).clamp(1.6, 4.5),
+        _ => (0.3 * height).clamp(2.0, 6.5),
+    }
+}
+
+/// Makes of the hedges too tall to be one a row of trees, where no tree
+/// stands already, and takes out the tall bushes under a tree or against
+/// its leaves. The importer does the same (`bushes_and_trees`).
+fn bushes(route: &mut Route) {
+    let mut standing = Near::new();
+    for tree in route.trees.iter().filter(|tree| tree.3 != Tree::HEDGE) {
+        standing.add(tree.0, tree.1, (tree.0, tree.1, crown(tree)));
+    }
+    let clear = |standing: &Near<(f32, f32, f32)>, tree: &Tree, own: f32| {
+        !standing
+            .around(tree.0, tree.1)
+            .any(|(x, z, leaves)| (x - tree.0).hypot(z - tree.1) < leaves + own)
+    };
+    let mut stays = vec![true; route.trees.len()];
+    for (tree, stays) in route.trees.iter_mut().zip(&mut stays) {
+        if tree.3 == Tree::HEDGE && tree.2 > HEDGE_MOST_M {
+            tree.3 = Tree::BROADLEAF;
+            let leaves = crown(tree);
+            // The crowns of a row meet.
+            *stays = clear(&standing, tree, leaves * 0.5);
+            if *stays {
+                standing.add(tree.0, tree.1, (tree.0, tree.1, leaves));
+            }
+        }
+    }
+    for (tree, stays) in route.trees.iter().zip(&mut stays) {
+        if tree.3 == Tree::HEDGE && tree.2 > UNDERGROWTH_M {
+            *stays = clear(&standing, tree, crown(tree));
+        }
+    }
+    if route.species.len() == stays.len() {
+        let mut each = stays.iter();
+        route.species.retain(|_| *each.next().unwrap());
+    }
+    let mut each = stays.iter();
+    route.trees.retain(|_| *each.next().unwrap());
 }

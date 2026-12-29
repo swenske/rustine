@@ -3118,6 +3118,30 @@ mod tests {
     }
 
     #[test]
+    fn no_tall_bush_stands_under_a_tree_nor_against_it() {
+        // An avenue: a tree 20 m tall (its leaves 6 m around it), "hedges"
+        // as tall as the surface model says the trees are, a true hedge
+        // against the tree and one away from it, and undergrowth.
+        let route = square_with(
+            r#""tree_species":[4,0,0,0,0,0,0],"#,
+            "[[60,20,20,0],[63,20,14,2],[80,20,14,2],[84,20,14,2],[60,27,4,2],[60,32,4,2],[61,21,2,2]]",
+        );
+        let stand: Vec<(f32, f32, u8)> = route.trees.iter().map(|t| (t.0, t.1, t.3)).collect();
+        assert_eq!(
+            stand,
+            [
+                (60.0, 20.0, Tree::BROADLEAF),
+                // What was too tall for a hedge is a tree, one for a crown.
+                (80.0, 20.0, Tree::BROADLEAF),
+                (60.0, 32.0, Tree::HEDGE),
+                (61.0, 21.0, Tree::HEDGE),
+            ]
+        );
+        assert_eq!(route.species.len(), 4);
+        assert_eq!(route.species_of(0), Species::Poplar);
+    }
+
+    #[test]
     fn a_file_the_importer_made_loses_no_tree() {
         // The importer applies the same rule, a few centimetres stricter:
         // the routes it makes of the village of its tests (and of the one

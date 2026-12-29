@@ -218,6 +218,22 @@ class TheImporter(unittest.TestCase):
             self.assertGreaterEqual(off(line, x, z), ROAD_HALF + 0.3 + foot, f"the bush at {x}, {z} hangs over the road")
         self.assertRegex(self.log, r"trees: [1-9]\d* moved back from the road")
 
+    def test_no_tall_bush_stands_under_a_tree(self):
+        # The surface model says the avenue's tops where its hedge is: no bush of 14 m, a row of trees instead, a
+        # crown apart; and no tall bush anywhere against the leaves of a tree.
+        trees = self.route["trees"]
+        avenue = [tree for tree in trees if village.within(village.AVENUE, tree[0], tree[1])]
+        self.assertGreater(len(avenue), 4)
+        self.assertEqual({tree[3] for tree in avenue}, {BROADLEAF})
+        self.assertRegex(self.log, r"hedges: [1-9]\d* bushes left out")
+        leaves = lambda height: min(max(0.3 * height, 2.0), 6.5)
+        for x, z, height, kind in trees:
+            if kind != HEDGE: continue
+            self.assertLessEqual(height, 5.0)
+            if height <= 3.0: continue
+            for ox, oz, tall, other in trees:
+                if other == BROADLEAF: self.assertGreater(math.dist((x, z), (ox, oz)), leaves(tall) + 1.2)
+
     def test_a_route_says_what_kind_of_road_it_is(self):
         # The village's road as the data describe it: two lanes and six metres in the country, the street of the
         # village (five metres), then a single lane of 3.5 m. The piece of fifteen metres between the first two

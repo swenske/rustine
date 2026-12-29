@@ -1,1 +1,2 @@
-Behoben: Die Fernbedienung des Companion bleibt verbunden und zeigt die Fahrt live, samt Gang; ein Foto hält das Spiel nicht mehr an.
+Keine großen rautenförmigen Büsche mehr unter den Bäumen: Alleen und hohe Hecken sind richtige Baumreihen.
+Behoben: die Seitenfenster der Autos.

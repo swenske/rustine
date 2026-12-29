@@ -258,7 +258,11 @@ saw (its height of what stands on the ground, a metre a pixel, in
 squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
 least, never on a roof, a deck, a pylon nor a steeple; hedges keep
 their bushes and orchards their fruit trees, and where it has not
-flown the trees are as they were; and where the road runs below the
+flown the trees are as they were (a hedge over 5 m tall is a row of
+trees, a crown apart, where none stands already, and a bush over 3 m
+is left out under a tree or against its leaves: the surface model
+says the trees' tops where a hedge runs under them; `bushes_and_trees`,
+and `tidy.rs`'s `bushes` for the files made before); and where the road runs below the
 ground beside it (a sunken lane, a road cut into a hillside: the
 LiDAR's ground, `lidar/mnt-…`, a metre or more above the road a few
 metres beyond its shoulder, 30 m on at least), that side of the grid

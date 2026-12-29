@@ -1,1 +1,2 @@
-Fixed: the companion's remote stays connected and follows the ride live, gear included; a photo no longer freezes the game.
+No more tall diamond-shaped bushes under the trees: avenues and tall hedges are proper rows of trees.
+Fixed: the side windows of cars.
