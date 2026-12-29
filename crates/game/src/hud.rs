@@ -602,6 +602,10 @@ fn profile(route: &Route, session: &RideSession, others: &[&Other]) -> Profile {
     }
 }
 
+/// Further than this from a frame to the next is a jump (the inspection, a
+/// start by a friend along the road), not riding.
+const JUMP_M: f64 = 60.0;
+
 /// The places a ride enters, as road signs: each named for a while.
 #[derive(Debug, Clone, Default)]
 pub struct Signs {
@@ -613,6 +617,12 @@ impl Signs {
     /// The rider now at `now_m` along the road, `dt` seconds later.
     pub fn ride_on(&mut self, route: Option<&Route>, now_m: f64, dt: f32) {
         let from = std::mem::replace(&mut self.before, now_m);
+        // After a jump, the sign just passed, if there is one: none of
+        // those jumped over.
+        if (now_m - from).abs() > JUMP_M {
+            self.entered = None;
+        }
+        let from = from.max(now_m - JUMP_M);
         let Some(route) = route else {
             return;
         };
@@ -890,6 +900,28 @@ mod tests {
 
     fn names(figures: &[Figure]) -> Vec<&str> {
         figures.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_jump_names_none_of_the_places_it_passes() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let length = f64::from(route.length);
+        // Where a sign stands, to the metre.
+        let sign = (1..length as u32)
+            .map(f64::from)
+            .find(|at| route.sign_between(at - 1.0, *at).is_some())
+            .expect("a place with a sign");
+        let mut signs = Signs::default();
+        signs.ride_on(Some(&route), (sign - 0.5).max(0.0), 0.1);
+        signs.ride_on(Some(&route), sign + 0.5, 0.1);
+        assert!(signs.shown().is_some(), "ridden past");
+        // Far beyond it, from its start.
+        let far = sign + 2.0 * JUMP_M;
+        assert!(route.sign_between(sign + 1.0, far).is_none() && far < length);
+        let mut signs = Signs::default();
+        signs.ride_on(Some(&route), far, 0.1);
+        assert_eq!(signs.shown(), None);
     }
 
     #[test]
