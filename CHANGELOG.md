@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.103.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.2...v0.103.0) (2026-12-29)
+
+### Features
+
+* car parks as they are, and pavements that come down to crossings ([936c296](https://gitlab.sw-servers.net/swenske/rustine/commit/936c296e59a2bcd19f7458de253f8d522c26ef2d)), references [#34](https://gitlab.sw-servers.net/swenske/rustine/issues/34) [#35](https://gitlab.sw-servers.net/swenske/rustine/issues/35)
+* walls, roofs and tracks show what they are made of ([bf86296](https://gitlab.sw-servers.net/swenske/rustine/commit/bf862965cf938e23605887713622bfe6fa82469e))
+
+### Bug Fixes
+
+* a jump along a route names none of the places it passes ([1b0d085](https://gitlab.sw-servers.net/swenske/rustine/commit/1b0d085f1e4618566fa910bfdcffaafa48fceca1))
+* **deps:** update rust crate glam to v0.34.4 ([f1f87e4](https://gitlab.sw-servers.net/swenske/rustine/commit/f1f87e49902cbb16aa1e29a2657ab4bf1be89448))
+* **deps:** update rust crate keyring-core to v1.1.1 ([ee9cc4e](https://gitlab.sw-servers.net/swenske/rustine/commit/ee9cc4e3144bac2a6316140a3004a4d5508feeff))
+* **deps:** update rust crate ureq to v3.6.1 ([a787d4d](https://gitlab.sw-servers.net/swenske/rustine/commit/a787d4deceefd38193871bd8f30f2c526f26c6b8))
+* **deps:** update rust crate uuid to v1.30.0 ([3caad41](https://gitlab.sw-servers.net/swenske/rustine/commit/3caad41d047c68c827672df66dd72b5382fd2431))
+* **deps:** update rust crate zbus to v5.19.1 [security] ([71605ca](https://gitlab.sw-servers.net/swenske/rustine/commit/71605ca0315d49aa5585e67085193002dbe5c712))
+
 ## [0.102.2](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.1...v0.102.2) (2026-12-29)
 
 ### Bug Fixes
