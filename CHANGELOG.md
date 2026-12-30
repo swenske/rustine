@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.106.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.105.0...v0.106.0) (2026-12-30)
+
+### Features
+
+* the signs of the highway code, and the way to the next village ([2e7b6f2](https://gitlab.sw-servers.net/swenske/rustine/commit/2e7b6f2cfe351ff3a4009dd5ea18e2063c8d6c04))
+
 ## [0.105.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.104.0...v0.105.0) (2026-12-30)
 
 ### Features
