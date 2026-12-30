@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.104.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.103.1...v0.104.0) (2026-12-30)
+
+### Features
+
+* shops with real windows, and what hangs on a house ([ba2400b](https://gitlab.sw-servers.net/swenske/rustine/commit/ba2400b5b5832c1ef506ca68e4cb736d56a1ec1a))
+
+### Bug Fixes
+
+* canal bridge, smooth railways, clean pavements, doors in barns ([ef032d9](https://gitlab.sw-servers.net/swenske/rustine/commit/ef032d91867e810de598255728146b5fa432eafa)), references [#37](https://gitlab.sw-servers.net/swenske/rustine/issues/37) [#43](https://gitlab.sw-servers.net/swenske/rustine/issues/43)
+* **deps:** update ksni to 0.4 and zbus to 6 ([fa9ef99](https://gitlab.sw-servers.net/swenske/rustine/commit/fa9ef99f4794561758e48c81df856d6692034f4c))
+* **deps:** update rust crate flate2 to v1.2.0 ([1c95060](https://gitlab.sw-servers.net/swenske/rustine/commit/1c95060b1303608407b40039e8ee8a0edaab4cc3))
+* **deps:** update rust docker tag to v1.101.0 ([fafddca](https://gitlab.sw-servers.net/swenske/rustine/commit/fafddca16f4535e7c022c0fa15810799631089ac))
+
 ## [0.103.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.103.0...v0.103.1) (2026-12-30)
 
 ### Bug Fixes
