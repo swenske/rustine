@@ -1,3 +1,1 @@
-🚦 Signs along the roads: bends, crossings, humps, stops, give ways, no entry.
-🚦 Speed limits, traffic lights and schools, where they really are.
-🚦 At junctions, the way to the next village and how far it is.
+🛠️ A new API key says how many riders are out right now, to show it at home or in your tools.

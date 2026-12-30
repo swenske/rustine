@@ -254,6 +254,7 @@ pub fn router() -> Router<AppState> {
             post(proposals::propose).layer(DefaultBodyLimit::max(proposals::MAX_BODY_BYTES)),
         )
         .route("/routes/proposals/mine", get(proposals::mine))
+        .route("/admin/riding", get(social::riding_count))
         .route("/admin/proposals", get(proposals::list))
         .route("/admin/proposals/{id}/gpx", get(proposals::gpx))
         .route("/admin/proposals/{id}/decline", post(proposals::decline))

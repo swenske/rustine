@@ -13,15 +13,15 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::social::{
-    Accepting, Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices,
-    RiderCard, RidingNow, SEARCH_MIN_CHARS,
+    Accepting, Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, Rider,
+    RiderCard, RidingCount, RidingNow, SEARCH_MIN_CHARS,
 };
 use serde::Deserialize;
 
 use super::clean;
 use crate::db::{self, Told};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::Auth;
+use crate::extract::{Auth, RidingReader};
 use crate::state::AppState;
 
 /// As many riders as one follows, or asks to.
@@ -84,12 +84,17 @@ pub async fn circle(State(state): State<AppState>, auth: Auth) -> ApiResult<Json
 pub async fn riding(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<RidingNow>>> {
     state.limit("riding", &auth.user.username, 1800, 3600)?;
     let following = db::circle(&state.db(), auth.user.id)?.following;
+    Ok(Json(riding_among(&state, &following)))
+}
+
+/// Those of `known` who ride now and said where.
+fn riding_among(state: &AppState, known: &[Rider]) -> Vec<RidingNow> {
     let mut riding: Vec<RidingNow> = state
         .room()
         .riding()
         .into_iter()
         .filter_map(|(username, room, said)| {
-            let rider = following.iter().find(|r| r.username == username)?;
+            let rider = known.iter().find(|r| r.username == username)?;
             Some(RidingNow {
                 rider: rider.clone(),
                 room,
@@ -99,7 +104,28 @@ pub async fn riding(State(state): State<AppState>, auth: Auth) -> ApiResult<Json
         })
         .collect();
     riding.sort_by(|a, b| a.rider.username.cmp(&b.rider.username));
-    Ok(Json(riding))
+    riding
+}
+
+/// How many ride now, for an administrator or a key of theirs: a count,
+/// and by their names only the administrator and whom they follow, as
+/// [`riding`] tells them. Being an administrator shows nobody more.
+pub async fn riding_count(
+    State(state): State<AppState>,
+    RidingReader(admin): RidingReader,
+) -> ApiResult<Json<RidingCount>> {
+    let known = {
+        let conn = state.db();
+        let mut known = db::circle(&conn, admin.id)?.following;
+        known.extend(db::rider_card(&conn, &admin.username)?.map(|card| card.rider));
+        known
+    };
+    let rooms = state.room().rooms();
+    Ok(Json(RidingCount {
+        riders: rooms.iter().map(|room| room.riders).sum(),
+        virtual_riders: rooms.iter().map(|room| room.virtual_riders).sum(),
+        known: riding_among(&state, &known),
+    }))
 }
 
 #[derive(Deserialize)]

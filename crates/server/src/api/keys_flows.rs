@@ -7,9 +7,11 @@ use rustine_net::api::ErrorCode;
 use rustine_net::feedback::Report;
 use rustine_net::keys::{ApiKey, KEY_PREFIX, MadeKey, Scope};
 use rustine_net::security::{Event, EventKind};
+use rustine_net::social::RidingCount;
 use serde_json::json;
 
-use super::flows::{code, open_server};
+use super::flows::{code, heard, open_server, ride_on, say};
+use super::push_flows::follow;
 use crate::testutil::parse;
 
 #[tokio::test]
@@ -184,4 +186,60 @@ async fn a_key_is_worth_what_its_maker_is() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(code(err), Some(ErrorCode::InvalidKey));
+}
+
+#[tokio::test]
+async fn a_key_counts_who_rides_and_names_only_those_its_maker_follows() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    follow(&server, &admin, &lea).await;
+    let mut keys = Vec::new();
+    for scope in ["riding", "feedback"] {
+        let ask = json!({ "name": scope, "scope": scope });
+        let (status, made) = server
+            .call("POST", "/admin/keys", Some(&admin.token), Some(ask))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        keys.push(parse::<MadeKey>(made).api_key);
+    }
+    let key = Some(keys[0].as_str());
+    let (status, nobody) = server.call("GET", "/admin/riding", key, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let nobody: RidingCount = parse(nobody);
+    assert_eq!((nobody.riders, nobody.known.len()), (0, 0));
+
+    // Léa, whom the administrator follows, and Tom, whom they do not.
+    let addr = server.listen().await;
+    let mut sockets = Vec::new();
+    for rider in [&lea, &tom] {
+        let bearer = format!("Bearer {}", rider.token);
+        let mut socket = ride_on(addr, "", &[("authorization", &bearer)])
+            .await
+            .unwrap();
+        heard(&mut socket, |_| true).await;
+        say(&mut socket, 420.0).await;
+        sockets.push(socket);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let (_, riding) = server.call("GET", "/admin/riding", key, None).await;
+    let riding: RidingCount = parse(riding);
+    assert_eq!(riding.riders, 2);
+    assert_eq!(riding.known.len(), 1);
+    assert_eq!(riding.known[0].rider.username, "lea");
+
+    // That key opens nothing else, and no other key nor a player this.
+    for path in ["/admin/feedback", "/admin/proposals", "/social/riding"] {
+        let (status, _) = server.call("GET", path, key, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let (status, _) = server
+        .call("GET", "/admin/riding", Some(&keys[1]), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call("GET", "/admin/riding", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }

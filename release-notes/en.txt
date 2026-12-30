@@ -1,2 +1,1 @@
-Signs along the roads: bends, stops, speed limits, crossings, schools.
-At junctions, the way to the next village and how far it is.
+For administrators: an API key to show elsewhere how many riders are out.

@@ -185,6 +185,19 @@ impl FromRequestParts<AppState> for ProposalReader {
     }
 }
 
+/// An administrator, by their session or by an API key they made that may
+/// read how many ride now (`Scope::Riding`).
+pub struct RidingReader(pub User);
+
+impl FromRequestParts<AppState> for RidingReader {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let scope = rustine_net::keys::Scope::Riding;
+        Ok(Self(admin_or_key(parts, state, scope).await?))
+    }
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?

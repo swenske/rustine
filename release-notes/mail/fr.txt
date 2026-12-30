@@ -1,3 +1,1 @@
-🚦 Des panneaux le long des routes : virages, passages piétons, ralentisseurs, stops, cédez-le-passage, sens interdits.
-🚦 Limitations de vitesse, feux et écoles, là où ils sont vraiment.
-🚦 Aux carrefours, la direction et la distance du prochain village.
+🛠️ Une nouvelle clé d'API dit combien de cyclistes roulent en ce moment, pour l'afficher chez toi ou dans tes outils.

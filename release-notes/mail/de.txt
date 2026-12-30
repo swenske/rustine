@@ -1,3 +1,1 @@
-🚦 Schilder an den Straßen: Kurven, Zebrastreifen, Schwellen, Stopp, Vorfahrt achten, Einfahrt verboten.
-🚦 Tempolimits, Ampeln und Schulen, wo sie wirklich sind.
-🚦 An Kreuzungen Richtung und Entfernung des nächsten Dorfs.
+🛠️ Ein neuer API-Schlüssel sagt, wie viele gerade fahren, zum Anzeigen zu Hause oder in deinen Tools.

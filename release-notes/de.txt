@@ -1,2 +1,1 @@
-Schilder an den Straßen: Kurven, Stopp, Tempolimits, Zebrastreifen, Schulen.
-An Kreuzungen Richtung und Entfernung des nächsten Dorfs.
+Für Administratoren: ein API-Schlüssel, um anderswo zu zeigen, wie viele gerade fahren.

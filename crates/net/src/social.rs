@@ -144,6 +144,20 @@ pub struct RidingNow {
     pub speed_mps: f32,
 }
 
+/// How many ride now, for an administrator or their tool (`GET
+/// /admin/riding`, `crate::keys::Scope::Riding`): everybody is counted,
+/// nobody is named but those the administrator sees riding anyway,
+/// themselves and whom they follow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RidingCount {
+    pub riders: u32,
+    /// The virtual riders the server adds to them.
+    #[serde(default)]
+    pub virtual_riders: u32,
+    #[serde(default)]
+    pub known: Vec<RidingNow>,
+}
+
 /// A ride of someone followed, as their followers see it: what it adds up
 /// to, not its seconds nor where it went.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

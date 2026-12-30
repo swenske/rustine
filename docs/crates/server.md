@@ -146,7 +146,9 @@ anyone is in.
 shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
 read and answer the reports, `extract::FeedbackReader`;
 `Scope::Proposals`: list the proposed tracks and download them, never
-publish nor decline one, `extract::ProposalReader`), worth what their
+publish nor decline one, `extract::ProposalReader`; `Scope::Riding`: how
+many ride now and, of their names, those its maker sees riding anyway,
+`social::riding_count`, `extract::RidingReader`), worth what their
 maker is.
 
 What waits for the administrators is counted for them, and nothing
