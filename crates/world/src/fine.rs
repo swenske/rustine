@@ -636,6 +636,56 @@ pub(crate) fn ramps(route: &mut Route) {
     route.grid.fine = Some(fine);
 }
 
+/// Raises the ground of a grid within `area` (`[x0, z0, x1, z1]`) to
+/// `floor` where that says a height over it: its nodes, and those of its
+/// cells cut finer.
+pub(crate) fn raise(grid: &mut Grid, area: [f32; 4], floor: &dyn Fn(f32, f32) -> Option<f32>) {
+    let mut fine = grid.fine.take();
+    let cells = |from: f32, to: f32, corner: f32, count: usize| {
+        let at = |v: f32| ((v - corner) / grid.cell).floor().clamp(0.0, count as f32);
+        at(from) as usize..at(to) as usize + 1
+    };
+    let (across, down) = (
+        cells(area[0], area[2], grid.x0, grid.nx),
+        cells(area[1], area[3], grid.z0, grid.nz),
+    );
+    if let Some(fine) = &mut fine {
+        for j in down.clone().filter(|j| *j < grid.nz) {
+            for i in across.clone().filter(|i| *i < grid.nx) {
+                let s = fine.steps(grid, i, j);
+                for b in 0..=s {
+                    for a in 0..=s {
+                        if s == 0 {
+                            continue;
+                        }
+                        let (x, z) = position(grid, i, j, s, a, b);
+                        if let Some(level) = floor(x, z) {
+                            let at = fine.at[j * grid.nx + i] as usize + b * (s + 1) + a;
+                            fine.heights[at] = fine.heights[at].max(level);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for j in down.filter(|j| *j <= grid.nz) {
+        for i in across.clone().filter(|i| *i <= grid.nx) {
+            let (x, z) = (
+                grid.x0 + i as f32 * grid.cell,
+                grid.z0 + j as f32 * grid.cell,
+            );
+            if let Some(level) = floor(x, z) {
+                let at = j * (grid.nx + 1) + i;
+                grid.heights[at] = grid.heights[at].max(level);
+            }
+        }
+    }
+    if let Some(fine) = &mut fine {
+        fine.seal(grid);
+    }
+    grid.fine = fine;
+}
+
 /// Even ground: its height at a point, `x` east and `z` south. It may
 /// slope, as a whole: it has no bump nor hollow.
 #[derive(Debug, Clone, Copy, PartialEq)]

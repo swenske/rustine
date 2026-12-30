@@ -12,6 +12,7 @@
 use base64::Engine;
 use serde::Deserialize;
 
+mod aqueduct;
 pub mod corridor;
 pub mod fine;
 pub mod gpx;
@@ -21,6 +22,7 @@ mod near;
 mod rounded;
 mod tidy;
 
+pub use aqueduct::{Aqueduct, Path as AqueductPath};
 pub use junction::Mouth;
 pub use near::{Houses, Line, Near, Rails, Ways, to_segment};
 
@@ -1564,6 +1566,9 @@ pub struct Route {
     pub markings: Vec<Marking>,
     /// The roundabouts near the road.
     pub roundabouts: Vec<Roundabout>,
+    /// The canals carried over a valley the route goes along or near
+    /// (found as the route is read, `aqueduct.rs`).
+    pub aqueducts: Vec<Aqueduct>,
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
@@ -1946,6 +1951,7 @@ impl Route {
                     width,
                 })
                 .collect(),
+            aqueducts: Vec::new(),
             railed: Vec::new(),
             worked: Vec::new(),
             levels: Vec::new(),
@@ -1959,6 +1965,7 @@ impl Route {
         junction::tidy(&mut route);
         rounded::round(&mut route);
         tidy::decks(&mut route);
+        aqueduct::aqueducts(&mut route);
         tidy::trees(&mut route);
         tidy::aisles(&mut route);
         route.mouths = junction::mouths(&route);

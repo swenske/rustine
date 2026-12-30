@@ -5,6 +5,7 @@
 //! the engine's and its state into a picture.
 
 pub mod api;
+pub mod aqueduct;
 pub mod args;
 pub mod autostart;
 pub mod away;
@@ -56,6 +57,7 @@ pub mod nav;
 pub mod news;
 pub mod night;
 pub mod opacity;
+mod outbuilding;
 pub mod overview;
 pub mod painted;
 pub mod passing;

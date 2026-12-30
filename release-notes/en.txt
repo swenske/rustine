@@ -1,1 +1,3 @@
-Fixed: car parks are level with the road; some lay over it.
+Railways no longer have bumps, and a canal crosses a valley on its bridge.
+Pavements meet cleanly at junctions; barns and garages have doors at last.
+Fixed: power lines across windows, a sign in the water.

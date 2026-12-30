@@ -311,12 +311,30 @@ pub fn plain(text: &str) -> String {
     out
 }
 
+/// How far from a gantry a wire passes, over it or beside it, metres.
+const WIRE_CLEARS_M: f32 = 0.8;
+
+/// Whether a piece of wire comes through a gantry from `left` to `right`,
+/// lower than `top`.
+fn goes_through([a, b]: [Vec3; 2], left: Vec2, right: Vec2, top: f32) -> bool {
+    let along = (right - left).normalize_or(Vec2::X);
+    let long = left.distance(right);
+    (0..=16).any(|k| {
+        let p = a.lerp(b, k as f32 / 16.0);
+        let d = Vec2::new(p.x, p.z) - left;
+        p.y < top
+            && (-WIRE_CLEARS_M..=long + WIRE_CLEARS_M).contains(&d.dot(along))
+            && d.perp_dot(along).abs() < WIRE_CLEARS_M
+    })
+}
+
 impl LapBoard {
     /// A loop's: a few metres after its start, over the road, its posts
     /// beyond what lies beside it (its shoulder, pavement, parking) on
     /// both sides, facing the rider who comes; a little further where
     /// that ground is taken (a house, a way that opens there, water, a
-    /// tree, a railway, a bridge). In a street lined with houses, its
+    /// tree, a railway, a bridge) or a wire hangs across it. In a street
+    /// lined with houses, its
     /// posts stand on the edge of the pavements. None for a road with
     /// ends, or where no room is found.
     pub fn of_route(route: &Route) -> Option<Self> {
@@ -328,6 +346,13 @@ impl LapBoard {
         let houses = Houses::of(&route.buildings);
         let first = (AFTER_M / step) as usize;
         let last = (((AFTER_M + FURTHER_M) / step) as usize).min(route.line.len() - 2);
+        // The wires over that stretch of the road.
+        let middle = route.line[(first + last) / 2];
+        let wires = crate::power::wires_near(
+            route,
+            Vec2::new(middle[0], middle[1]),
+            FURTHER_M / 2.0 + 30.0,
+        );
         let mouth_near = |k: usize| {
             let reach = (6.0 / step).ceil() as usize;
             (k.saturating_sub(reach)..=k + reach)
@@ -388,6 +413,15 @@ impl LapBoard {
                     return None;
                 }
             };
+            // No wire through it, from post to post.
+            let (left, right) = (post(out, -1.0), post(out, 1.0));
+            let top = p[2] + BEAM_M + BANNER_M + WIRE_CLEARS_M;
+            if wires
+                .iter()
+                .any(|wire| goes_through(*wire, left, right, top))
+            {
+                return None;
+            }
             let foot = |side: f32| {
                 let at = post(out, side);
                 route.grid.height(at.x, at.y).max(p[2] - 2.0) - p[2]
@@ -673,6 +707,18 @@ mod tests {
         assert!(board.dots("Tour 2").triangle_count() > 0);
         assert!(board.banner().0.y > BEAM_M);
         assert!(LapBoard::velodrome().mesh().triangle_count() > 0);
+        // A wire across the road where it stands, lower than its top: it
+        // goes on to where none comes through it.
+        let at = Vec2::new(board.foot.x, board.foot.z);
+        let across = right_of(heading_at(&route, k)) * 12.0;
+        let mut wired = route.clone();
+        wired.power = vec![rustine_world::PowerLine {
+            kind: rustine_world::PowerKind::Low,
+            points: vec![(at - across).into(), (at + across).into()],
+            walls: vec![],
+        }];
+        let moved = LapBoard::of_route(&wired).unwrap();
+        assert!(moved.foot.distance(board.foot) > 2.0 * WIRE_CLEARS_M);
         // The velodrome's says them with lights too, under its banner, all
         // of them on its panel.
         let board = LapBoard::velodrome();

@@ -1,1 +1,5 @@
-🔧 Fixed: car parks are level with the road; some lay over it.
+🏡 Barns and garages have doors and windows.
+🌊 A canal crosses the valley on a stone bridge, with its towpaths.
+🚧 Pavements meet cleanly at junctions; cycle lanes no longer have any.
+🗺️ Railways run smoothly, without bumps.
+🔧 Fixed: power lines run under the eaves, no longer across windows or through the gantry; a river's sign out of the water.

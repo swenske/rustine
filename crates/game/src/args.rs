@@ -153,6 +153,17 @@ pub struct Args {
     /// other ways meet it.
     #[arg(long, hide = true)]
     pub above: bool,
+    /// Look from a point at another, as a player's report says where its
+    /// picture was taken (`eye`, then `target`): X,Y,Z,X,Y,Z. The rider
+    /// goes on along the road (`--at`).
+    #[arg(
+        long,
+        hide = true,
+        value_delimiter = ',',
+        num_args = 6,
+        allow_negative_numbers = true
+    )]
+    pub look: Vec<f32>,
     /// On the velodrome, look at the ride from the stand, at the big
     /// screen across the track: to see what it shows.
     #[arg(long, hide = true)]

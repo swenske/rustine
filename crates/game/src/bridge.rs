@@ -87,7 +87,7 @@ pub fn bridges(route: &Route) -> FlatMesh {
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
         let roads: Vec<f32> = at.iter().map(|&k| route.half_width_at(k)).collect();
         if bridge.style == BridgeStyle::Arches {
-            arches(&mut m, route, &points, &across, &inner);
+            arches(&mut m, route, &points, &across, &inner, &Vaults::ROAD);
             let outer: Vec<f32> = inner.iter().map(|w| w + MASONRY_PARAPET_M).collect();
             ends(
                 &mut m,
@@ -388,7 +388,7 @@ pub fn piers_of(route: &Route) -> Vec<Pier> {
             .collect();
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
         if bridge.style == BridgeStyle::Arches {
-            out.extend(Masonry::of(route, &points, &across, &inner).piers());
+            out.extend(Masonry::of(route, &points, &across, &inner, &Vaults::ROAD).piers());
             continue;
         }
         let span = route.step() * (at.len() - 1) as f32;
@@ -424,6 +424,21 @@ struct Masonry {
     feet: Vec<f32>,
 }
 
+/// What the arches of a masonry bridge make room for: how far under its
+/// deck their top is, and where along it a pier may stand.
+pub struct Vaults<'a> {
+    pub crown_m: f32,
+    pub free: &'a dyn Fn(f32) -> bool,
+}
+
+impl Vaults<'static> {
+    /// A road's bridge: its piers evenly apart.
+    const ROAD: Self = Self {
+        crown_m: CROWN_M,
+        free: &|_| true,
+    };
+}
+
 /// An arch of a masonry bridge: where it springs from and to, along, how
 /// high it springs and how high it rises.
 struct Arch {
@@ -434,7 +449,7 @@ struct Arch {
 }
 
 impl Masonry {
-    fn of(route: &Route, points: &[Vec3], across: &[Vec3], inner: &[f32]) -> Self {
+    fn of(route: &Route, points: &[Vec3], across: &[Vec3], inner: &[f32], vaults: &Vaults) -> Self {
         let mut along = vec![0.0f32];
         for k in 1..points.len() {
             let step = (points[k] - points[k - 1]).with_y(0.0).length();
@@ -443,7 +458,18 @@ impl Masonry {
         let length = along[along.len() - 1].max(1.0);
         let spans = (length / ARCH_SPAN_M).round().max(1.0) as usize;
         let span = length / spans as f32;
-        let supports: Vec<f32> = (0..=spans).map(|i| i as f32 * span).collect();
+        // Each pier where it may stand, a little either way if need be;
+        // else none, and one wider arch.
+        let mut supports = vec![0.0f32];
+        for i in 1..spans {
+            let s = i as f32 * span;
+            let found = (0..=12)
+                .flat_map(|k| [s + k as f32 * 0.5, s - k as f32 * 0.5])
+                .find(|s| (vaults.free)(*s));
+            let last = supports[supports.len() - 1];
+            supports.extend(found.filter(|s| s - last > span * 0.4 && length - s > span * 0.4));
+        }
+        supports.push(length);
         let mut masonry = Self {
             points: points.to_vec(),
             across: across.to_vec(),
@@ -492,13 +518,13 @@ impl Masonry {
 
     /// Its arches, from support to support: as high as the ground under
     /// them leaves room for, a half circle where it does.
-    fn arches(&self, route: &Route) -> Vec<Arch> {
+    fn arches(&self, route: &Route, vaults: &Vaults) -> Vec<Arch> {
         self.supports
             .windows(2)
             .map(|pair| {
                 let (from, to) = (pair[0] + self.thick / 2.0, pair[1] - self.thick / 2.0);
                 let middle = (from + to) / 2.0;
-                let crown = self.at(middle).0.y - CROWN_M;
+                let crown = self.at(middle).0.y - vaults.crown_m;
                 let ground = (0..=6)
                     .map(|n| {
                         let (p, _, _) = self.at(from + (to - from) * n as f32 / 6.0);
@@ -541,9 +567,16 @@ impl Masonry {
 /// An old bridge of masonry: arches between piers of stone, the walls over
 /// them up to its parapets, a ring of lighter stones round each arch, the
 /// vaults under its road, and parapets of stone.
-fn arches(m: &mut FlatMesh, route: &Route, points: &[Vec3], across: &[Vec3], inner: &[f32]) {
-    let masonry = Masonry::of(route, points, across, inner);
-    let arches = masonry.arches(route);
+pub(crate) fn arches(
+    m: &mut FlatMesh,
+    route: &Route,
+    points: &[Vec3],
+    across: &[Vec3],
+    inner: &[f32],
+    vaults: &Vaults,
+) {
+    let masonry = Masonry::of(route, points, across, inner, vaults);
+    let arches = masonry.arches(route, vaults);
     let (wall, vault, ring, stone) = (rgb(MASONRY), rgb(VAULT), rgb(VOUSSOIRS), rgb(MASONRY_PIER));
     let top = PAVEMENT_UP_M + PARAPET_UP_M;
     let point = |s: f32, out: f32, y: Option<f32>, up: f32| {

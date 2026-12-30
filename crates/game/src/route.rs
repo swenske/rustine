@@ -1778,13 +1778,14 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         for k in 0..n {
             let (a, b) = (square.corners[k], square.corners[(k + 1) % n]);
             m.tri_facing(at(middle), at(a), at(b), Vec3::Y, asphalt);
+            skirt(&mut m, route, [at(a), at(b)], at(middle), asphalt);
         }
     }
     // Where a street comes in, its pavement on from the route's up to
     // where its own band starts, beyond the mouth (`dress` draws it on
     // from there), its kerb along its edge.
     for (mouth, corners, way) in &rounded {
-        if !route.ways[mouth.way].street {
+        if !paved_beside(&route.ways[mouth.way]) {
             continue;
         }
         // Within the street's own pavement, as its line goes (its last
@@ -1814,21 +1815,46 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                     p.y,
                 )
             };
-            const ALONG: usize = 4;
+            const ALONG: usize = 8;
             const ACROSS: usize = 3;
+            // From where the two roads' edges cross, beyond the route's
+            // kerb and off the asphalt of the corner: where they make an
+            // open angle, the wedge between the two pavements too.
+            let from = corner.corner;
+            let route_out = {
+                let run = (corner.on_road - from).normalize_or(heading(route, corner.index));
+                let out = Vec2::new(-run.y, run.x);
+                if out.dot(away) >= 0.0 { out } else { -out }
+            };
+            let off_the_corner = |p: Vec3| {
+                let p = Vec2::new(p.x, p.z);
+                corner.clear(p).min((p - from).dot(route_out) - KERB_M)
+            };
+            let within = |p: Vec3| strip(p).min(off_the_corner(p));
+            // Its outer edge, cut from a strip a little wider, down to the
+            // ground beside it.
+            let wide = WAY_PAVEMENT_M + 0.1;
+            let down_to = [start, end, (start + end) / 2.0]
+                .iter()
+                .map(|p| {
+                    let out = up(*p + back * wide);
+                    out.y - route.grid.height(out.x, out.z) + 0.1
+                })
+                .fold(PAVEMENT_UP_M, f32::max);
             for i in 0..ALONG {
                 for j in 0..ACROSS {
                     let at = |i: usize, j: usize| {
-                        let s = start.lerp(end, i as f32 / ALONG as f32);
-                        up(s + back * WAY_PAVEMENT_M * j as f32 / ACROSS as f32)
+                        let s = from.lerp(end, i as f32 / ALONG as f32);
+                        up(s + back * wide * j as f32 / ACROSS as f32)
                     };
-                    fan_clear(
-                        &mut m,
-                        &[at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)],
-                        &strip,
-                        pavement,
-                        None,
-                    );
+                    let piece = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                    let middle = piece.iter().copied().sum::<Vec3>() / 4.0;
+                    let face = if off_the_corner(middle) < strip(middle) {
+                        (PAVEMENT_UP_M, kerb)
+                    } else {
+                        (down_to, brighten(pavement, 0.9))
+                    };
+                    fan_clear(&mut m, &piece, &within, pavement, Some(face));
                 }
             }
             let down = Vec3::Y * PAVEMENT_UP_M;
@@ -1841,6 +1867,69 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                 toward,
                 kerb,
             );
+        }
+    }
+    // A corner too open to go round (a street that leaves the route's
+    // almost straight on): its pavement goes straight from one to the
+    // other.
+    for (mouth, corners, way) in &rounded {
+        let throat_at = Vec2::from(mouth.throat);
+        if !paved_beside(&route.ways[mouth.way])
+            || paved
+                .squares
+                .iter()
+                .any(|square| square.clear(throat_at) < 0.2)
+        {
+            continue;
+        }
+        let (at, away) = (Vec2::from(mouth.at), Vec2::from(mouth.away));
+        let along = heading(route, mouth.index);
+        let off_the_band = |p: Vec3| {
+            let p = Vec2::new(p.x, p.z);
+            way.windows(2)
+                .map(|pair| to_segment(p, pair[0], pair[1]))
+                .fold(f32::INFINITY, f32::min)
+                - mouth.half
+        };
+        for (corner, back, run) in Rounded::edges(route, mouth).into_iter().flatten() {
+            let throat = (throat_at - at).dot(away) + 0.4 - (corner - at).dot(away);
+            if corners.iter().any(|c| c.back == back) || throat <= 0.0 {
+                continue;
+            }
+            let across = Vec2::new(-away.y, away.x);
+            let across = across
+                * if across.dot(along) * back >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+            let out = Vec2::new(-run.y, run.x) * mouth.side;
+            let up = |p: Vec2| {
+                let y = height_beside(route, mouth.index, p) + PAVEMENT_UP_M;
+                Vec3::new(p.x, y, p.y)
+            };
+            let band = corner + away * throat;
+            let polygon = [
+                corner,
+                corner + out * route.shoulder_at(mouth.index),
+                band + across * WAY_PAVEMENT_M,
+                band,
+            ]
+            .map(up);
+            fan_clear(&mut m, &polygon, &off_the_band, pavement, None);
+            let deep = polygon[1..3]
+                .iter()
+                .map(|p| p.y - route.grid.height(p.x, p.z) + 0.1)
+                .fold(PAVEMENT_UP_M, f32::max);
+            for (a, b, deep, color) in [
+                (polygon[1], polygon[2], deep, brighten(pavement, 0.9)),
+                (polygon[0], polygon[3], PAVEMENT_UP_M, kerb),
+            ] {
+                let middle = polygon.iter().copied().sum::<Vec3>() / 4.0;
+                let toward = ((a + b) / 2.0 - middle).with_y(0.0);
+                let down = Vec3::Y * deep;
+                m.quad_facing(a, b, b - down, a - down, toward, color);
+            }
         }
     }
     // Where an asphalt road crosses the route's track, or the route
@@ -2094,7 +2183,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                 !route.on_bridge(k)
                     && !route.in_tunnel(k)
                     && !walled.contains(&(k, side as i8))
-                    && !open(k, side)
+                    && (!open(k, side) || past(k, side))
             };
             if !banked(k) || !banked(l) {
                 continue;
@@ -2320,13 +2409,29 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     m
 }
 
+/// Narrower than this, what the data call a street is no street: a cycle
+/// lane beside one, an alley, on which no car drives.
+const LANE_M: f32 = 2.5;
+
+/// Whether a way is a street with its kerbs and its pavements: not one for
+/// people on foot, nor a lane (`LANE_M`), which are asphalt and no more.
+pub fn paved_beside(way: &Way) -> bool {
+    way.kind == Way::ROAD && way.street && !way.foot && way.width >= LANE_M
+}
+
+/// Whether a way is a lane, too narrow for a car, among streets.
+fn is_lane(way: &Way) -> bool {
+    way.kind == Way::ROAD && way.street && way.width < LANE_M && !way.parking
+}
+
 /// Whether the route's road opens what lies beside it to a way that
-/// meets it (`open_mouth` fills the gap): to a road always; to a track or
-/// a path where the route is no asphalt, which they then join with
-/// nothing between.
+/// meets it (`open_mouth` fills the gap): to a road always, but to a lane
+/// that comes to its street's pavement; to a track or a path where the
+/// route is no asphalt, which they then join with nothing between.
 pub fn opens(route: &Route, mouth: &Mouth) -> bool {
-    match route.ways[mouth.way].kind {
-        Way::ROAD => true,
+    let way = &route.ways[mouth.way];
+    match way.kind {
+        Way::ROAD => !(is_lane(way) && route.street_at(mouth.index)),
         Way::TRACK | Way::PATH => {
             route.surfaces[mouth.index.min(route.surfaces.len() - 1)] != Surface::Paved
         }
@@ -2889,7 +2994,8 @@ fn shoulder_edge(g: &Grid, edge: Vec3, at: Vec2) -> Vec3 {
 /// way out at each end), its shoulders `shoulder` wide each side (a street
 /// none, but a darker gutter along each edge), and, on a road of two lanes
 /// as wide as they take, a line along each edge, which stops where
-/// another way comes in.
+/// another way comes in. `stops`: whether its band stops at each end of
+/// the piece, where its pavements then end in a kerb.
 #[allow(clippy::too_many_arguments)]
 fn dress(
     m: &mut FlatMesh,
@@ -2900,6 +3006,7 @@ fn dress(
     ends: &WayEnds,
     pair: &[(Vec3, Vec3)],
     outward: [Vec2; 2],
+    stops: [bool; 2],
     shoulder: f32,
     asphalt: [f32; 4],
     clear: &dyn Fn(Vec2) -> bool,
@@ -2927,7 +3034,7 @@ fn dress(
         // a piece would go across one (a street that comes in, the one it
         // comes into), metre by metre up to its edge: the pavements of two
         // streets meet at their corner.
-        if way.street && !way.foot && shoulder > 0.0 {
+        if paved_beside(way) && shoulder > 0.0 {
             // Clear at its start, its middle and its end.
             let clear_between = |a: Vec3, b: Vec3, out: Vec2| {
                 [flat(a), (flat(a) + flat(b)) / 2.0, flat(b)]
@@ -3015,12 +3122,39 @@ fn dress(
                 // the road: no hollow to look into.
                 let along = (b - a).normalize_or(Vec3::X);
                 for (edge, outer, toward, open) in [
-                    (a, oa, -along, piece > 0 && !drawn[piece - 1]),
-                    (b, ob, along, piece + 1 < pieces && !drawn[piece + 1]),
+                    (
+                        a,
+                        oa,
+                        -along,
+                        if piece > 0 {
+                            !drawn[piece - 1]
+                        } else {
+                            stops[0]
+                        },
+                    ),
+                    (
+                        b,
+                        ob,
+                        along,
+                        if piece + 1 < pieces {
+                            !drawn[piece + 1]
+                        } else {
+                            stops[1]
+                        },
+                    ),
                 ] {
                     if open {
+                        // Into the ground, whatever lies before it.
                         let foot = Vec3::new(outer.x, edge.y, outer.z);
-                        m.quad_facing(edge, edge + up, top(edge, outer), foot, toward, kerb);
+                        let under = Vec3::Y * 0.4;
+                        m.quad_facing(
+                            edge - under,
+                            edge + up,
+                            top(edge, outer),
+                            foot - under,
+                            toward,
+                            kerb,
+                        );
                     }
                 }
             }
@@ -3044,7 +3178,7 @@ fn dress(
         } else {
             (pair[0].0, pair[1].0)
         };
-        let strip = if way.street {
+        let strip = if paved_beside(way) {
             Some((0.0, 0.3, 0.008, brighten(asphalt, 0.84)))
         } else if lined && !ends.near((flat(a) + flat(b)) / 2.0, way.width / 2.0 + 3.0, n) {
             Some((0.25, 0.37, 0.015, rgb(0xe8e2d2)))
@@ -3410,8 +3544,10 @@ fn coming_in(route: &Route, k: usize) -> Vec<&Way> {
 fn off_bands(ways: &[&Way], p: Vec2) -> f32 {
     ways.iter()
         .map(|way| {
-            let beside = if way.street {
+            let beside = if paved_beside(way) {
                 WAY_PAVEMENT_M
+            } else if way.street {
+                0.0
             } else {
                 WAY_SHOULDER_M
             };
@@ -3825,7 +3961,11 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
         // Another road keeps a step further back: its mouth starts there.
         // A track or a path keeps off the other roads too.
         let path_like = matches!(way.kind, Way::TRACK | Way::PATH);
-        let more = if way.kind == Way::ROAD { 0.6 } else { 0.0 };
+        let more = if way.kind == Way::ROAD && !is_lane(way) {
+            0.6
+        } else {
+            0.0
+        };
         let into = |p: Vec2, y: f32| {
             kept(p, y, more) > 0.0 || (path_like && (on_a_road(p) || car_parks.hold(p)))
         };
@@ -4020,7 +4160,7 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                 if stream {
                     continue;
                 }
-                let pavements = built && way.street && !way.foot;
+                let pavements = built && paved_beside(way);
                 let shoulder = match (built, way.street) {
                     (true, false) => WAY_SHOULDER_M,
                     _ if pavements => WAY_PAVEMENT_M,
@@ -4065,6 +4205,7 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                         &way_ends,
                         pair,
                         [outward[k], outward[k + 1]],
+                        [k == 0 && cuts[0], k + 2 == count && cuts[1]],
                         shoulder,
                         color,
                         &clear,
@@ -4172,6 +4313,17 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
     m
 }
 
+/// Where an edge of asphalt stands over the ground beside it, a face down
+/// from it, away from `inside`: nothing to look under.
+fn skirt(m: &mut FlatMesh, route: &Route, [a, b]: [Vec3; 2], inside: Vec3, color: [f32; 4]) {
+    let foot = |p: Vec3| p.with_y(route.grid.height(p.x, p.z).min(p.y) - 0.05);
+    if (a.y - foot(a).y).max(b.y - foot(b).y) < 0.12 || a.distance_squared(b) < 1e-4 {
+        return;
+    }
+    let toward = ((a + b) / 2.0 - inside).with_y(0.0);
+    m.quad_facing(a, b, foot(b), foot(a), toward, brighten(color, 0.8));
+}
+
 /// The mouth of a side road: the ground between the end of its band and
 /// the edge of the route's road, over the stretch of that edge it opens.
 /// It is made of the road's asphalt where the road has some, at the
@@ -4242,6 +4394,8 @@ pub fn open_mouth(
     }
     m.tri_facing(middle, near, first, Vec3::Y, color);
     m.tri_facing(middle, last, far, Vec3::Y, color);
+    skirt(m, route, [near, first], middle, color);
+    skirt(m, route, [last, far], middle, color);
     if paved {
         // The end of the shoulder, or of the pavement, on each side;
         // not where another mouth opens the edge on beyond it (two ways
@@ -5513,6 +5667,9 @@ pub fn building(
         b.1
     };
     let windows = close && !matches!(b.0, Building::BARN | Building::SHED | Building::GREENHOUSE);
+    // A barn's or a shed's walls near the road, for what is in them.
+    let mut blind: Option<Vec<crate::outbuilding::Wall>> =
+        (close && matches!(b.0, Building::BARN | Building::SHED)).then(Vec::new);
     let heights = outline.iter().map(|c| g.height(c.x, c.y));
     let lowest = heights.clone().fold(f32::MAX, f32::min);
     let middle = middle_of(&outline);
@@ -5579,6 +5736,15 @@ pub fn building(
                 out,
                 wall,
             );
+            if let Some(blind) = &mut blind {
+                let (from, to) = (flat(a, ground + lift), flat(c, ground + lift));
+                blind.push(crate::outbuilding::Wall {
+                    from,
+                    to,
+                    out,
+                    road_m: crate::outbuilding::from_road(|p| road.distance(p), from, to, out),
+                });
+            }
             if windows {
                 openings_in(
                     m,
@@ -5592,6 +5758,10 @@ pub fn building(
                     Some(&ground_of(g, road)),
                 );
             }
+        }
+        if let Some(blind) = &blind {
+            let on = ground_of(g, road);
+            crate::outbuilding::openings(m, blind, b, eaves, area, n, &on);
         }
         // Not quite a box: a slope above each wall, up to a ridge that
         // runs the long way through the middle of the house; as long as
@@ -5682,10 +5852,19 @@ pub fn building(
         // A wall in the shade of its own house is a little darker.
         let wall = brighten(walls, if k % 2 == 0 { 1.0 } else { 0.93 });
         face(m, low[k], low[l], high[l], high[k], inside, wall);
+        let out = ((low[k] + low[l]) / 2.0 - inside)
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        if let Some(blind) = &mut blind {
+            let (from, to) = (low[k] + Vec3::Y * lift, low[l] + Vec3::Y * lift);
+            blind.push(crate::outbuilding::Wall {
+                from,
+                to,
+                out,
+                road_m: crate::outbuilding::from_road(|p| road.distance(p), from, to, out),
+            });
+        }
         if windows {
-            let out = ((low[k] + low[l]) / 2.0 - inside)
-                .with_y(0.0)
-                .normalize_or(Vec3::X);
             openings_in(
                 m,
                 low[k] + Vec3::Y * lift,
@@ -5698,6 +5877,10 @@ pub fn building(
                 Some(&ground_of(g, road)),
             );
         }
+    }
+    if let Some(blind) = &blind {
+        let on = ground_of(g, road);
+        crate::outbuilding::openings(m, blind, b, eaves, area, n, &on);
     }
     if styled && rise == 0.0 {
         // A flat roof, a little below the top of its walls' parapet.
@@ -7336,7 +7519,10 @@ impl World {
             window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
         }
         said(Step::Ground);
-        let (ground, water) = terrain_parts(route, slabs, look);
+        let (ground, mut water) = terrain_parts(route, slabs, look);
+        // A canal on its bridge: its water is water too.
+        let aqueducts = crate::aqueduct::aqueducts(route);
+        water.append(aqueducts.water);
         let water_triangles = water.triangle_count();
         let lava = crate::lava::lava(route);
         let towers = crate::tower::towers(route);
@@ -7365,7 +7551,8 @@ impl World {
         let ways = part(Step::Ways, &|| {
             crate::tunnel::dried(route, ways_in(route, look))
         });
-        let bridges = part(Step::Bridges, &|| crate::bridge::bridges(route));
+        let mut bridges = part(Step::Bridges, &|| crate::bridge::bridges(route));
+        bridges.append(aqueducts.stone);
         let railways = part(Step::Railways, &|| crate::railway::railways(route));
         let cemeteries = part(Step::Cemeteries, &|| crate::cemetery::cemeteries(route));
         let car_parks = part(Step::CarParks, &|| crate::car_park::car_parks(route));
@@ -7564,6 +7751,26 @@ pub mod tests {
             Vec2::new(0.0, 1.2),
         ];
         assert!(drawn_in(&thin, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_lane_among_streets_has_no_pavement_and_opens_no_kerb() {
+        // The village's side street, then the same as a cycle lane 2 m
+        // wide: the route's pavement goes on past it.
+        let street = village();
+        let (n, mouth) = street
+            .mouths
+            .iter()
+            .enumerate()
+            .find(|(_, mouth)| {
+                paved_beside(&street.ways[mouth.way]) && street.street_at(mouth.index)
+            })
+            .expect("a street that comes into the village's");
+        assert!(opens(&street, mouth));
+        let mut lane = street.clone();
+        lane.ways[mouth.way].width = 2.0;
+        assert!(!paved_beside(&lane.ways[mouth.way]));
+        assert!(!opens(&lane, &lane.mouths[n]));
     }
 
     #[test]

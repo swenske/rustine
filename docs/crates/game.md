@@ -613,7 +613,8 @@ into a ride on a route or the track, then whatever the screen:
 is over): on a loop, a gantry over
 the road a few metres after the start, its posts beyond what lies
 beside it where nothing else stands (houses, ways, water, trees,
-railways, bridges), on the edge of the pavements in a street lined
+railways, bridges) and where no wire hangs across it
+(`power::wires_near`), on the edge of the pavements in a street lined
 with houses (just beyond them where they start at the kerb, short of
 where cars park); under a banner in Rustine's colours, a panel of
 orange lights writes them in capitals (`lit`, a font of five by seven
@@ -1249,8 +1250,13 @@ a street its darker gutters, its kerbs and its pavements instead
 road it meets, metre by metre there: the pavements of two streets meet
 at their corner, each kerb going round into the other road's edge, an
 arc as round as the pavement is wide, the corner asphalt; not beyond
-the end of a road that comes in, nor along one that goes on; a street
-for people on foot none) (`dress`). Reading a route rounds
+the end of a road that comes in, nor along one that goes on, and
+ending in a kerb down into the ground wherever its band stops; a street
+for people on foot none, nor a lane, under 2.5 m wide, a cycle lane
+beside a street most often: asphalt and no more, which the route's
+pavement goes on past, `paved_beside`, `opens`) (`dress`). Where a
+mouth, its corners or its square stand over the ground beside them, a
+face goes down to it (`skirt`): nothing to look under. Reading a route rounds
 the corners of every way but a bridge (`crates/world`'s `rounded.rs`):
 an arc as wide as its kind is built round, leaving the data's line by
 a metre (a street, a path) or two and a half at most, its ends where
@@ -1288,12 +1294,15 @@ concrete poles, its three bare wires on insulators along a crossarm; a
 low line's lower poles of concrete or wood, its one black twisted
 cable, and the brackets that hook it to a wall, tight along it; a pole
 the data put on the rider's road or its shoulder moved back from it,
+one it put on another road to that road's side,
 one it put in a house a hook on its wall (a medium line's beside it),
 the wires sagging less where they would come too near the ground or a
 roof they pass over. No wire goes through a house: where the data's
 line runs into one lower than its cable (its walls and roof as
 `route::building` draws them, `route::walls_of`), the cable goes round
-it the shorter way along its walls, on hooks under its eaves (`Houses`,
+it the shorter way along its walls, on hooks just under its eaves, over
+the windows and never across one, an arm out of the wall where the
+cable comes to the house and leaves it (`Houses`,
 `spots_of`; the hook of one house in the next one's wall let go, the
 cable going on along their fronts).
 
@@ -1338,8 +1347,23 @@ bike's lamps and its own lamps' lights on (`night::Lighting`, `dark`).
 No rain nor snow falls in it (`tunnel::under`), and nothing by the
 road is placed in it.
 
+`aqueduct.rs` draws a canal over a valley (`Route::aqueducts`, found
+as the route is read): one bridge of masonry arches (`bridge.rs`' own,
+told by `Vaults` where a pier may stand: never on a road under it) as
+wide as the canal and its two towpaths, its water between two copings,
+drawn as water. `outbuilding.rs` gives the barns, the sheds and the
+garages near the road what is in their walls (they were blind): a
+garage's door or a barn's gate on the wall towards the road, a loft's
+shutter, small windows, one at least on any wall that is not short.
+
 `railway.rs` lays a
-railway on a profile of its own (gentler than a road's): ballast,
+railway on a profile of its own, with no bump in it: the ground's
+evened over hundreds of metres, along all the pieces the map cuts the
+line in, and raised where the ground would come through it as much as
+that takes and less and less over a hundred metres (`even`,
+`short_of`), its bridges straight (`deck_of`: the data's come down to
+the ground at their ends, or have a road's hump); it comes over as long
+to a bridge's height and to the road it crosses: ballast,
 sleepers near the route, rails, the masts and wires of an electrified
 line (never on a road or a way; along the line as one, its pieces
 joined end to end where the file cuts it, at a bridge among others, so
@@ -1428,7 +1452,8 @@ fountains, calvaries, statues, wash houses and war memorials
 troglodytes, their front at the foot of the rock) where they stand (off the road, the ways, the houses
 and the water, as much room around them as they take and clear of the trees, facing the road
 when it is near); the signs a rider reads stand on the verge beyond
-all that lies beside the road, never on a bridge, in front of the
+all that lies beside the road, never on a bridge nor in a stream (a
+river's name across the road from one that runs along it), in front of the
 fences and walls (never in a garden) and clear of the trunks (never
 just behind a tree; `poi.rs`' `Around`), turned to the rider
 who comes, their words `Lettering`s in their colour, none on another

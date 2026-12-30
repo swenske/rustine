@@ -371,6 +371,11 @@ drawn as said (the ends of the other roads' bridges, a way with
 heights, under the ground they rest on: the importer took it from the
 relief's pixels, which an embankment's steep side pulled down by
 metres; each is raised to it as far as its deck's top, `tidy::decks`;
+a canal's bridge, which the data have as its two towpaths' decks side by
+side and nothing between, the relief running the canal down into the
+valley: told by the water on their axis beyond both ends, well above the
+ground between, it is one `Aqueduct`, the canal held at its level up to
+it on an embankment, `aqueduct.rs`;
 trees on a way, in water or in a house, or at a tunnel's
 mouth, where the game opens the ground for its portal and stands its
 block of stone, `Route::at_a_portal`: `tidy.rs`, the importer keeping

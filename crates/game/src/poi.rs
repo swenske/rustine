@@ -998,7 +998,16 @@ fn poi_sign(
         shifts: &AROUND,
         draw,
     };
-    road_sign(route, line, clear, &sign, placed)
+    if road_sign(route, line, clear, &sign, placed) {
+        return true;
+    }
+    // A river that runs along the road leaves no room on its side: across
+    // the road from it.
+    let across = (poi.kind == PoiKind::River)
+        .then(|| line.off(poi.x, poi.z))
+        .flatten()
+        .map(|(_, k, _)| 2.0 * Vec2::new(route.line[k][0], route.line[k][1]) - sign.at);
+    across.is_some_and(|at| road_sign(route, line, clear, &Sign { at, ..sign }, placed))
 }
 
 /// A bridge worth its name (`SIGNED_LONG_M` long or `SIGNED_HIGH_M` high):
@@ -1354,7 +1363,11 @@ pub fn place(route: &Route) -> Placed {
             .fold(0.0, f32::max);
             d > taken + 0.8
         });
-        off_road && aside(p)
+        // Nor in a stream: one that runs along the road, or its bank.
+        let in_a_stream = ways.within(p.x, p.y, |way| {
+            (way.kind == Way::STREAM).then_some(way.width / 2.0 + 0.4)
+        });
+        off_road && aside(p) && !in_a_stream
     };
     // Where a sign may stand: clear, in front of the fences and walls (as
     // seen from the road's edge), no trunk on it nor between it and the

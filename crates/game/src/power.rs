@@ -10,10 +10,12 @@
 //! from hook to hook. No wire goes through a house: where the data's
 //! line runs into one lower than it, a low line's cable goes round it
 //! along its walls the shorter way, on hooks (`Houses`, the walls as
-//! `route::building` draws them).
+//! `route::building` draws them). A hook is high on its wall, just under
+//! the eaves, over the windows, never across one; where the data say one
+//! and no house stands, there is a pole.
 
 use glam::{Vec2, Vec3};
-use rustine_world::{Line, Near, PowerKind, PowerLine, Route};
+use rustine_world::{Line, Near, PowerKind, PowerLine, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::route::{Corridor, Walls, chance, twice_area, walls_of};
@@ -21,8 +23,14 @@ use crate::route::{Corridor, Walls, chance, twice_area, walls_of};
 /// How high the poles stand, metres.
 pub const MEDIUM_POLE_M: f32 = 11.0;
 pub const LOW_POLE_M: f32 = 8.0;
-/// How high a hook on a wall holds the cable, metres above the ground.
-pub const HOOK_M: f32 = 3.6;
+/// How far under a house's eaves a hook on its wall holds the cable: high
+/// on it, over its windows, as the network runs along a front; and the
+/// lowest one hangs, on a house that is low.
+const UNDER_EAVES_M: f32 = 0.3;
+const HOOK_LOWEST_M: f32 = 2.2;
+/// How far out of the wall a hook's arm reaches, where the cable comes to
+/// the house or leaves it.
+const ARM_M: f32 = 0.35;
 /// The least a wire of each hangs above the ground between two poles.
 pub const MEDIUM_CLEARS_M: f32 = 6.0;
 pub const LOW_CLEARS_M: f32 = 4.5;
@@ -45,9 +53,9 @@ struct Houses {
 }
 
 impl Houses {
-    fn of(route: &Route) -> Self {
+    fn of(route: &Route, power: &[PowerLine]) -> Self {
         let mut lines: Near<()> = Near::new();
-        for line in &route.power {
+        for line in power {
             for pair in line.points.windows(2) {
                 let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
                 let pieces = (a.distance(b) / 16.0).ceil().max(1.0) as usize;
@@ -129,6 +137,12 @@ impl Houses {
         let ring = &self.walls[n].ring;
         let (_, edge, t) = to_ring(ring, p);
         on_wall(ring, edge, t)
+    }
+
+    /// The way out of the wall of house `n` nearest to a point.
+    fn reach_out(&self, n: usize, p: Vec2) -> Vec2 {
+        let ring = &self.walls[n].ring;
+        out_of(ring, to_ring(ring, p).1)
     }
 }
 
@@ -270,12 +284,24 @@ fn round(ring: &[Vec2], (k0, t0): (usize, f32), (k1, t1): (usize, f32)) -> Vec<V
 
 /// Where a support of `line` stands on the ground: a pole the data put on
 /// the rider's road or its shoulder is moved back from it until it
-/// clears them; a hook on a wall stays where it is.
-fn spot(route: &Route, near: &Line, line: &PowerLine, k: usize) -> Vec2 {
+/// clears them, and one it put on another road, to that road's side; a
+/// hook on a wall stays where it is.
+fn spot(route: &Route, near: &Line, ways: &Ways, line: &PowerLine, k: usize) -> Vec2 {
     let at = Vec2::from(line.points[k]);
     if line.on_wall(k) {
         return at;
     }
+    let on = ways.intrusion(at.x, at.y, |way| {
+        (way.kind == Way::ROAD && way.heights.is_none()).then(|| {
+            let beside = if crate::route::paved_beside(way) {
+                crate::route::WAY_PAVEMENT_M
+            } else {
+                0.0
+            };
+            way.width / 2.0 + beside + 0.3
+        })
+    });
+    let at = on.map_or(at, |(depth, out, _)| at + Vec2::from(out) * depth);
     let Some((d, i, away)) = near.off(at.x, at.y) else {
         return at;
     };
@@ -360,15 +386,21 @@ impl Spot {
 /// put in a house a hook on its wall, a medium one's beside it; and the
 /// hooks a low line's cable goes round the houses on, where its span
 /// runs into one lower than it.
-fn spots_of(route: &Route, near: &Line, houses: &Houses, line: &PowerLine) -> Vec<Spot> {
+fn spots_of(
+    route: &Route,
+    near: &Line,
+    ways: &Ways,
+    houses: &Houses,
+    line: &PowerLine,
+) -> Vec<Spot> {
     let medium = line.kind == PowerKind::Medium;
     let spots: Vec<Spot> = (0..line.points.len())
         .map(|k| {
-            let at = spot(route, near, line, k);
+            let at = spot(route, near, ways, line, k);
             if line.on_wall(k) {
                 return match houses.at(at, 1.5) {
                     Some(n) => Spot::hook(houses.hook_on(n, at), Some(n)),
-                    None => Spot::hook(at, None),
+                    None => Spot::pole(at),
                 };
             }
             match houses.at(at, 0.3) {
@@ -426,14 +458,16 @@ fn spots_of(route: &Route, near: &Line, houses: &Houses, line: &PowerLine) -> Ve
 }
 
 /// How high a support holds its lowest wire above the sea: a hook on a
-/// wall `HOOK_M` up it, under its eaves; a pole near its top.
+/// wall just under its eaves; a pole near its top.
 fn holds_at(route: &Route, houses: &Houses, spot: Spot) -> f32 {
     let ground = route.grid.height(spot.at.x, spot.at.y);
     if !spot.hook {
         return ground + LOW_POLE_M - 0.9;
     }
-    let under_eaves = spot.house.map_or(f32::MAX, |n| houses.walls[n].eaves - 0.4);
-    (ground + HOOK_M).min(under_eaves).max(ground + 2.0)
+    let eaves = spot
+        .house
+        .map_or(ground + LOW_POLE_M, |n| houses.walls[n].eaves);
+    (eaves - UNDER_EAVES_M).max(ground + HOOK_LOWEST_M)
 }
 
 /// What a support holds its wires from: its feet on the ground and where
@@ -442,6 +476,8 @@ struct Support {
     foot: Vec3,
     holds: Vec<Vec3>,
     on_wall: bool,
+    /// Where on its wall the arm of a hook that reaches out starts.
+    arm_from: Option<Vec3>,
 }
 
 /// A line of the network as it is drawn: its supports, and its wires
@@ -456,15 +492,19 @@ struct Drawn {
 /// The network's lines, where their supports stand and how their wires
 /// hang.
 fn lines(route: &Route) -> Vec<Drawn> {
+    lines_of(route, &route.power)
+}
+
+/// The same, of some of them.
+fn lines_of(route: &Route, power: &[PowerLine]) -> Vec<Drawn> {
     let g = &route.grid;
-    let near = Line::of(route);
-    let houses = Houses::of(route);
-    route
-        .power
+    let (near, ways) = (Line::of(route), Ways::of(route));
+    let houses = Houses::of(route, power);
+    power
         .iter()
         .map(|line| {
             let medium = line.kind == PowerKind::Medium;
-            let path = spots_of(route, &near, &houses, line);
+            let path = spots_of(route, &near, &ways, &houses, line);
             let spots: Vec<Vec2> = path.iter().map(|spot| spot.at).collect();
             let supports: Vec<Support> = path
                 .iter()
@@ -485,10 +525,30 @@ fn lines(route: &Route) -> Vec<Drawn> {
                     } else {
                         vec![foot + Vec3::Y * (LOW_POLE_M - 0.9) + side * 0.25]
                     };
+                    // The cable's first hook on a house, and its last,
+                    // reach out from the wall.
+                    let on_the_same = |k: Option<usize>| {
+                        k.and_then(|k| path.get(k))
+                            .is_some_and(|other| other.hook && other.house == spot.house)
+                    };
+                    let reaches =
+                        spot.hook && !(on_the_same(k.checked_sub(1)) && on_the_same(Some(k + 1)));
+                    let (holds, arm_from) = match spot.house.filter(|_| reaches) {
+                        Some(n) => {
+                            let out = houses.reach_out(n, spot.at);
+                            let out = Vec3::new(out.x, 0.0, out.y);
+                            (
+                                vec![holds[0] + out * (ARM_M - OUT_OF_WALL_M)],
+                                Some(holds[0] - out * OUT_OF_WALL_M),
+                            )
+                        }
+                        None => (holds, None),
+                    };
                     Support {
                         foot,
                         holds,
                         on_wall: spot.hook,
+                        arm_from,
                     }
                 })
                 .collect();
@@ -533,6 +593,29 @@ fn lines(route: &Route) -> Vec<Drawn> {
         .collect()
 }
 
+/// The pieces of wire that pass within `reach` metres of `at`: what is to
+/// stand there keeps clear of them (`lap_board.rs`).
+pub(crate) fn wires_near(route: &Route, at: Vec2, reach: f32) -> Vec<[Vec3; 2]> {
+    let near = |a: Vec2, b: Vec2, reach: f32| crate::route::to_segment(at, a, b) < reach;
+    let around: Vec<PowerLine> = route
+        .power
+        .iter()
+        .filter(|line| {
+            line.points
+                .windows(2)
+                .any(|pair| near(pair[0].into(), pair[1].into(), reach + 10.0))
+        })
+        .cloned()
+        .collect();
+    let flat = |p: Vec3| Vec2::new(p.x, p.z);
+    lines_of(route, &around)
+        .iter()
+        .flat_map(|line| &line.wires)
+        .flat_map(|wire| wire.windows(2).map(|pair| [pair[0], pair[1]]))
+        .filter(|[a, b]| near(flat(*a), flat(*b), reach))
+        .collect()
+}
+
 /// The network's lines of a route, ready to draw.
 pub fn network(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
@@ -550,9 +633,14 @@ pub fn network(route: &Route) -> FlatMesh {
             let foot = support.foot;
             let at = Vec2::new(foot.x, foot.z);
             if support.on_wall {
-                // A bracket out of the wall.
+                // A bracket on the wall; where the cable comes to the
+                // house, its arm, braced.
                 let hold = support.holds[0];
                 m.beam(hold - Vec3::Y * 0.12, hold + Vec3::Y * 0.12, 0.06, steel);
+                if let Some(wall) = support.arm_from {
+                    m.beam(wall, hold, 0.06, steel);
+                    m.beam(wall - Vec3::Y * 0.35, hold, 0.04, steel);
+                }
                 continue;
             }
             if drawn.iter().any(|other| other.distance(at) < 0.8) {
@@ -621,10 +709,10 @@ mod tests {
     #[test]
     fn no_pole_stands_on_the_road_and_the_wires_clear_the_ground() {
         let route = wired();
-        let near = Line::of(&route);
+        let (near, ways) = (Line::of(&route), Ways::of(&route));
         // The medium line's middle pole, said on the road, is moved off it.
         let line = &route.power[0];
-        let at = spot(&route, &near, line, 1);
+        let at = spot(&route, &near, &ways, line, 1);
         let (d, k, _) = near.off(at.x, at.y).unwrap();
         assert!(
             d >= route.half_width_at(k) + route.shoulder_at(k) + 0.49,
@@ -632,7 +720,10 @@ mod tests {
         );
         // A hook stays on its wall.
         let low = &route.power[1];
-        assert_eq!(spot(&route, &near, low, 2), Vec2::from(low.points[2]));
+        assert_eq!(
+            spot(&route, &near, &ways, low, 2),
+            Vec2::from(low.points[2])
+        );
         // Between two poles a wire keeps its height over the ground.
         let ground = |x: f32, z: f32| route.grid.height(x, z);
         let from = Vec3::new(0.0, ground(0.0, 0.0) + 10.0, 0.0);
@@ -692,6 +783,8 @@ mod tests {
         for (support, spot) in line.supports.iter().zip(&line.spots) {
             if support.on_wall {
                 assert!(support.holds[0].y < house.eaves);
+                // High on it, over its windows.
+                assert!(support.holds[0].y > house.eaves - 0.5);
                 assert!(walls.iter().all(|w| !inside(&w.ring, *spot)), "{spot}");
             }
         }

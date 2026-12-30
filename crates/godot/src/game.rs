@@ -2007,10 +2007,17 @@ impl INode3D for RustineGame {
             None => rustine_game::velodrome::camera_floor(x, z),
         };
         // The views the options hold, to look at something.
+        let look = match self.args.look[..] {
+            [a, b, c, x, y, z] if on_road => Some((Vec3::new(x, y, z), Vec3::new(a, b, c))),
+            _ => None,
+        };
         let fixed_view = (on_road && (self.args.aside || self.args.above || self.args.high))
+            || look.is_some()
             || (!on_road && self.args.stand);
         let (target, wanted) = if let Some(view) = photo_view {
             // The photo mode: where it puts the camera.
+            view
+        } else if let Some(view) = look {
             view
         } else if screen == Screen::Locker {
             // Close, level with the rider and turning around it. The card
@@ -2068,7 +2075,7 @@ impl INode3D for RustineGame {
         };
         // Gliding there; but a jump is a cut, not a flight through the
         // houses.
-        let cut = if on_road && !self.args.high && !self.args.aside && !self.args.above {
+        let cut = if on_road && !fixed_view {
             ROAD_CUT
         } else {
             CUT
