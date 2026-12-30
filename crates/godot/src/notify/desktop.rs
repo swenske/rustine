@@ -13,7 +13,7 @@ use futures::StreamExt;
 use rustine_game::away::{Note, Opens};
 use rustine_game::i18n::t;
 use tracing::warn;
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -115,7 +115,7 @@ async fn connect() -> zbus::Result<zbus::Proxy<'static>> {
 /// One shown: its number, which its action comes back with.
 async fn show(proxy: &zbus::Proxy<'_>, icon: &str, note: &Note) -> zbus::Result<u32> {
     let actions = vec!["default", t("tray.open")];
-    let hints: HashMap<&str, Value> = HashMap::new();
+    let hints: HashMap<&str, Variant> = HashMap::new();
     proxy
         .call(
             "Notify",
