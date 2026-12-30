@@ -636,10 +636,10 @@ pub(crate) fn ramps(route: &mut Route) {
     route.grid.fine = Some(fine);
 }
 
-/// The even ground of a car park: its height at a point, `x` east and `z`
-/// south. It may slope, as a whole: it has no bump nor hollow.
+/// Even ground: its height at a point, `x` east and `z` south. It may
+/// slope, as a whole: it has no bump nor hollow.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Plane {
+struct Plane {
     middle: [f32; 2],
     height: f32,
     slope: [f32; 2],
@@ -649,13 +649,11 @@ pub struct Plane {
 const STEEPEST: f32 = 0.09;
 /// How far under a car park's surface its ground lies.
 const UNDER_PARK_M: f32 = 0.05;
-/// How near the road a car park's edge is to be at the road's height, and
-/// how much each such point of its edge counts against one inside it.
+/// How near the road a car park's edge is to be at the road's height.
 const LEVEL_WITH_ROAD_M: f32 = 3.4;
-const ROAD_COUNTS: f32 = 3.0;
 
 impl Plane {
-    pub fn at(&self, x: f32, z: f32) -> f32 {
+    fn at(&self, x: f32, z: f32) -> f32 {
         self.height + (x - self.middle[0]) * self.slope[0] + (z - self.middle[1]) * self.slope[1]
     }
 
@@ -714,6 +712,133 @@ impl Plane {
     }
 }
 
+/// A stretch of the road by a car park: its ends (`[x, z, height]`), and
+/// how far from its middle all that is the road's goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Stretch {
+    from: [f32; 3],
+    to: [f32; 3],
+    band: f32,
+}
+
+/// The surface of a car park: a plane, and the road it is level with,
+/// which it meets at the road's own height all along, under its asphalt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Level {
+    plane: Plane,
+    road: std::sync::Arc<[Stretch]>,
+    /// The road goes through it, not only by it.
+    through: bool,
+}
+
+/// Over how far a car park goes from the road's height to its plane's.
+const MEETS_ROAD_M: f32 = 8.0;
+/// How far under the road's surface a car park's lies where the road is.
+const UNDER_ASPHALT_M: f32 = 0.04;
+/// How steep a car park is across the road that goes through it.
+const STEEPEST_ACROSS: f32 = 0.05;
+
+impl Level {
+    /// How far a point is from the road's band (negative in it), and the
+    /// road's height there.
+    fn road_by(&self, x: f32, z: f32) -> Option<(f32, f32)> {
+        self.road
+            .iter()
+            .map(|s| {
+                let (dx, dz) = (s.to[0] - s.from[0], s.to[1] - s.from[1]);
+                let t = (((x - s.from[0]) * dx + (z - s.from[1]) * dz)
+                    / (dx * dx + dz * dz).max(1e-6))
+                .clamp(0.0, 1.0);
+                let d = (x - s.from[0] - dx * t).hypot(z - s.from[1] - dz * t);
+                (d - s.band, s.from[2] + (s.to[2] - s.from[2]) * t)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    pub fn at(&self, x: f32, z: f32) -> f32 {
+        let even = self.plane.at(x, z);
+        let Some((off, road)) = self.road_by(x, z) else {
+            return even;
+        };
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let lift = road - UNDER_ASPHALT_M - even;
+        let mut share = 1.0 - smooth(off / MEETS_ROAD_M);
+        if !self.through {
+            // Where the road beside it climbs away from it, it stays.
+            share *= 1.0 - smooth((lift.abs() - 0.8) / 0.6);
+        }
+        even + lift * share
+    }
+
+    /// Whether no road is near it: a plane and nothing more.
+    #[cfg(test)]
+    pub(crate) fn plane_only(&self) -> bool {
+        self.road.is_empty()
+    }
+
+    /// Whether the road is near enough for the surface to bend towards it.
+    pub fn bends_at(&self, x: f32, z: f32) -> bool {
+        self.road_by(x, z)
+            .is_some_and(|(off, _)| off < MEETS_ROAD_M + 1.5)
+    }
+}
+
+/// The plane of a car park level with the road: through the road's points
+/// (`road`, `[x, z, height]`), along it as the road goes, and across it as
+/// the ground there does (`ground`), gently.
+fn level_with(road: &[[f32; 3]], ground: Option<Plane>, most: f32) -> Option<Plane> {
+    let n = road.len() as f32;
+    if road.is_empty() {
+        return None;
+    }
+    let mean = |k: usize| road.iter().map(|p| p[k]).sum::<f32>() / n;
+    let (x, z, y) = (mean(0), mean(1), mean(2));
+    let sum = |of: &dyn Fn(f32, f32, f32) -> f32| {
+        road.iter()
+            .map(|p| of(p[0] - x, p[1] - z, p[2] - y))
+            .sum::<f32>()
+            / n
+    };
+    let (xx, zz, xz) = (
+        sum(&|a, _, _| a * a),
+        sum(&|_, b, _| b * b),
+        sum(&|a, b, _| a * b),
+    );
+    // The way the road goes there.
+    let turn = 0.5 * (2.0 * xz).atan2(xx - zz);
+    let (ux, uz) = (turn.cos(), turn.sin());
+    let long = sum(&|a, b, _| (a * ux + b * uz).powi(2));
+    let wide = sum(&|a, b, _| (b * ux - a * uz).powi(2));
+    // Round a corner of it, the road says how it slopes both ways.
+    let along = if long > 4.0 {
+        sum(&|a, b, c| (a * ux + b * uz) * c) / long
+    } else {
+        0.0
+    };
+    let across = if wide > 25.0 {
+        sum(&|a, b, c| (b * ux - a * uz) * c) / wide
+    } else {
+        ground.map_or(0.0, |g| {
+            (g.slope[1] * ux - g.slope[0] * uz).clamp(-most, most)
+        })
+    };
+    let slope = [along * ux - across * uz, along * uz + across * ux];
+    let steep = slope[0].hypot(slope[1]);
+    let keep = if steep > STEEPEST {
+        STEEPEST / steep
+    } else {
+        1.0
+    };
+    Some(Plane {
+        middle: [x, z],
+        height: y - UNDER_ASPHALT_M,
+        slope: slope.map(|s| s * keep),
+    })
+}
+
 /// Makes the ground of the car parks even: a plane under each, as near as
 /// can be to the ground that was there and level with the road beside it;
 /// beyond its edge the ground is as it was, but for what stood over the
@@ -760,7 +885,22 @@ pub(crate) fn level(route: &mut Route) {
                 }
             }
         }
-        // Its edge beside the road, at the road's height.
+        // Its edge beside the road, and the road that goes through it, at
+        // the road's height: the road says how high it is.
+        let through =
+            route.line.iter().enumerate().any(|(k, p)| {
+                within([p[0], p[1]], 0.0) && !route.on_bridge(k) && !route.in_tunnel(k)
+            });
+        let mut level_with_it: Vec<[f32; 3]> = Vec::new();
+        if through {
+            level_with_it.extend(
+                route
+                    .line
+                    .iter()
+                    .filter(|p| within([p[0], p[1]], 0.0))
+                    .copied(),
+            );
+        }
         for k in 0..ring.len() {
             let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
             let pieces = ((b[0] - a[0]).hypot(b[1] - a[1]) / side).ceil().max(1.0) as usize;
@@ -773,13 +913,39 @@ pub(crate) fn level(route: &mut Route) {
                     && !route.in_tunnel(k)
                 {
                     let road = road_at(route, k, p[0], p[1]);
-                    if (road - grid.height(p[0], p[1])).abs() < 1.2 {
-                        points.push([p[0], p[1], road, ROAD_COUNTS]);
+                    if through || (road - grid.height(p[0], p[1])).abs() < 1.2 {
+                        level_with_it.push([p[0], p[1], road]);
                     }
                 }
             }
         }
-        levels.push(if cut { Plane::through(&points) } else { None });
+        let ground = Plane::through(&points);
+        let most = if through { STEEPEST_ACROSS } else { STEEPEST };
+        let plane = level_with(&level_with_it, ground, most).or(ground);
+        let road: Vec<Stretch> = if level_with_it.is_empty() {
+            Vec::new()
+        } else {
+            let last = route.line.len() - 1;
+            let segments = if route.closed { last + 1 } else { last };
+            (0..segments)
+                .filter(|k| {
+                    let p = route.line[*k];
+                    within([p[0], p[1]], MEETS_ROAD_M + 14.0)
+                        && !route.on_bridge(*k)
+                        && !route.in_tunnel(*k)
+                })
+                .map(|k| Stretch {
+                    from: route.line[k],
+                    to: route.line[(k + 1) % (last + 1)],
+                    band: route.half_width_at(k) + route.shoulder_at(k),
+                })
+                .collect()
+        };
+        levels.push(plane.filter(|_| cut).map(|plane| Level {
+            plane,
+            road: road.into(),
+            through,
+        }));
     }
     // The nodes under each, and those whose squares reach into it.
     let bands: Vec<f32> = (0..route.line.len())

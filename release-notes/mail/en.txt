@@ -1,3 +1,1 @@
-🏡 Houses show what they are made of: stone, brick, wood, tiles and slates; tracks show their gravel. A box in Settings › Video takes it away.
-🚧 Car parks have their trees in planted islands and a bay for disabled drivers; at crossings the pavement comes down to the road; manhole covers in the streets.
-🔧 Fixed: bumpy car parks, flat now; the small bright dots on the rider in the shade; the village's name after a jump in the inspection.
+🔧 Fixed: car parks are level with the road; some lay over it.

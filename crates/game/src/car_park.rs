@@ -11,7 +11,7 @@
 //! hatched way beside it.
 
 use glam::{Vec2, Vec3};
-use rustine_world::fine::Plane;
+use rustine_world::fine::Level;
 use rustine_world::{Grid, Line, Route, Tree, Way, Ways};
 
 use crate::drape::{self, Corner};
@@ -33,6 +33,8 @@ const BAY_DEEP_M: f32 = 5.0;
 /// leaves, this deep at least.
 const BAY_SHORTEST_M: f32 = 3.5;
 const LINE_M: f32 = 0.12;
+/// How long a piece of a slab is at most where it bends to meet the road.
+const PIECE_M: f32 = 2.0;
 /// The bays of a row: this many side by side at least; and the room each
 /// has before it to drive in and out.
 const ROW_LEAST: usize = 3;
@@ -313,7 +315,7 @@ fn for_the_disabled(m: &mut FlatMesh, lay: Lay, bay: &Bay) {
 #[derive(Clone, Copy)]
 struct Lay<'a> {
     g: &'a Grid,
-    level: Option<Plane>,
+    level: Option<&'a Level>,
 }
 
 impl Lay<'_> {
@@ -327,8 +329,22 @@ impl Lay<'_> {
             return drape::triangle(m, self.g, corners, lift);
         }
         let at = |p: Vec2| Vec3::new(p.x, self.height(p) + lift, p.y);
-        let [a, b, c] = corners;
-        m.tri_facing(at(a.0), at(b.0), at(c.0), Vec3::Y, a.1);
+        // In pieces where it comes to the road's height, whole elsewhere.
+        let mut todo = vec![corners.map(|(p, _)| p)];
+        while let Some([a, b, c]) = todo.pop() {
+            let sides = [a.distance(b), b.distance(c), c.distance(a)];
+            let longest = (0..3)
+                .max_by(|j, k| sides[*j].total_cmp(&sides[*k]))
+                .unwrap_or(0);
+            if sides[longest] > PIECE_M && self.bends(&[a, b, c]) {
+                let [a, b, c] = [[a, b, c], [b, c, a], [c, a, b]][longest];
+                let middle = (a + b) / 2.0;
+                todo.push([a, middle, c]);
+                todo.push([middle, b, c]);
+                continue;
+            }
+            m.tri_facing(at(a), at(b), at(c), Vec3::Y, corners[0].1);
+        }
     }
 
     fn quad(&self, m: &mut FlatMesh, corners: [Corner; 4], lift: f32) {
@@ -338,6 +354,21 @@ impl Lay<'_> {
         let [a, b, c, d] = corners;
         self.triangle(m, [a, b, c], lift);
         self.triangle(m, [a, c, d], lift);
+    }
+
+    /// Whether the slab bends towards the road anywhere in a triangle.
+    fn bends(&self, corners: &[Vec2; 3]) -> bool {
+        self.level.is_some_and(|level| {
+            let [a, b, c] = *corners;
+            let pieces = 4 + (a.distance(b).max(b.distance(c)).max(c.distance(a)) / 4.0) as usize;
+            (0..=pieces).any(|i| {
+                (0..=pieces - i).any(|j| {
+                    let (u, v) = (i as f32 / pieces as f32, j as f32 / pieces as f32);
+                    let p = a + (b - a) * u + (c - a) * v;
+                    level.bends_at(p.x, p.y)
+                })
+            })
+        })
     }
 
     /// The side of the slab, down to the ground around it where that is

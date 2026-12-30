@@ -1572,7 +1572,7 @@ pub struct Route {
     worked: Vec<bool>,
     /// The even ground of each car park, where it could be made
     /// (`fine::level`).
-    levels: Vec<Option<fine::Plane>>,
+    levels: Vec<Option<fine::Level>>,
 }
 
 fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
@@ -1974,8 +1974,8 @@ impl Route {
     }
 
     /// The even ground of car park `n`, where it could be made even.
-    pub fn level_of(&self, n: usize) -> Option<fine::Plane> {
-        self.levels.get(n).copied().flatten()
+    pub fn level_of(&self, n: usize) -> Option<&fine::Level> {
+        self.levels.get(n)?.as_ref()
     }
 
     /// The distance between two points of the line.
@@ -3187,6 +3187,59 @@ mod tests {
         // It may slope, as a whole, and gently.
         let slope = (level.at(160.0, 22.0) - level.at(120.0, 22.0)).abs() / 40.0;
         assert!(slope < 0.1, "{slope}");
+    }
+
+    #[test]
+    fn a_car_park_is_level_with_the_road_through_it_or_by_it() {
+        // In a hollow of the ground, or on a rise: the road says how high
+        // it is, and nothing of it stands over the road's asphalt.
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let mut looked_at = 0;
+        for k in (4..route.line.len() - 4).step_by(5) {
+            let (p, q) = (route.line[k], route.line[k + 1]);
+            let length = (q[0] - p[0]).hypot(q[1] - p[1]);
+            let (ux, uz) = ((q[0] - p[0]) / length, (q[1] - p[1]) / length);
+            // Forty metres along it: over it all, then beside it.
+            for (from, to) in [(-9.0, 9.0), (6.0, 22.0)] {
+                let corner = |s: f32, t: f32| [p[0] + ux * s - uz * t, p[1] + uz * s + ux * t];
+                let mut route = route.clone();
+                route.car_parks = vec![vec![
+                    corner(-20.0, from),
+                    corner(20.0, from),
+                    corner(20.0, to),
+                    corner(-20.0, to),
+                ]];
+                route.level_car_parks();
+                let Some(level) = route.level_of(0) else {
+                    continue;
+                };
+                if from > 0.0 && level.plane_only() {
+                    continue;
+                }
+                let line = near::Line::of(&route);
+                for i in -20..=20 {
+                    for j in (from as i32)..=(to as i32) {
+                        let [x, z] = corner(i as f32, j as f32);
+                        let Some((d, n, _)) = line.off(x, z) else {
+                            continue;
+                        };
+                        if route.on_bridge(n) || route.in_tunnel(n) || (from > 0.0 && d > 7.0) {
+                            continue;
+                        }
+                        if d < route.half_width_at(n) + route.shoulder_at(n) + 0.3 {
+                            let over = level.at(x, z) - route.line[n][2];
+                            let step = (route.line[n][2]
+                                - route.line[(n + 1).min(route.line.len() - 1)][2])
+                                .abs();
+                            assert!(over.abs() < 0.12 + step, "{over} at {x}, {z}, point {n}");
+                            looked_at += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(looked_at > 500, "{looked_at}");
     }
 
     #[test]
