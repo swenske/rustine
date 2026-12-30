@@ -66,7 +66,7 @@ impl ksni::Tray for Item {
     }
 
     /// A left click: the game to the front.
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         let _ = self.to.send(Ask::Show);
     }
 
@@ -78,7 +78,7 @@ impl ksni::Tray for Item {
                 StandardItem {
                     // An underscore marks a key to the desktop: none here.
                     label: line.replace('_', "__"),
-                    activate: Box::new(move |item: &mut Self| {
+                    activate: Box::new(move |item: &mut Self, _token| {
                         let _ = item.to.send(ask);
                     }),
                     ..Default::default()
