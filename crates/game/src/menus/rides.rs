@@ -351,7 +351,7 @@ pub fn means<T: Copy + Into<f64>>(values: &[T], points: usize) -> Vec<f32> {
             let to = ((k + 1) * values.len() / points).clamp(from, values.len());
             let stretch = &values[from..to];
             let sum: f64 = stretch.iter().map(|v| (*v).into()).sum();
-            (!stretch.is_empty()).then(|| (sum / stretch.len() as f64) as f32)
+            (!stretch.is_empty()).then_some((sum / stretch.len() as f64) as f32)
         })
         .collect()
 }

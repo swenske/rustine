@@ -473,7 +473,7 @@ pub fn depth_of(focal_mm: f32, n: f32, focus_m: f32) -> Depth {
     let s = focus_m * 1000.0;
     let hyperfocal = f * f / (n * CONFUSION_MM) + f;
     let near = s * (hyperfocal - f) / (hyperfocal + s - 2.0 * f) / 1000.0;
-    let far = (s < hyperfocal - f).then(|| s * (hyperfocal - f) / (hyperfocal - s) / 1000.0);
+    let far = (s < hyperfocal - f).then_some(s * (hyperfocal - f) / (hyperfocal - s) / 1000.0);
     // The wider the lens's opening, the more it blurs.
     let amount = (f / n / 150.0).clamp(0.01, 0.3);
     Depth {

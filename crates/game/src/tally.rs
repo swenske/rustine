@@ -122,13 +122,13 @@ impl Tally {
     /// The mean heart rate since the start, over the seconds a monitor
     /// said one; none before.
     pub fn mean_heart_bpm(&self) -> Option<f32> {
-        (self.beats.1 > 0.0).then(|| (self.beats.0 / self.beats.1) as f32)
+        (self.beats.1 > 0.0).then_some((self.beats.0 / self.beats.1) as f32)
     }
 
     /// The mean cadence since the start, over the seconds the legs
     /// turned; none before.
     pub fn mean_cadence_rpm(&self) -> Option<f32> {
-        (self.turns.1 > 0.0).then(|| (self.turns.0 / self.turns.1) as f32)
+        (self.turns.1 > 0.0).then_some((self.turns.0 / self.turns.1) as f32)
     }
 
     /// The mean speed since the start, km/h: as the power's mean, over

@@ -50,7 +50,7 @@ impl Telemetry {
 
     /// The frames a second while riding, since the last report.
     pub fn fps(&self) -> Option<f32> {
-        (self.frames.1 >= 10.0).then(|| (self.frames.0 as f64 / self.frames.1) as f32)
+        (self.frames.1 >= 10.0).then_some((self.frames.0 as f64 / self.frames.1) as f32)
     }
 
     /// What there is to tell of this computer (`computer`), as far as
