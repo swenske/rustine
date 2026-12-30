@@ -3743,6 +3743,8 @@ print(f"filed under {region}; the road lies between {min(g[0] for g in geo):.2f}
 # picnic tables and drinking water by the road and the paths near it; cafés, restaurants, bars, bakeries and shops
 # on the route's streets, with their names. Fetched once into the cache, for the track's surroundings.
 POI_NEAR = {"bench": 120, "picnic": 120, "water": 120, "cafe": 70, "restaurant": 70, "bar": 70, "bakery": 70, "shop": 70}
+# What has a front on the street and is no shop to OpenStreetMap: its trade (`Poi::trade`).
+OFFICES = {"post_office": "post", "pharmacy": "pharmacy", "bank": "bank"}
 def poi_kind(tags):
     amenity, shop = tags.get("amenity"), tags.get("shop")
     if amenity == "bench": return "bench"
@@ -3752,6 +3754,7 @@ def poi_kind(tags):
     if amenity in ("restaurant", "fast_food"): return "restaurant"
     if amenity in ("bar", "pub", "biergarten"): return "bar"
     if shop in ("bakery", "pastry"): return "bakery"
+    if amenity in OFFICES: return "shop"
     if shop and shop not in ("vacant", "no"): return "shop"
     return None
 # What a shop sells, as its front shows it (crates/world, Poi::trade): OpenStreetMap's kinds of shop, in a few trades.
@@ -3763,7 +3766,7 @@ TRADES = {"grocery": ("convenience", "supermarket", "greengrocer", "deli", "gene
           "books": ("books", "newsagent", "stationery", "tobacco", "kiosk", "gift"),
           "beauty": ("hairdresser", "beauty", "cosmetics", "perfumery", "chemist")}
 def trade_of(tags):
-    return next((trade for trade, shops in TRADES.items() if tags.get("shop") in shops), None)
+    return OFFICES.get(tags.get("amenity")) or next((trade for trade, shops in TRADES.items() if tags.get("shop") in shops), None)
 pois_path = f"{cache}/osm-pois.json"
 if not os.path.exists(pois_path):
     lat_pad = 400 / 111_000
@@ -3774,8 +3777,27 @@ if not os.path.exists(pois_path):
                      'way["amenity"~"^(cafe|ice_cream|restaurant|fast_food|bar|pub|biergarten)$"]'), area, out="center tags")
     open(pois_path, "wb").write(data)
     print(f"fetched OpenStreetMap's points of interest: {len(json.loads(data)['elements'])} elements")
-pois = []
-for element in json.load(open(pois_path))["elements"]:
+# The post offices, the pharmacies and the banks: fetched apart, for the caches made before they were asked for;
+# when OpenStreetMap does not answer, the route goes without them.
+OFFICES_PATH = f"{cache}/osm-offices.json"
+def osm_offices():
+    if not os.path.exists(OFFICES_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        try: data = overpass([f'nwr["amenity"~"^({"|".join(OFFICES)})$"]'], around, out="center tags", must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no post office, pharmacy nor bank from it this time")
+            return []
+        open(OFFICES_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's post offices, pharmacies and banks: {len(json.loads(data)['elements'])} elements")
+    return json.load(open(OFFICES_PATH))["elements"]
+pois, seen_places = [], set()
+for element in json.load(open(pois_path))["elements"] + osm_offices():
+    # One that is a shop too is in both.
+    place = (element.get("type"), element.get("id"))
+    if place in seen_places: continue
+    seen_places.add(place)
     tags = element.get("tags", {})
     kind = poi_kind(tags)
     spot = (element["lat"], element["lon"]) if "lat" in element else (element["center"]["lat"], element["center"]["lon"]) if "center" in element else None
@@ -3783,7 +3805,9 @@ for element in json.load(open(pois_path))["elements"]:
     x, z = local(*SRC.project(*spot))
     if not SRC.on_the_grid(x, z) or route_distance(x, z, 5)[0] > POI_NEAR[kind]: continue
     poi = {"kind": kind, "x": round(x, 1), "z": round(z, 1)}
-    called = " ".join((tags.get("name") or "").split())
+    # A post office is filed under its town's name: its front says whose it is.
+    whose = (tags.get("brand") or tags.get("operator") if tags.get("amenity") == "post_office" else None) or tags.get("name")
+    called = " ".join((whose or "").split())
     if called and kind not in ("bench", "picnic", "water"): poi["name"] = called[:40]
     if kind == "shop" and trade_of(tags): poi["trade"] = trade_of(tags)
     pois.append(poi)

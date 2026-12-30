@@ -579,6 +579,11 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         where = {"lat": round(lat, 7), "lon": round(lon, 7)}
         elements.append({"type": kind, "id": n + 1, **(where if kind == "node" else {"center": where}), "tags": tags})
     write("osm-pois.json", json.dumps({"elements": elements}))
+    # And its post office, named as OpenStreetMap does.
+    lat, lon = unproject(l93, *lambert(29.5, 8.0))
+    write("osm-offices.json", json.dumps({"elements": [
+        {"type": "node", "id": 401, "lat": round(lat, 7), "lon": round(lon, 7),
+         "tags": {"amenity": "post_office", "name": "Villeneuve", "brand": "La Poste"}}]}))
     # What else OpenStreetMap has (`out tags geom`): the war memorial, the wash house again, the pool of a garden.
     def node(n, at, tags):
         lat, lon = unproject(l93, *lambert(*at))

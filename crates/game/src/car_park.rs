@@ -8,7 +8,8 @@
 //! route's road. The trees that stand in one (the LiDAR saw them) grow in
 //! planted islands, a kerb around each; and a car park of some size has its
 //! bay for the disabled, by the house nearest to it, blue under its sign, a
-//! hatched way beside it.
+//! hatched way beside it. Cars stand in some of the others, as many as
+//! each car park's number says, the same at every ride.
 
 use glam::{Vec2, Vec3};
 use rustine_world::fine::Level;
@@ -17,6 +18,7 @@ use rustine_world::{Grid, Line, Route, Tree, Way, Ways};
 use crate::drape::{self, Corner};
 use crate::geometry::{FlatMesh, rgb};
 use crate::route::{KERB, asphalt, brighten, chance, grass_of, paving, triangles_of};
+use crate::vehicles::{self, Vehicle};
 
 /// How far above the ground the asphalt lies, metres: under the paths and
 /// the tracks painted on it (`route::lift_of`), over the fringes of their
@@ -42,6 +44,10 @@ const ROOM_M: f32 = 4.8;
 /// A car park whose edge is this close to a pavement or an aisle goes up
 /// to it.
 const UP_TO_M: f32 = 3.4;
+
+/// The cars in the bays are whole this close to the route's road; further,
+/// their shape alone.
+const WHOLE_CARS_M: f32 = 60.0;
 
 /// Bays are painted in the car parks this close to the route, no further.
 const BAYS_WITHIN_M: f32 = 200.0;
@@ -581,9 +587,16 @@ impl Paved {
 
 /// The car parks of a route, paved, their bays painted.
 pub fn car_parks(route: &Route) -> FlatMesh {
-    let mut m = FlatMesh::new();
+    let (mut m, cars) = laid_out(route);
+    m.append(cars);
+    m
+}
+
+/// The car parks as they are laid out, and the cars in their bays.
+fn laid_out(route: &Route) -> (FlatMesh, FlatMesh) {
+    let (mut m, mut cars) = (FlatMesh::new(), FlatMesh::new());
     if route.car_parks.is_empty() {
-        return m;
+        return (m, cars);
     }
     let g = &route.grid;
     let (line, ways) = (Line::of(route), Ways::of(route));
@@ -810,6 +823,7 @@ pub fn car_parks(route: &Route) -> FlatMesh {
                 }
             }
         }
+        let mut kept_free: Option<Vec2> = None;
         // The bay for the disabled: a whole one with another after it, the
         // nearest to a house.
         if bays.iter().map(Vec::len).sum::<usize>() >= BAYS_FOR_ONE {
@@ -828,10 +842,71 @@ pub fn car_parks(route: &Route) -> FlatMesh {
                 .min_by(|a, b| away(a.mouth).total_cmp(&away(b.mouth)));
             if let Some(bay) = best {
                 for_the_disabled(&mut m, lay, &bay);
+                kept_free = Some(bay.mouth);
+            }
+        }
+        // Cars in some of the bays: how many, this car park says.
+        let full = 0.3 + 0.45 * chance(n as u32, 45);
+        for (r, run) in bays.iter().enumerate() {
+            for (j, bay) in run.iter().enumerate() {
+                let seed = (n as u32) << 12 ^ (r as u32) << 6 ^ j as u32;
+                // The disabled's most often empty, and the way beside it.
+                let reserved = kept_free.is_some_and(|free| {
+                    free.distance(bay.mouth) < 0.1
+                        || free.distance(bay.mouth - bay.along * BAY_WIDE_M) < 0.1
+                });
+                if !reserved && chance(seed, 46) < full {
+                    let middle = bay.at(BAY_WIDE_M / 2.0, bay.deep / 2.0);
+                    let near = line
+                        .off(middle.x, middle.y)
+                        .is_some_and(|(d, _, _)| d < WHOLE_CARS_M);
+                    park(&mut cars, lay, bay, seed, near);
+                }
             }
         }
     }
-    m
+    (m, cars)
+}
+
+/// Parks a car in a bay, nose in more often than not, not quite in its
+/// middle nor quite straight: one that leaves the lines clear, none where
+/// the bay is too short for any. `near` the route's road, the whole car;
+/// further, its shape alone.
+fn park(m: &mut FlatMesh, lay: Lay, bay: &Bay, seed: u32, near: bool) {
+    let fits = |vehicle: &Vehicle| vehicle.half().y * 2.0 < bay.deep + 0.1;
+    let Some(vehicle) = (0..4)
+        .map(|again| Vehicle::car_of(seed ^ again << 20))
+        .find(fits)
+    else {
+        return;
+    };
+    let half = vehicle.half();
+    let aside = (chance(seed, 47) - 0.5) * 0.3;
+    // Its front a little short of the end of the bay.
+    let deep = (bay.deep - half.y - 0.15 - 0.25 * chance(seed, 48)).max(half.y);
+    let at = bay.at(BAY_WIDE_M / 2.0 + aside, deep);
+    let nose = if chance(seed, 49) < 0.72 {
+        bay.into
+    } else {
+        -bay.into
+    };
+    let nose = Vec2::from_angle((chance(seed, 50) - 0.5) * 0.06).rotate(nose);
+    // On the asphalt, as it slopes.
+    let right = crate::life::right_of(nose);
+    let slope = |way: Vec2, reach: f32| {
+        (lay.height(at + way * reach) - lay.height(at - way * reach)) / (2.0 * reach)
+    };
+    let (rise, lean) = (slope(nose, half.y), slope(right, half.x));
+    if rise.abs() > 0.2 || lean.abs() > 0.2 {
+        return;
+    }
+    let foot = Vec3::new(at.x, lay.height(at) + LIFT_M, at.y);
+    let turn = crate::life::sitting(nose, rise, lean);
+    if near {
+        vehicles::draw(m, foot, turn, vehicle, seed, true, false);
+    } else {
+        vehicles::far(m, foot, turn, vehicle, seed);
+    }
 }
 
 /// Whether a way runs in an outline: half its length at least, a metre at
@@ -869,9 +944,24 @@ mod tests {
     }
 
     #[test]
+    fn cars_stand_in_the_bays_and_out_of_the_way() {
+        let route = parked();
+        let m = laid_out(&route).1;
+        // Tyres, on the car park only.
+        let ring: Vec<Vec2> = route.car_parks[0].iter().map(|p| Vec2::from(*p)).collect();
+        let tyres: Vec<Vec3> = m
+            .faces()
+            .filter(|(_, c)| *c == rgb(crate::life::TYRE))
+            .flat_map(|(corners, _)| corners)
+            .collect();
+        assert!(!tyres.is_empty(), "no car in any bay");
+        assert!(tyres.iter().all(|p| inside(&ring, Vec2::new(p.x, p.z))));
+    }
+
+    #[test]
     fn a_car_park_is_paved_and_its_bays_painted_and_none_without_one() {
         let route = parked();
-        let m = car_parks(&route);
+        let m = laid_out(&route).0;
         let asphalt = m
             .faces()
             .filter(|(_, color)| *color != rgb(0xe8e6df))
@@ -941,7 +1031,7 @@ mod tests {
         ];
         route.species.clear();
         let grass = rgb(grass_of(route.climate));
-        let m = car_parks(&route);
+        let m = laid_out(&route).0;
         let green: Vec<[Vec3; 3]> = m
             .faces()
             .filter(|(_, color)| *color == grass)
@@ -996,7 +1086,7 @@ mod tests {
             .find(|way| way.points[0] == [118.0, 26.6])
             .unwrap();
         assert!(lane.parking);
-        let m = car_parks(&route);
+        let m = laid_out(&route).0;
         let lines: Vec<[Vec3; 3]> = m
             .faces()
             .filter(|(_, color)| *color == rgb(0xe8e6df))
@@ -1060,7 +1150,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let m = car_parks(&route);
+        let m = laid_out(&route).0;
         let lines: Vec<[glam::Vec3; 3]> = m
             .faces()
             .filter(|(_, color)| *color == rgb(0xe8e6df))
@@ -1096,7 +1186,7 @@ mod tests {
         // A narrow one, 14 m across: shorter bays on both sides.
         route.car_parks[0] = vec![[120.0, 15.0], [160.0, 15.0], [160.0, 29.0], [120.0, 29.0]];
         route.level_car_parks();
-        let m = car_parks(&route);
+        let m = laid_out(&route).0;
         let lines: Vec<[glam::Vec3; 3]> = m
             .faces()
             .filter(|(_, color)| *color == rgb(0xe8e6df))

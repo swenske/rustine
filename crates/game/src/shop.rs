@@ -81,10 +81,57 @@ pub(crate) struct Front {
     /// it, where that slopes: the steps to its door.
     pub up: f32,
     pub drop: f32,
-    /// The point of the road's line in front of it, and how far its wall
-    /// is from the road's middle.
-    pub k: usize,
-    pub d: f32,
+    /// How far its wall is from the asphalt before it, and from what
+    /// people walk on beside that.
+    pub asphalt: f32,
+    pub pavement: f32,
+}
+
+/// What a wall looks onto: how far the asphalt is and how far what people
+/// walk on beside it, whether it is the route's own road.
+struct Before {
+    asphalt: f32,
+    pavement: f32,
+    route: bool,
+}
+
+/// What a point of a wall that looks out along `out` faces: the route's
+/// road, else another street near it.
+fn before(route: &Route, line: &Line, ways: &Ways, p: Vec2, out: Vec2) -> Option<Before> {
+    let faces = |toward: Vec2| out.dot(toward) >= 0.6;
+    if let Some((d, k, away)) = line.off(p.x, p.y) {
+        let toward = -Vec2::from(away);
+        if d <= FRONT_M && faces(toward) {
+            let beside = route.beside(k);
+            let taken = [
+                beside.edge + route.shoulder_at(k),
+                beside.walk.1,
+                beside.park.map_or(0.0, |park| park.1),
+            ]
+            .into_iter()
+            .fold(0.0, f32::max);
+            return Some(Before {
+                asphalt: d - route.half_width_at(k),
+                pavement: d - taken,
+                route: true,
+            });
+        }
+    }
+    // Another street, out in front of it.
+    const REACH_M: f32 = 15.0;
+    let ahead = p + out * 3.0;
+    let (depth, away, _) = ways.intrusion(ahead.x, ahead.y, |way| {
+        (way.kind == Way::ROAD && way.heights.is_none() && !way.parking)
+            .then_some(way.width / 2.0 + REACH_M)
+    })?;
+    let toward = -Vec2::from(away);
+    let asphalt = REACH_M - depth + 3.0 * out.dot(toward);
+    // Nor one that runs under the wall, or behind it.
+    (faces(toward) && asphalt > 0.4).then_some(Before {
+        asphalt,
+        pavement: (asphalt - crate::route::WAY_PAVEMENT_M).max(0.0),
+        route: false,
+    })
 }
 
 impl Front {
@@ -132,7 +179,7 @@ pub(crate) fn fronts(route: &Route) -> Vec<Front> {
     if !route.pois.iter().any(Poi::indoors) {
         return found;
     }
-    let (line, road) = (Line::of(route), Corridor::of(route));
+    let (line, road, ways) = (Line::of(route), Corridor::of(route), Ways::of(route));
     let mut houses: std::collections::HashMap<usize, Option<Walls>> = Default::default();
     for (n, poi) in route.pois.iter().enumerate() {
         if !poi.indoors() {
@@ -175,7 +222,7 @@ pub(crate) fn fronts(route: &Route) -> Vec<Front> {
             .or_insert_with(|| walls_of(&route.grid, &road, &route.buildings[house]));
         if let Some(front) = walls
             .as_ref()
-            .and_then(|walls| on_a_wall(route, &line, n, house, walls, &found))
+            .and_then(|walls| on_a_wall(route, &line, &ways, n, house, walls, &found))
         {
             found.push(front);
         }
@@ -188,6 +235,7 @@ pub(crate) fn fronts(route: &Route) -> Vec<Front> {
 fn on_a_wall(
     route: &Route,
     line: &Line,
+    ways: &Ways,
     n: usize,
     house: usize,
     walls: &Walls,
@@ -207,12 +255,9 @@ fn on_a_wall(
         let along = (b - a) / length;
         let out = Vec2::new(along.y, -along.x) * turns;
         let middle = (a + b) / 2.0;
-        let Some((d, at, away)) = line.off(middle.x, middle.y) else {
+        let Some(faces) = before(route, line, ways, middle, out) else {
             continue;
         };
-        if d > FRONT_M || out.dot(-Vec2::from(away)) < 0.6 {
-            continue;
-        }
         // Where along it: before the point, else as near as others leave
         // room, a narrower front if it takes one.
         let wanted = (p - a).dot(along);
@@ -246,7 +291,9 @@ fn on_a_wall(
             continue;
         };
         let foot = a + along * s;
-        let score = d + 0.7 * foot.distance(p);
+        // The nearest to its street and to the point; the route's own road
+        // before another as near.
+        let score = faces.asphalt + 0.7 * foot.distance(p) + if faces.route { 0.0 } else { 3.0 };
         if best.as_ref().is_some_and(|(least, _)| *least <= score) {
             continue;
         }
@@ -308,8 +355,8 @@ fn on_a_wall(
                 deep,
                 up,
                 drop: floor - lowest,
-                k: at,
-                d,
+                asphalt: faces.asphalt,
+                pavement: faces.pavement,
             },
         ));
     }
@@ -415,10 +462,17 @@ fn paint_of(poi: &Poi, seed: u32) -> [f32; 4] {
         (_, Some("books")) => &[0x24406e, 0x3a4a3a],
         (_, Some("fashion")) => &[0x26262b, 0x4a3f4c],
         (_, Some("beauty")) => &[0x2b2d42, 0x57404a],
+        (_, Some("post")) => &[POST],
+        (_, Some("pharmacy")) => &[0x2c6e49],
+        (_, Some("bank")) => &[0x23395d, 0x3b3f45],
         _ => &[0x22303f, 0x3a2a22, 0x1f3b2d, 0x4a1f28],
     };
     pick(colors, seed, 2)
 }
+
+/// The yellow of the post, and the blue of its name.
+const POST: u32 = 0xf0c000;
+const POST_INK: u32 = 0x1d3c7c;
 
 /// What a front with no name says it is.
 fn trade_said(poi: &Poi) -> Option<String> {
@@ -433,6 +487,9 @@ fn trade_said(poi: &Poi) -> Option<String> {
         (_, Some("books")) => t("shop.books").to_string(),
         (_, Some("fashion")) => t("shop.fashion").to_string(),
         (_, Some("beauty")) => t("shop.beauty").to_string(),
+        (_, Some("post")) => t("shop.post").to_string(),
+        (_, Some("pharmacy")) => t("shop.pharmacy").to_string(),
+        (_, Some("bank")) => t("shop.bank").to_string(),
         _ => return None,
     })
 }
@@ -569,7 +626,8 @@ fn room(m: &mut FlatMesh, front: &Front, poi: &Poi) {
         (PoiKind::Bakery, _) => (0xe9d9b4, 0xb59a78),
         (PoiKind::Cafe | PoiKind::Bar, _) => (0xc9a77a, 0x7c5a3e),
         (PoiKind::Restaurant, _) => (0xd8c6a6, 0x8a6a4c),
-        (_, Some("butcher")) => (0xf0efe9, 0xc9c4ba),
+        (_, Some("butcher" | "pharmacy")) => (0xf0efe9, 0xc9c4ba),
+        (_, Some("post")) => (0xe9e6da, 0x8f8b84),
         (_, Some("beauty")) => (0xe6dcd8, 0xb8b2ac),
         (_, Some("fashion")) => (0xe9e4da, 0xa88c6c),
         (_, Some("books")) => (0xcdb994, 0x7f6146),
@@ -840,6 +898,41 @@ fn room(m: &mut FlatMesh, front: &Front, poi: &Poi) {
             );
             window_shelf(&mut b, window, spines, (0.22, 0.27), seed);
         }
+        (_, Some("post" | "bank")) => {
+            // Its counter under a band of its colour, posters behind, and
+            // a machine by the door: stamps, or banknotes.
+            let color = if trade == Some("post") {
+                POST
+            } else {
+                0x23395d
+            };
+            b.block(0.0, -counter, 0.55, [half * 0.75, 0.55, 0.28], 0xd8d2c6);
+            b.block(0.0, -counter + 0.05, 0.95, [half * 0.76, 0.08, 0.29], color);
+            b.keeper(half * 0.3, -counter - 0.6, seed);
+            for n in 0..3u32 {
+                let s = (n as f32 - 1.0) * half * 0.6;
+                let poster = pick(&[POST, 0x3f6f9f, 0xe4e0d4, 0xb5534a], seed ^ n, 47);
+                b.card(s, back + 0.03, 1.65, 0.32, 0.42, poster);
+            }
+            b.block(-half * 0.8, -0.7, 0.75, [0.24, 0.75, 0.22], color);
+            b.card(-half * 0.8, -0.47, 1.15, 0.16, 0.14, rgb(0xbfd4dc));
+        }
+        (_, Some("pharmacy")) => {
+            let boxes = &[0xf4f4f0, 0x2c8a5a, 0x5fa8d3, 0xf2b5a7, 0xd9e8dc];
+            b.shelves(
+                all,
+                back,
+                &[0.35, 0.8, 1.25, 1.7, 2.1],
+                (0.13, 0.25),
+                boxes,
+                0xe4e6e2,
+                seed,
+            );
+            b.block(0.0, -counter, 0.5, [half * 0.7, 0.5, 0.26], 0xf0f2ee);
+            b.block(0.0, -counter, 1.02, [half * 0.72, 0.02, 0.3], 0x2c8a5a);
+            b.keeper(half * 0.25, -counter - 0.55, seed);
+            window_shelf(&mut b, window, boxes, (0.18, 0.2), seed);
+        }
         (_, Some("beauty")) => {
             // Mirrors on the back wall, a chair before each.
             let chairs = (half * 2.0 / 1.3).floor().clamp(1.0, 3.0) as u32;
@@ -1069,9 +1162,21 @@ pub(crate) fn draw(
                 turn: facing(-front.out),
                 letter_m,
                 text,
-                ink: CREAM,
+                ink: if poi.trade.as_deref() == Some("post") {
+                    POST_INK
+                } else {
+                    CREAM
+                },
                 wide_m: 2.0 * half - 0.3,
             });
+        }
+    }
+    // A pharmacy's green cross, out from the wall at one end.
+    if poi.trade.as_deref() == Some("pharmacy") {
+        let (s, up) = (half - 0.15, head + 0.2);
+        b.block(s, 0.3, up, [0.02, 0.02, 0.3], 0x5c6266);
+        for (high, out) in [(0.36, 0.12), (0.12, 0.36)] {
+            b.block(s, 0.66, up, [0.05, high, out], 0x1fae5a);
         }
     }
     // An awning, in stripes, for one in two, more often where bread, fruit
@@ -1079,6 +1184,7 @@ pub(crate) fn draw(
     let share = match (poi.kind, poi.trade.as_deref()) {
         (PoiKind::Bakery | PoiKind::Cafe, _) => 0.7,
         (_, Some("grocery" | "flowers" | "butcher")) => 0.7,
+        (_, Some("post" | "pharmacy" | "bank")) => 0.0,
         (_, Some("books" | "beauty" | "fashion")) => 0.2,
         _ => 0.4,
     };
@@ -1246,7 +1352,7 @@ mod tests {
     fn a_shop_s_wall_is_open_onto_its_room_and_nothing_else_is_on_its_front() {
         let route = village();
         let found = fronts(&route);
-        assert_eq!(found.len(), 4);
+        assert_eq!(found.len(), 5);
         let houses = crate::route::buildings(&route);
         for front in &found {
             assert!(front.deep >= DEEP_M.0, "{front:?}");

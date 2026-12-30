@@ -194,17 +194,9 @@ fn shop_front(
     let (along, wide) = (front.along, front.half * 2.0);
     // On the pavement, below its floor where that is up some steps.
     let at = |s: f32, out: f32, up: f32| front.at(s, out, up - front.up);
-    let reach = (front.d - route.half_width_at(front.k) - 0.4).min(AWNING_OUT_M);
+    let reach = (front.asphalt - 0.4).min(AWNING_OUT_M);
     crate::shop::draw(&mut placed.still, &mut placed.letterings, front, poi, reach);
-    let beside = route.beside(front.k);
-    let pavement = front.d
-        - [
-            beside.edge + route.shoulder_at(front.k),
-            beside.walk.1,
-            beside.park.map_or(0.0, |park| park.1),
-        ]
-        .into_iter()
-        .fold(0.0, f32::max);
+    let pavement = front.pavement;
     let m = &mut placed.still;
     crate::shop::forecourt(m, route, line, ways, front);
     crate::shop::put_out(m, front, poi, pavement);
@@ -214,15 +206,7 @@ fn shop_front(
     // A terrace, where the pavement leaves room between its strips and the
     // wall: tables along the wall, two chairs at each, a parasol over them
     // where there is room.
-    let beside = route.beside(front.k);
-    let taken = [
-        beside.edge + route.shoulder_at(front.k),
-        beside.walk.1,
-        beside.park.map_or(0.0, |park| park.1),
-    ]
-    .into_iter()
-    .fold(0.0, f32::max);
-    let room = front.d - taken - 0.3;
+    let room = pavement - 0.3;
     if room < 0.9 {
         return;
     }
@@ -1254,13 +1238,13 @@ mod tests {
         // side street's on its plate; the regional park's sign where the
         // road comes into it; the house dug into the hillside.
         assert_eq!(placed.counts[0], 21);
-        // The café, the bakery, the hairdresser and the restaurant face
-        // the street, and the town hall has its flags.
-        assert_eq!(placed.counts[1], 5);
+        // The café, the bakery, the hairdresser, the restaurant and the
+        // post office face the street, and the town hall has its flags.
+        assert_eq!(placed.counts[1], 6);
         let fronts: Vec<&Lettering> = placed
             .letterings
             .iter()
-            .filter(|l| l.ink == CREAM)
+            .filter(|l| l.ink == CREAM || l.text == "La Poste")
             .collect();
         let mut names: Vec<&str> = fronts.iter().map(|l| l.text.as_str()).collect();
         names.sort();
@@ -1272,6 +1256,7 @@ mod tests {
                 "Café de la Place",
                 // One with no name says what it is.
                 "Coiffure",
+                "La Poste",
             ]
         );
         // A board faces the street: its text is turned towards the road.
@@ -1373,13 +1358,13 @@ mod tests {
         let route = village();
         let placed = place(&route);
         let shops = crate::shop::rooms(&route);
-        assert_eq!(shops.lights.len(), 4);
+        assert_eq!(shops.lights.len(), 5);
         assert_eq!(
             shops.rooms.triangle_count(),
             shops.rooms_lit.triangle_count()
         );
         // Two panes at least each: a window's and the door's.
-        assert!(shops.panes.triangle_count() >= 4 * 2 * 2);
+        assert!(shops.panes.triangle_count() >= 5 * 2 * 2);
         let count = |color: u32| {
             placed
                 .still
@@ -1543,7 +1528,7 @@ mod tests {
         let signs: Vec<&str> = fenced
             .letterings
             .iter()
-            .filter(|l| l.ink != CREAM && !stop.contains(&l.text.as_str()))
+            .filter(|l| l.ink != CREAM && l.text != "La Poste" && !stop.contains(&l.text.as_str()))
             .map(|l| l.text.as_str())
             .collect();
         assert!(signs.is_empty(), "{signs:?}");
@@ -1565,10 +1550,9 @@ mod tests {
             3
         );
         let signs = || {
-            placed
-                .letterings
-                .iter()
-                .filter(|l| l.ink != CREAM && !stop.contains(&l.text.as_str()))
+            placed.letterings.iter().filter(|l| {
+                l.ink != CREAM && l.text != "La Poste" && !stop.contains(&l.text.as_str())
+            })
         };
         let mut said: Vec<&str> = signs().map(|l| l.text.as_str()).collect();
         said.sort();

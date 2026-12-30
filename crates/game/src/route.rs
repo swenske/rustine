@@ -4951,14 +4951,19 @@ fn openings_beside(
     let columns = if church && length >= LANCET_BAY_M {
         ((length / spacing).floor() as u32).max(1)
     } else {
-        (length / spacing).floor() as u32
+        // One where a pane and its shutters fit: a front that curves is
+        // made of walls of two or three metres.
+        ((length / spacing).floor() as u32).max(u32::from(length >= width + 0.9))
     };
     let mut storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
     let mut storey = storey;
     // As many rows as the house has floors, if they fit.
     if let Some(floors) = facade.floors.filter(|_| !church) {
         let fit = ((tall - 0.4) / 2.3).floor().max(1.0) as u32;
-        storeys = floors.clamp(1, fit).min(8);
+        // No fewer than its height makes likely: the registry counts one
+        // floor of some houses 7 m high, whose walls were bare above it.
+        let likely = ((tall - 0.6) / 3.5).floor().max(1.0) as u32;
+        storeys = floors.max(likely).clamp(1, fit).min(8);
         storey = ((tall - 0.4) / storeys as f32).clamp(2.3, 3.4);
     }
     // Shutters on an old house, and on one nothing is known of; on half of
@@ -4982,7 +4987,7 @@ fn openings_beside(
     };
     let door_high = 2.1f32.min(tall - 0.15);
     // One door per house, on a wall chosen by the house itself.
-    let door_at = (!church && chance(n, 12) < 0.55)
+    let door_at = (!church && length >= spacing && chance(n, 12) < 0.55)
         .then(|| (chance(n, 13) * columns as f32) as u32 % columns);
     for column in 0..columns {
         let centre = (column as f32 + 0.5) / columns as f32 * length;
@@ -4996,20 +5001,19 @@ fn openings_beside(
             if foot + height > tall + 0.3 || height < 0.6 {
                 continue;
             }
-            if level == 0 && door_at == Some(column) {
+            // A door the ground in front of it would bury is a window.
+            if level == 0 && door_at == Some(column) && !above(centre, 0.4 + DOOR_UNDER_M, 1.0) {
                 if by_a_shop(centre, 0.4, 1.0) {
                     continue;
                 }
-                if !above(centre, 0.4 + DOOR_UNDER_M, 1.0) {
-                    pane(m, centre, 0.4, 1.0, door_high, door);
-                    // Its letter box, on the wall beside it.
-                    if ground.is_some() && length > 3.0 {
-                        let at = from + along * (centre + 0.82) + out * 0.08 + Vec3::Y * 1.6;
-                        let turn = Quat::from_rotation_y((-along.z).atan2(along.x));
-                        let colors = [0x3f5a4a, 0xd8d5cf, 0x6e2f35, 0x4a5560];
-                        let paint = colors[(chance(n, 93) * 4.0) as usize % 4];
-                        m.cuboid(at, Vec3::new(0.15, 0.17, 0.07), turn, rgb(paint));
-                    }
+                pane(m, centre, 0.4, 1.0, door_high, door);
+                // Its letter box, on the wall beside it.
+                if ground.is_some() && length > 3.0 {
+                    let at = from + along * (centre + 0.82) + out * 0.08 + Vec3::Y * 1.6;
+                    let turn = Quat::from_rotation_y((-along.z).atan2(along.x));
+                    let colors = [0x3f5a4a, 0xd8d5cf, 0x6e2f35, 0x4a5560];
+                    let paint = colors[(chance(n, 93) * 4.0) as usize % 4];
+                    m.cuboid(at, Vec3::new(0.15, 0.17, 0.07), turn, rgb(paint));
                 }
                 continue;
             }
@@ -7898,6 +7902,30 @@ pub mod tests {
         lane.ways[mouth.way].width = 2.0;
         assert!(!paved_beside(&lane.ways[mouth.way]));
         assert!(!opens(&lane, &lane.mouths[n]));
+    }
+
+    #[test]
+    fn a_curved_front_has_windows_on_each_floor_whatever_the_registry_counts() {
+        // A wall of 2.4 m, one of a curve, of a house 7.6 m high said to
+        // have one floor: a window on each of two, no door.
+        let facade = Facade {
+            floors: Some(1),
+            ..Facade::UNKNOWN
+        };
+        let mut m = FlatMesh::new();
+        openings_in(
+            &mut m,
+            Vec3::ZERO,
+            Vec3::new(2.4, 0.0, 0.0),
+            7.6,
+            Vec3::NEG_Z,
+            Building::HOUSE,
+            3,
+            &facade,
+            None,
+        );
+        let panes = m.faces().filter(|(_, c)| *c == rgb(GLASS)).count();
+        assert_eq!(panes, 2 * 2);
     }
 
     #[test]

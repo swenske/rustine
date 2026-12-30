@@ -408,6 +408,30 @@ pub fn draw(
     }
 }
 
+/// A car as it is seen from afar: its body and its cabin, in its paint.
+pub fn far(m: &mut FlatMesh, at: Vec3, turn: Quat, vehicle: Vehicle, k: u32) {
+    let paints = vehicle.paints();
+    let paint = rgb(paints[k as usize % paints.len()]);
+    let half = vehicle.half();
+    let mut block = |up: f32, back: f32, size: Vec3, color: [f32; 4]| {
+        m.cuboid(at + turn * Vec3::new(0.0, up, back), size, turn, color);
+    };
+    block(0.55, 0.0, Vec3::new(half.x, 0.33, half.y), paint);
+    let high = if vehicle == Vehicle::Van { 0.45 } else { 0.27 };
+    let long = half.y * if vehicle == Vehicle::Van { 0.72 } else { 0.5 };
+    let cabin = if vehicle == Vehicle::Van {
+        paint
+    } else {
+        rgb(GLASS)
+    };
+    block(
+        0.88 + high,
+        half.y * 0.15,
+        Vec3::new(half.x * 0.86, high, long),
+        cabin,
+    );
+}
+
 /// The lamps that shine of a vehicle: in front and behind, each in a mesh
 /// of its own (for a material that glows), white.
 pub fn lamps_of(vehicle: Vehicle) -> [FlatMesh; 2] {

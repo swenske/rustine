@@ -1,7 +1,4 @@
-🏡 Bakeries, cafés, butchers, bookshops…: real shop windows, and the room behind them, lit in the evening.
-🏡 Houses have gutters and letter boxes; barns and garages have doors.
-🌊 A canal crosses the valley on a stone bridge, with its towpaths.
-🚧 Pavements meet cleanly at junctions; cycle lanes no longer have any.
-🗺️ Railways run smoothly, without bumps.
-⚡ Large routes load faster.
-🔧 Fixed: power lines run under the eaves, no longer across windows or through the gantry; a river's sign out of the water.
+🚗 Cars are parked in the bays of car parks.
+🏡 Post offices, pharmacies and banks have their fronts.
+🏡 So do the shops that face a street next to the route.
+🔧 Fixed: curved façades have windows, on every floor.

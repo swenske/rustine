@@ -152,7 +152,9 @@ a few metres around a point: then what lies within 22 m of it) is a
 beach where it is not water; in Spain OpenStreetMap's beaches. The
 points of interest by the road come from OpenStreetMap in both
 countries (`pois`: benches, picnic tables, drinking water within 120 m,
-cafés, restaurants, bars, bakeries and shops within 70 m, with their
+cafés, restaurants, bars, bakeries and shops within 70 m (and the post
+offices, the pharmacies and the banks, as shops whose `trade` says it:
+a game that does not know it draws a shop), with their
 names and a shop's trade, `grocery`, `butcher`, `fashion`, `flowers`,
 `books` or `beauty` from its kind of shop; `rustine_world::Poi`, a kind
 a game does not know is let go),

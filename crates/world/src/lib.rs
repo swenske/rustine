@@ -889,7 +889,8 @@ pub struct Poi {
     #[serde(default)]
     pub number: Option<u32>,
     /// What a shop sells, as its front shows it: `grocery`, `butcher`,
-    /// `fashion`, `flowers`, `books`, `beauty`; None, a shop like any.
+    /// `fashion`, `flowers`, `books`, `beauty`; `post`, `pharmacy`, `bank`
+    /// (not shops, but with a front as they have); None, a shop like any.
     #[serde(default)]
     pub trade: Option<String>,
 }

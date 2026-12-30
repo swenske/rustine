@@ -1355,6 +1355,8 @@ drawn as water. `outbuilding.rs` gives the barns, the sheds and the
 garages near the road what is in their walls (they were blind): a
 garage's door or a barn's gate on the wall towards the road, a loft's
 shutter, small windows, one at least on any wall that is not short.
+The houses' windows go on round a front that curves, a wall of two metres
+after another, and on as many floors as its height makes likely.
 `fittings.rs` hangs on the houses near it their gutters and the pipe down
 from one, and stands their bins at the foot of one in five, off the road;
 a door has its letter box.
@@ -1398,7 +1400,10 @@ of three at least, along the aisles that go through (`Way::parking`) or
 backed against its sides, each with room before it to drive (`ROOM_M`)
 that no other bay takes, as deep as there is room for, 3.5 m at least. A
 short one-way street that runs along a car park is its aisle
-(`rustine_world`'s `tidy::aisles`): no pavement nor dashes. The trees
+(`rustine_world`'s `tidy::aisles`): no pavement nor dashes. Cars
+stand in some of the bays (`park`), as many as each car park's number
+says, whole within 60 m of the route's road and their shape alone
+further, seldom in the disabled's. The trees
 that stand in one grow in planted islands with a kerb, those that touch
 made one, which the bays keep off; from eight bays on, the one nearest
 to a house is for the disabled, a hatched way beside it; nothing of the
@@ -1473,8 +1478,10 @@ name when its sign stands there, how far the summit is, how steep the
 next kilometre and how high this one; a café, a restaurant, a bar,
 a bakery or a shop on the route's street has its front in the wall of
 its house that faces the road (`shop.rs`: `fronts` says where each is,
-clear of the others of its house, up to three steps over the pavement
-where the ground rises behind the wall): a frame of painted wood, its
+clear of the others of its house, on the route's road or, where its
+house has no wall there, on another street near it, up to three steps
+over the pavement where the ground rises behind the wall; the post
+offices, the pharmacies and the banks have theirs too): a frame of painted wood, its
 name on the fascia (`Lettering`, written by the game shell), else what
 it is (`shop.*` in the catalogues), an awning over some, over the
 pavement, never over the road. The wall is open behind its panes

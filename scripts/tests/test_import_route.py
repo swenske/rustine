@@ -345,7 +345,9 @@ class TheImporter(unittest.TestCase):
         names = {poi["kind"]: poi.get("name") for poi in pois}
         self.assertEqual(names["cafe"], "Café de la Place")
         self.assertEqual(names["bakery"], "Boulangerie Martin")
-        self.assertIsNone(names["shop"])
+        shops = {poi.get("trade"): poi.get("name") for poi in pois if poi["kind"] == "shop"}
+        # The hairdresser has no name; the post office says whose it is, not its town.
+        self.assertEqual(shops, {"beauty": None, "post": "La Poste"})
         self.assertIsNone(names["bench"])
         self.assertTrue(any("OpenStreetMap" in source for source in self.route["sources"]))
 
