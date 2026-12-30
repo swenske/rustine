@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.103.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.103.0...v0.103.1) (2026-12-30)
+
+### Bug Fixes
+
+* a car park is level with the road ([9bcfa9e](https://gitlab.sw-servers.net/swenske/rustine/commit/9bcfa9e4ac39cff91a68e92254609cf055cc7865)), references [#36](https://gitlab.sw-servers.net/swenske/rustine/issues/36)
+* **deps:** update rust crate lettre to v0.11.27 ([dff4db7](https://gitlab.sw-servers.net/swenske/rustine/commit/dff4db78d110533df7c7c74fc00ab2493503dcdf))
+* **deps:** update rust crate tokio to v1.55.1 ([950f339](https://gitlab.sw-servers.net/swenske/rustine/commit/950f3392bee5f88480a4c680d3743f268b8bb2c5))
+* **deps:** update rust crate zbus to v5.19.2 ([71b2fe3](https://gitlab.sw-servers.net/swenske/rustine/commit/71b2fe3fe79416d0b85cae0bbc9105713b3b7786))
+
 ## [0.103.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.102.2...v0.103.0) (2026-12-29)
 
 ### Features
