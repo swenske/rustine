@@ -63,7 +63,7 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Data_Xml_Dom
 # The game's icon in the notification area of a Linux desktop, where
 # Godot draws none (`crates/godot`'s `tray.rs`): freedesktop's
 # StatusNotifierItem over D-Bus, on a thread of its own.
-ksni = { version = "0.3.8", default-features = false, features = ["tokio", "blocking"] }
+ksni = { version = "0.4.0", default-features = false, features = ["tokio", "blocking"] }
 # The game's notifications on a Linux desktop (`crates/godot`'s
 # `notify.rs`): freedesktop's Desktop Notifications over D-Bus, with the
 # connection the icon's crate brings.
