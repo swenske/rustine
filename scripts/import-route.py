@@ -37,7 +37,7 @@ A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
 """
-import array, base64, calendar, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile, zlib
+import array, base64, calendar, colorsys, gzip, io, itertools, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile, zlib
 
 args, name_given, country, region_given = sys.argv[1:], None, None, None
 for option in ("--name", "--country", "--region"):
@@ -3934,6 +3934,76 @@ for e in marked:
     more.append(thing)
     osm_used = True
 print(f"painted on the road: {sorted((k, sum(1 for m in markings if m['kind'] == k)) for k in set(m['kind'] for m in markings))}")
+# The signs of the highway code (crates/world, RoadSign; crates/game's `road_signs.rs` places and draws them, with
+# those the ground says by itself): the stops, the give ways and the traffic lights, the schools near the road, and
+# where its speed limit changes. Fetched once into the cache; without an answer, the route goes without them.
+SIGNS_PATH = f"{cache}/osm-signs.json"
+def osm_signs():
+    if not os.path.exists(SIGNS_PATH):
+        pad = 60 / 111_000
+        wide = pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - wide, 4), round(min(lats) - pad, 4), round(max(lons) + wide, 4), round(max(lats) + pad, 4)]
+        try: data = overpass(['node["highway"~"^(stop|give_way|traffic_signals)$"]', 'nwr["amenity"="school"]',
+                              'way["highway"]["maxspeed"]'], around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no stop, traffic light, school nor speed limit from it this time")
+            return []
+        open(SIGNS_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's stops, traffic lights, schools and speed limits: {len(json.loads(data)['elements'])} elements")
+    return json.load(open(SIGNS_PATH))["elements"]
+road_signs, limited = [], {}
+AT_A_JUNCTION = {"stop": "stop", "give_way": "give_way", "traffic_signals": "lights"}
+for e in osm_signs():
+    tags = e.get("tags", {})
+    if tags.get("maxspeed", "").isdigit() and e["type"] == "way":
+        # Filed by squares of twenty metres, for the points of the route it runs under.
+        line_ = element_line(e)
+        for (ax, az), (bx, bz) in zip(line_, line_[1:]):
+            pieces = max(1, math.ceil(math.hypot(bx - ax, bz - az) / 8.0))
+            for k in range(pieces + 1):
+                x, z = ax + (bx - ax) * k / pieces, az + (bz - az) * k / pieces
+                limited.setdefault((int(x // 20), int(z // 20)), []).append((ax, az, bx, bz, int(tags["maxspeed"])))
+    kind = "school" if tags.get("amenity") == "school" else AT_A_JUNCTION.get(tags.get("highway"))
+    spot = element_at(e) if kind else None
+    if not spot or not SRC.on_the_grid(*spot): continue
+    d, i = route_distance(*spot, 6)
+    if i < 0 or d > {"school": 60.0, "lights": 12.0}.get(kind, 25.0): continue
+    if any(s["kind"] == kind and math.hypot(s["x"] - spot[0], s["z"] - spot[1]) < {"school": 150.0, "lights": 40.0}.get(kind, 3.0)
+           for s in road_signs): continue
+    road_signs.append({"kind": kind, "x": round(spot[0], 1), "z": round(spot[1], 1)})
+def limit_at(i):
+    """The limit of the road the route follows there: the nearest road's that runs along it, within eight metres."""
+    x, z = pts[i]
+    (ax, az), (bx, bz) = pts[wrap(i - 1)], pts[wrap(i + 1)]
+    dx, dz = bx - ax, bz - az
+    best = None
+    for cell in itertools.product(range(int(x // 20) - 1, int(x // 20) + 2), range(int(z // 20) - 1, int(z // 20) + 2)):
+        for px, pz, qx, qz, speed in limited.get(cell, ()):
+            ex, ez = qx - px, qz - pz
+            if abs(dx * ex + dz * ez) < 0.9 * math.hypot(dx, dz) * math.hypot(ex, ez): continue
+            t = min(max(((x - px) * ex + (z - pz) * ez) / ((ex * ex + ez * ez) or 1.0), 0.0), 1.0)
+            d = math.hypot(x - px - ex * t, z - pz - ez * t)
+            if d < 8.0 and (best is None or d < best[0]): best = (d, speed)
+    return best[1] if best else None
+# Where a new limit starts and holds for a hundred metres: a sign, unless the road says it by itself (the limit in
+# towns, whose sign is the town's; in France, the country's).
+IN_TOWN, IN_THE_COUNTRY = 50, 80 if SRC.code == "fr" else 90
+before, run, since = None, None, 0
+for i in range(count_pts):
+    speed = limit_at(i)
+    if speed is None: continue
+    if speed != run: run, since = speed, i
+    if speed != before and (i - since) * step >= 100.0:
+        if before is not None and not (speed == IN_THE_COUNTRY or speed == IN_TOWN and before >= IN_THE_COUNTRY):
+            x, z = by_the_road(since)
+            road_signs.append({"kind": "limit", "x": x, "z": z, "number": speed})
+        elif before is None and speed not in (IN_TOWN, IN_THE_COUNTRY):
+            x, z = by_the_road(since)
+            road_signs.append({"kind": "limit", "x": x, "z": z, "number": speed})
+        before = speed
+road_signs.sort(key=lambda s: (s["kind"], s["x"], s["z"]))
+osm_used |= bool(road_signs)
+print(f"signs of the highway code: {sorted((k, sum(1 for s in road_signs if s['kind'] == k)) for k in set(s['kind'] for s in road_signs))}")
 # Where the route crosses a named stream or river, its name on a blue sign a dozen metres before it (30 m before
 # the bridge over it, clear of the bridge's own sign), on the right
 # (France's custom; OpenStreetMap's names in Spain), never in a tunnel, once a name in 300 m.
@@ -4361,6 +4431,7 @@ if fences: route["fences"] = fences
 if any(wire_kv): route["wire_kv"] = wire_kv
 if power: route["power"] = power
 if markings: route["markings"] = markings
+if road_signs: route["road_signs"] = road_signs
 if off_asphalt:
     # From this point of the line on, this surface.
     route["surfaces"] = [[i, s] for i, s in enumerate(surface) if i == 0 or s != surface[i - 1]]

@@ -1092,6 +1092,44 @@ impl WaterworkKind {
     }
 }
 
+/// An inhabited place around the route: its name, where, and how much of a
+/// place it is (1 a town, 2 a village, more a hamlet, a locality).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub x: f32,
+    pub z: f32,
+    pub importance: u8,
+}
+
+/// A sign of the highway code by the route's road, or where another comes
+/// into it (OpenStreetMap's): what it says, where, and a limit's speed
+/// (`number`, km/h).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RoadSign {
+    pub kind: RoadSignKind,
+    pub x: f32,
+    pub z: f32,
+    #[serde(default)]
+    pub number: Option<u32>,
+}
+
+/// What a road sign says: what a newer file says that this build does not
+/// know is `Other`, and drawn as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoadSignKind {
+    Stop,
+    GiveWay,
+    /// Traffic lights.
+    Lights,
+    /// A speed limit that starts.
+    Limit,
+    School,
+    #[serde(other)]
+    Other,
+}
+
 /// A place the route enters: its name, and where along the route.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Sign {
@@ -1225,6 +1263,10 @@ struct File {
     walls: Vec<Wall>,
     #[serde(default)]
     waterworks: Vec<Waterwork>,
+    #[serde(default)]
+    places: Vec<Place>,
+    #[serde(default)]
+    road_signs: Vec<RoadSign>,
     #[serde(default)]
     fences: Vec<Fence>,
     #[serde(default)]
@@ -1559,6 +1601,10 @@ pub struct Route {
     /// The quays, pontoons, groynes, jetties, slipways and weirs (those
     /// this build knows).
     pub waterworks: Vec<Waterwork>,
+    /// The inhabited places around, and the signs of the highway code
+    /// OpenStreetMap knows by the road (those this build knows).
+    pub places: Vec<Place>,
+    pub road_signs: Vec<RoadSign>,
     /// The fences near the road (those this build knows).
     pub fences: Vec<Fence>,
     /// The tennis courts and the football pitches (those this build knows).
@@ -1924,6 +1970,12 @@ impl Route {
                 .waterworks
                 .into_iter()
                 .filter(|work| work.kind != WaterworkKind::Other && work.points.len() >= 2)
+                .collect(),
+            places: file.places,
+            road_signs: file
+                .road_signs
+                .into_iter()
+                .filter(|sign| sign.kind != RoadSignKind::Other)
                 .collect(),
             fences: file
                 .fences

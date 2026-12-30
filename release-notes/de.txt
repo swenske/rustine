@@ -1,3 +1,2 @@
-Autos parken in den Buchten der Parkplätze.
-Post, Apotheken und Banken haben ihre Fassade; Läden in Nebenstraßen auch.
-Behoben: gerundete Fassaden ohne Fenster.
+Schilder an den Straßen: Kurven, Stopp, Tempolimits, Zebrastreifen, Schulen.
+An Kreuzungen Richtung und Entfernung des nächsten Dorfs.

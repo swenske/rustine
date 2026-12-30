@@ -1,4 +1,3 @@
-🚗 Des voitures sont garées dans les places des parkings.
-🏡 La Poste, les pharmacies et les banques ont leur façade.
-🏡 Les commerces qui donnent sur une rue voisine du parcours ont la leur aussi.
-🔧 Corrigé : les façades arrondies ont des fenêtres, à chaque étage.
+🚦 Des panneaux le long des routes : virages, passages piétons, ralentisseurs, stops, cédez-le-passage, sens interdits.
+🚦 Limitations de vitesse, feux et écoles, là où ils sont vraiment.
+🚦 Aux carrefours, la direction et la distance du prochain village.

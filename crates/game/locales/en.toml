@@ -2008,3 +2008,5 @@ beauty = "Hairdresser"
 post = "Post office"
 pharmacy = "Pharmacy"
 bank = "Bank"
+# A direction sign: a town and how far it is.
+towards = "{town}  {km}"

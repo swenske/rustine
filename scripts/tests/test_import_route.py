@@ -351,6 +351,14 @@ class TheImporter(unittest.TestCase):
         self.assertIsNone(names["bench"])
         self.assertTrue(any("OpenStreetMap" in source for source in self.route["sources"]))
 
+    def test_the_signs_of_the_highway_code_near_the_road(self):
+        signs = self.route["road_signs"]
+        # The stop by the road, not the one up the side street; the school; where the limit falls to 30, not the 50
+        # a village has by itself.
+        self.assertEqual([s["kind"] for s in signs], ["limit", "school", "stop"])
+        self.assertEqual(signs[0]["number"], 30)
+        self.assertLess(abs(signs[0]["x"] + 20), 12)
+
     def test_the_small_things_of_a_village_once_each(self):
         pois = self.route["pois"]
         kinds = [poi["kind"] for poi in pois]

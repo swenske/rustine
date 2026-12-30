@@ -2009,3 +2009,5 @@ beauty = "Coiffure"
 post = "La Poste"
 pharmacy = "Pharmacie"
 bank = "Banque"
+# A direction sign: a town and how far it is.
+towards = "{town}  {km}"

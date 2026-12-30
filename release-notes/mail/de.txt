@@ -1,4 +1,3 @@
-🚗 Autos parken in den Buchten der Parkplätze.
-🏡 Postämter, Apotheken und Banken haben ihre Fassade.
-🏡 Läden an einer Straße neben der Strecke haben sie nun auch.
-🔧 Behoben: Gerundete Fassaden haben Fenster, auf jeder Etage.
+🚦 Schilder an den Straßen: Kurven, Zebrastreifen, Schwellen, Stopp, Vorfahrt achten, Einfahrt verboten.
+🚦 Tempolimits, Ampeln und Schulen, wo sie wirklich sind.
+🚦 An Kreuzungen Richtung und Entfernung des nächsten Dorfs.

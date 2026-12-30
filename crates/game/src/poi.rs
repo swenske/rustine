@@ -650,6 +650,85 @@ fn poi_sign(
     across.is_some_and(|at| road_sign(route, line, clear, &Sign { at, ..sign }, placed))
 }
 
+/// A sign of the highway code (`road_signs.rs`) where it goes: on the right
+/// of who it speaks to, beyond all that lies beside the road, a few metres
+/// either way where there is no room; or at its own spot, a step further
+/// out, or not at all.
+fn highway_sign(
+    route: &Route,
+    clear: &dyn Fn(Vec2) -> bool,
+    face: &crate::road_signs::Face,
+    spot: &crate::road_signs::Spot,
+    placed: &mut Placed,
+) -> bool {
+    use crate::road_signs::Spot;
+    let half = face.half();
+    let free = |spot: Vec2, looks: Vec2, placed: &Placed| {
+        let across = looks.perp() * half;
+        clear(spot)
+            && clear(spot + across)
+            && clear(spot - across)
+            && !placed
+                .signs
+                .iter()
+                .any(|(other, room)| other.distance(spot) < room + half + 0.4)
+    };
+    let found = match *spot {
+        Spot::At { at, looks, back } => {
+            // A little further back along its road.
+            [0.0f32, 1.0, 2.0, 3.0, 4.5, 6.0, 8.0]
+                .into_iter()
+                .map(|far| at + back * far)
+                .find(|at| free(*at, looks, placed))
+                .map(|at| (at, looks))
+        }
+        Spot::Beside { k, along } => {
+            let n = route.line.len() as isize;
+            let step = route.step().max(0.5);
+            // Back from what it says, rather than past it.
+            [0.0f32, 3.0, 6.0, -3.0, 10.0, 15.0]
+                .into_iter()
+                .find_map(|back| {
+                    let back = (back / step).round() as isize * if along { -1 } else { 1 };
+                    let k = k as isize + back;
+                    let k = if route.closed {
+                        k.rem_euclid(n)
+                    } else {
+                        k.clamp(0, n - 1)
+                    } as usize;
+                    if route.on_bridge(k) || route.in_tunnel(k) || route.on_greenway(k) {
+                        return None;
+                    }
+                    let runs = crate::route::heading(route, k);
+                    let ahead = if along { runs } else { -runs };
+                    let right = crate::life::right_of(ahead);
+                    let beside = route.beside(k);
+                    // On a street at the back of its pavement; else on the
+                    // verge.
+                    let taken = [
+                        beside.edge + route.shoulder_at(k),
+                        beside.walk.1,
+                        beside.park.map_or(0.0, |park| park.1),
+                    ]
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                    let looks = (-ahead - right * 0.12).normalize_or(-ahead);
+                    let p = Vec2::new(route.line[k][0], route.line[k][1]);
+                    let spot = p + right * (taken + 0.85 + half);
+                    free(spot, looks, placed).then_some((spot, looks))
+                })
+        }
+    };
+    let Some((spot, looks)) = found else {
+        return false;
+    };
+    placed.signs.push((spot, half));
+    let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
+    let words = face.draw(&mut placed.still, foot, facing(-looks));
+    placed.letterings.extend(words);
+    true
+}
+
 /// A bridge worth its name (`SIGNED_LONG_M` long or `SIGNED_HIGH_M` high):
 /// its name (else what it is: a viaduct, long and high, or a bridge), how
 /// long and how high, on a sign on the right a few metres before it.
@@ -867,6 +946,16 @@ fn falls_away(route: &Route, k: usize, right: bool) -> bool {
 /// ravine's side: for each, its first and last points of the line, and
 /// whether the road turns right in it.
 fn ravine_bends(route: &Route) -> Vec<(usize, usize, bool)> {
+    tight_bends(route)
+        .into_iter()
+        // Somewhere in it, its outside falls away.
+        .filter(|&(first, last, right)| (first..=last).any(|j| falls_away(route, j, right)))
+        .collect()
+}
+
+/// The tight bends of a road (`BEND_RADIUS_M`, `BEND_TURN`): from a point
+/// of it to another, and whether it turns right.
+pub fn tight_bends(route: &Route) -> Vec<(usize, usize, bool)> {
     let n = route.line.len();
     if n < 8 {
         return Vec::new();
@@ -913,10 +1002,7 @@ fn ravine_bends(route: &Route) -> Vec<(usize, usize, bool)> {
         {
             continue;
         }
-        // Somewhere in it, its outside falls away.
-        if (first..=last).any(|j| falls_away(route, j, right)) {
-            bends.push((first, last, right));
-        }
+        bends.push((first, last, right));
     }
     bends
 }
@@ -979,10 +1065,19 @@ pub fn place(route: &Route) -> Placed {
     let mut placed = Placed::default();
     let climbing = !climbs(route).is_empty();
     let bends = ravine_bends(route);
-    if route.pois.is_empty() && route.bridges.is_empty() && !climbing && bends.is_empty() {
+    // The signs of the highway code: they stand after those that say where
+    // one is.
+    let line = Line::of(route);
+    let highway = crate::road_signs::signs(route, &line, &tight_bends(route));
+    if route.pois.is_empty()
+        && route.bridges.is_empty()
+        && !climbing
+        && bends.is_empty()
+        && highway.is_empty()
+    {
         return placed;
     }
-    let (line, ways) = (Line::of(route), Ways::of(route));
+    let ways = Ways::of(route);
     let houses = Houses::of(&route.buildings);
     // Nothing of a way, a house or the water there.
     let aside = |p: Vec2| {
@@ -1211,6 +1306,21 @@ pub fn place(route: &Route) -> Placed {
         }
         placed.counts[0] += 1;
     }
+    let mut stand: std::collections::BTreeMap<&str, [usize; 2]> = Default::default();
+    for (face, spot) in &highway {
+        let stands = highway_sign(route, &sign_clear, face, spot, &mut placed);
+        placed.counts[0] += usize::from(stands);
+        let count = stand.entry(face.kind()).or_default();
+        count[0] += usize::from(stands);
+        count[1] += 1;
+    }
+    if !stand.is_empty() {
+        let said: Vec<String> = stand
+            .iter()
+            .map(|(kind, [stands, all])| format!("{stands} of {all} {kind}"))
+            .collect();
+        tracing::info!("signs of the highway code: {}", said.join(", "));
+    }
     placed.counts[2] = placed.terraces.len();
     placed
 }
@@ -1237,7 +1347,8 @@ mod tests {
         // wall) and its post box; the river's name before the bridge, the
         // side street's on its plate; the regional park's sign where the
         // road comes into it; the house dug into the hillside.
-        assert_eq!(placed.counts[0], 21);
+        // And the highway code's signs that find room among them.
+        assert_eq!(placed.counts[0], 21 + 5);
         // The café, the bakery, the hairdresser, the restaurant and the
         // post office face the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 6);
@@ -1429,7 +1540,8 @@ mod tests {
         // On level ground, a hairpin has none.
         let level = hairpin(0.0);
         assert!(ravine_bends(&level).is_empty());
-        assert_eq!(place(&level).counts[0], 0);
+        // (Only the sign that says it is coming.)
+        assert_eq!(place(&level).counts[0], 1);
         // Over a ravine, some along its outside where the ground falls
         // away, off the road, none on the inside.
         let ravine = hairpin(0.6);
@@ -1439,7 +1551,8 @@ mod tests {
         let placed = place(&ravine);
         assert!(placed.counts[0] >= 2, "{}", placed.counts[0]);
         let line = Line::of(&ravine);
-        for (spot, _) in &placed.signs {
+        // Its balises: the sign that says the bend is coming is before it.
+        for (spot, _) in placed.signs.iter().filter(|(spot, _)| spot.x > -50.0) {
             assert!(spot.x > 5.0, "{spot}");
             assert!(Vec2::new(spot.x, spot.y).distance(Vec2::new(0.0, -15.0)) > 15.0);
             let (d, k, _) = line.off(spot.x, spot.y).unwrap();
@@ -1560,6 +1673,8 @@ mod tests {
             said,
             [
                 "3",
+                // The limit OpenStreetMap says.
+                "30",
                 "52 m de long · 9 m de haut",
                 "Altitude 48 m",
                 "Col des Essais",

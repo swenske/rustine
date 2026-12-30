@@ -83,6 +83,7 @@ pub mod reports;
 pub mod ride;
 pub mod rider;
 pub mod riders;
+pub mod road_signs;
 pub mod roundabout;
 pub mod route;
 pub mod screenshot;

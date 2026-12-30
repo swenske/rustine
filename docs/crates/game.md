@@ -1498,6 +1498,19 @@ where the pavement leaves room
 beyond the strips beside the road (its people by day in fair weather,
 but in winter).
 
+`road_signs.rs` chooses and draws the signs of the highway code, which
+`poi.rs` stands after the others (`highway_sign`: on the right of who
+each speaks to, a few metres back where there is no room, none on a
+bridge, in a tunnel, on a greenway nor where the route is a track): from
+the ground itself, a crossing and a hump for both ways, a tight bend out
+of the villages, give way, no entry and one way where roads open onto
+the route's; from OpenStreetMap (`Route::road_signs`), the stops, the
+speed limits, the traffic lights and the schools. At a junction with a
+road of two lanes, which way the next town is and how far, and it is
+true: the roads are followed from there, piece after piece, to the first
+of `Route::places` they come to (`Network`). The log says how many of
+each found room.
+
 `wall.rs` puts up the walls: where one would stand on the pavement, the
 verge or where cars park, just beyond them, and beside another way it
 runs along (`Ways::intrusion`); open where a way goes through, stopped

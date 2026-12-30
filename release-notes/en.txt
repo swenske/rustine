@@ -1,3 +1,2 @@
-Cars parked in the bays of car parks.
-Post offices, pharmacies and banks have their fronts; so do shops in nearby streets.
-Fixed: curved façades without windows.
+Signs along the roads: bends, stops, speed limits, crossings, schools.
+At junctions, the way to the next village and how far it is.

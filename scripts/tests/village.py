@@ -608,6 +608,12 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         node(304, (-90, 7.0), {"highway": "bus_stop", "name": "Mairie", "shelter": "yes"}),
         node(305, (10, -6.0), {"emergency": "fire_hydrant"}),
         node(306, (-40, 6.5), {"amenity": "post_box"})]}))
+    # The highway code's: a stop where the side street comes in, one far from the road, a school, and the limit.
+    write("osm-signs.json", json.dumps({"elements": [
+        node(501, (-40, -9), {"highway": "stop"}), node(502, (-40, -90), {"highway": "stop"}),
+        node(503, (-85, 25), {"amenity": "school"}),
+        way(504, along_the_road(-180, -20), {"highway": "secondary", "maxspeed": "50"}),
+        way(505, along_the_road(-20, 180), {"highway": "secondary", "maxspeed": "30"})]}))
     # The weather there: two stations of Météo-France, the nearer one's sheet without its rain (as some are), the
     # other's whole, 300 m higher than the village (its temperatures come down by 6.5 °C a kilometre).
     os.makedirs(os.path.join(cache, "meteo"), exist_ok=True)

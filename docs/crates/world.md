@@ -355,6 +355,13 @@ hour, drawn again every tenth of a minute, crates/godot's `clocks.rs`;
 their faces lit at night, a warm white, `DIAL_LIT`) and an iron cross
 on its spire.
 
+The signs of the highway code OpenStreetMap knows go in `road_signs`: the
+stops and the give ways within 25 m of the road, the traffic lights on
+it, the schools within 60 m, and where the limit of the road the route
+follows changes for a hundred metres (not the one a town, or the
+country, has by itself). `places`, which files always had, are read for
+the directions.
+
 `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
 (the slope goes to the physics). What the menus show of a route is its
 `Overview` (`Route::overview` reads the road and passes the rest over:
