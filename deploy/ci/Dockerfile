@@ -60,7 +60,7 @@ RUN curl -fsSLo gradle.zip "https://services.gradle.org/distributions/gradle-${G
  && mv "gradle-${GRADLE_VERSION}" gradle \
  && rm gradle.zip
 
-FROM rust:1.100.1-trixie
+FROM rust:1.101.0-trixie
 
 # cargo-xwin builds for Microsoft's toolchain from Linux, cargo-ndk for
 # Android with Google's NDK; cargo-about lists the licences of what the
