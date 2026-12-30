@@ -255,6 +255,14 @@ impl Building {
             root.add_child(&node);
             neon
         });
+        // The shops' panes, clear.
+        let clear = crate::mesh::clear_glass();
+        for tile in &world.panes {
+            let mut node = instance(tile, &clear);
+            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            root.add_child(&node);
+            squares.push(node);
+        }
         // The water, shining.
         let water = crate::mesh::water();
         for tile in &world.water {

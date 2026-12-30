@@ -1993,3 +1993,16 @@ tagline = "Le home trainer, en plus joli."
 hello = "Bonjour {name}"
 hello_alone = "Bonjour"
 preparing = "Le vélodrome se prépare…"
+
+# What the front of a shop with no name says it is.
+[shop]
+bakery = "Boulangerie"
+cafe = "Café"
+bar = "Bar"
+restaurant = "Restaurant"
+grocery = "Épicerie"
+butcher = "Boucherie"
+flowers = "Fleuriste"
+books = "Librairie"
+fashion = "Mode"
+beauty = "Coiffure"

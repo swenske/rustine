@@ -1355,6 +1355,9 @@ drawn as water. `outbuilding.rs` gives the barns, the sheds and the
 garages near the road what is in their walls (they were blind): a
 garage's door or a barn's gate on the wall towards the road, a loft's
 shutter, small windows, one at least on any wall that is not short.
+`fittings.rs` hangs on the houses near it their gutters and the pipe down
+from one, and stands their bins at the foot of one in five, off the road;
+a door has its letter box.
 
 `railway.rs` lays a
 railway on a profile of its own, with no bump in it: the ground's
@@ -1468,14 +1471,22 @@ on a climb (`climbs`: 3 km and 120 m at 3 % at least), a cyclist's
 milestone a kilometre apart before its top, on the right: the col's
 name when its sign stands there, how far the summit is, how steep the
 next kilometre and how high this one; a café, a restaurant, a bar,
-a bakery or a shop on the route's street has its front on the wall of
-its house that faces the road (an awning over the pavement, never over
-the road; its name on a board, `Lettering`, written by the game
-shell; under it, its window and its door, and what shows its trade,
-`shop_window`: a bakery's loaves, a curtain and a slate on the pavement
-for what serves, a grocer's crates and a florist's buckets out on the
-pavement where there is room, a boutique's figures, a butcher's, a
-bookshop's, a hairdresser's window), and one that serves a terrace
+a bakery or a shop on the route's street has its front in the wall of
+its house that faces the road (`shop.rs`: `fronts` says where each is,
+clear of the others of its house, up to three steps over the pavement
+where the ground rises behind the wall): a frame of painted wood, its
+name on the fascia (`Lettering`, written by the game shell), else what
+it is (`shop.*` in the catalogues), an awning over some, over the
+pavement, never over the road. The wall is open behind its panes
+(`Hole`: `route::wall_beside` leaves it, and no window of the house is
+there), onto a room as deep as the house and the ground allow, laid out
+for its trade (`room`): its counter, its shelves, its tables, whoever
+serves. The rooms are drawn as the churches' glass is, by day as all
+else and from the evening under their own lamps (`World::stained`,
+`stained_lit`), the panes apart, clear (`World::panes`). The ground is
+paved from it to the pavement before it (`forecourt`); on it, a slate
+for what serves, a grocer's crates and a florist's buckets where there
+is room; and one that serves a terrace
 where the pavement leaves room
 beyond the strips beside the road (its people by day in fair weather,
 but in winter).

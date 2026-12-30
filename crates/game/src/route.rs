@@ -24,6 +24,7 @@ use crate::geometry::{FlatMesh, mix, rgb, shining};
 use crate::night::Nightscape;
 use crate::prepare::Step;
 use crate::season::{Look, Season};
+use crate::shop::Hole;
 use crate::solids::Solids;
 
 /// Where a rider starts across the road, metres from its left edge: at
@@ -277,7 +278,7 @@ impl Corridor {
 
     /// The distance from `p` to the road's middle line; `f32::MAX`
     /// further away than a square.
-    fn distance(&self, p: Vec2) -> f32 {
+    pub(crate) fn distance(&self, p: Vec2) -> f32 {
         let (i, j) = Self::square(p);
         let mut nearest = f32::MAX;
         for di in -1..=1 {
@@ -317,7 +318,7 @@ impl Corridor {
 
     /// Whether `p` is on the road or its shoulders, or within `margin`
     /// of them.
-    fn covers(&self, p: Vec2, margin: f32) -> bool {
+    pub(crate) fn covers(&self, p: Vec2, margin: f32) -> bool {
         self.distance(p) < ROAD_HALF_WIDTH + SHOULDER_M + margin
     }
 
@@ -4886,6 +4887,34 @@ pub fn openings_in(
     facade: &Facade,
     ground: Option<Ground<'_>>,
 ) {
+    openings_beside(m, from, to, tall, out, kind, n, facade, ground, &[]);
+}
+
+/// The same, but for what the fronts of its shops take of the wall
+/// (`holes`, `shop.rs`).
+#[allow(clippy::too_many_arguments)]
+fn openings_beside(
+    m: &mut FlatMesh,
+    from: Vec3,
+    to: Vec3,
+    tall: f32,
+    out: Vec3,
+    kind: u8,
+    n: u32,
+    facade: &Facade,
+    ground: Option<Ground<'_>>,
+    holes: &[Hole],
+) {
+    let fronts = on_the_wall(holes, Vec2::new(from.x, from.z), Vec2::new(to.x, to.z));
+    // Whether a front is where an opening `width` wide would be, its foot
+    // `foot` over the wall's.
+    let by_a_shop = |centre: f32, foot: f32, width: f32| {
+        fronts.iter().any(|(s0, s1, hole)| {
+            centre + width / 2.0 + 0.3 > *s0
+                && centre - width / 2.0 - 0.3 < *s1
+                && from.y + foot - 0.15 < hole.sign
+        })
+    };
     let length = from.distance(to);
     let along = (to - from) / length.max(1e-3);
     let (glass, door) = (rgb(GLASS), rgb(0x6b4a34));
@@ -4968,12 +4997,23 @@ pub fn openings_in(
                 continue;
             }
             if level == 0 && door_at == Some(column) {
+                if by_a_shop(centre, 0.4, 1.0) {
+                    continue;
+                }
                 if !above(centre, 0.4 + DOOR_UNDER_M, 1.0) {
                     pane(m, centre, 0.4, 1.0, door_high, door);
+                    // Its letter box, on the wall beside it.
+                    if ground.is_some() && length > 3.0 {
+                        let at = from + along * (centre + 0.82) + out * 0.08 + Vec3::Y * 1.6;
+                        let turn = Quat::from_rotation_y((-along.z).atan2(along.x));
+                        let colors = [0x3f5a4a, 0xd8d5cf, 0x6e2f35, 0x4a5560];
+                        let paint = colors[(chance(n, 93) * 4.0) as usize % 4];
+                        m.cuboid(at, Vec3::new(0.15, 0.17, 0.07), turn, rgb(paint));
+                    }
                 }
                 continue;
             }
-            if above(centre, foot - ABOVE_GROUND_M, width) {
+            if above(centre, foot - ABOVE_GROUND_M, width) || by_a_shop(centre, foot, width + 0.8) {
                 continue;
             }
             if let Some(frame) = facade.dressing.filter(|_| !church) {
@@ -5556,6 +5596,72 @@ pub fn building(
     close: bool,
     climate: Climate,
 ) -> Option<Vec3> {
+    building_with(m, g, road, b, n, close, climate, &[])
+}
+
+/// The fronts on a wall from `a` to `b`: how far along it each starts and
+/// ends, in order.
+fn on_the_wall(holes: &[Hole], a: Vec2, b: Vec2) -> Vec<(f32, f32, Hole)> {
+    let along = (b - a).normalize_or(Vec2::X);
+    let mut on: Vec<(f32, f32, Hole)> = holes
+        .iter()
+        .filter(|hole| to_segment(hole.a, a, b) < 0.1 && to_segment(hole.b, a, b) < 0.1)
+        .map(|hole| {
+            let (s0, s1) = ((hole.a - a).dot(along), (hole.b - a).dot(along));
+            (s0.min(s1), s0.max(s1), *hole)
+        })
+        .collect();
+    on.sort_by(|x, y| x.0.total_cmp(&y.0));
+    on
+}
+
+/// A wall from `a` to `b`, between two heights, open where a shop's front
+/// is.
+fn wall_beside(
+    m: &mut FlatMesh,
+    [a, b]: [Vec2; 2],
+    [low, high]: [f32; 2],
+    out: Vec3,
+    color: [f32; 4],
+    holes: &[Hole],
+) {
+    let along = (b - a).normalize_or(Vec2::X);
+    let length = a.distance(b);
+    let mut piece = |s0: f32, s1: f32, y0: f32, y1: f32| {
+        if s1 - s0 < 1e-3 || y1 - y0 < 1e-3 {
+            return;
+        }
+        let at = |s: f32, y: f32| {
+            let p = a + along * s;
+            Vec3::new(p.x, y, p.y)
+        };
+        m.quad_facing(at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), out, color);
+    };
+    let mut from = 0.0;
+    for (s0, s1, hole) in on_the_wall(holes, a, b) {
+        if !hole.open {
+            continue;
+        }
+        piece(from, s0, low, high);
+        piece(s0, s1, low, hole.bottom.min(high));
+        piece(s0, s1, hole.top.max(low), high);
+        from = s1;
+    }
+    piece(from, length, low, high);
+}
+
+/// The same building, the fronts of its shops in its walls (`holes`).
+#[allow(clippy::too_many_arguments)]
+fn building_with(
+    m: &mut FlatMesh,
+    g: &Grid,
+    road: &Corridor,
+    b: &Building,
+    n: u32,
+    close: bool,
+    climate: Climate,
+    holes: &[Hole],
+) -> Option<Vec3> {
     let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
     if outline.len() < 3 {
         return None;
@@ -5669,7 +5775,8 @@ pub fn building(
     let windows = close && !matches!(b.0, Building::BARN | Building::SHED | Building::GREENHOUSE);
     // A barn's or a shed's walls near the road, for what is in them.
     let mut blind: Option<Vec<crate::outbuilding::Wall>> =
-        (close && matches!(b.0, Building::BARN | Building::SHED)).then(Vec::new);
+        (close && holes.is_empty() && matches!(b.0, Building::BARN | Building::SHED))
+            .then(Vec::new);
     let heights = outline.iter().map(|c| g.height(c.x, c.y));
     let lowest = heights.clone().fold(f32::MAX, f32::min);
     let middle = middle_of(&outline);
@@ -5728,14 +5835,7 @@ pub fn building(
                 walls,
                 0.92 + 0.08 * out.dot(Vec3::new(-0.6, 0.0, 0.5)).abs(),
             );
-            m.quad_facing(
-                flat(a, ground),
-                flat(c, ground),
-                flat(c, eaves),
-                flat(a, eaves),
-                out,
-                wall,
-            );
+            wall_beside(m, [a, c], [ground, eaves], out, wall, holes);
             if let Some(blind) = &mut blind {
                 let (from, to) = (flat(a, ground + lift), flat(c, ground + lift));
                 blind.push(crate::outbuilding::Wall {
@@ -5746,7 +5846,7 @@ pub fn building(
                 });
             }
             if windows {
-                openings_in(
+                openings_beside(
                     m,
                     flat(a, ground + lift),
                     flat(c, ground + lift),
@@ -5756,6 +5856,7 @@ pub fn building(
                     n + k as u32,
                     &facade,
                     Some(&ground_of(g, road)),
+                    holes,
                 );
             }
         }
@@ -5851,10 +5952,17 @@ pub fn building(
         let l = (k + 1) % 4;
         // A wall in the shade of its own house is a little darker.
         let wall = brighten(walls, if k % 2 == 0 { 1.0 } else { 0.93 });
-        face(m, low[k], low[l], high[l], high[k], inside, wall);
         let out = ((low[k] + low[l]) / 2.0 - inside)
             .with_y(0.0)
             .normalize_or(Vec3::X);
+        wall_beside(
+            m,
+            [corners[k], corners[l]],
+            [ground, eaves],
+            out,
+            wall,
+            holes,
+        );
         if let Some(blind) = &mut blind {
             let (from, to) = (low[k] + Vec3::Y * lift, low[l] + Vec3::Y * lift);
             blind.push(crate::outbuilding::Wall {
@@ -5865,7 +5973,7 @@ pub fn building(
             });
         }
         if windows {
-            openings_in(
+            openings_beside(
                 m,
                 low[k] + Vec3::Y * lift,
                 low[l] + Vec3::Y * lift,
@@ -5875,6 +5983,7 @@ pub fn building(
                 n + k as u32,
                 &facade,
                 Some(&ground_of(g, road)),
+                holes,
             );
         }
     }
@@ -5929,6 +6038,9 @@ pub fn building(
     } else {
         m.tri_outward(high[0], high[3], ridge[0], inside, walls);
         m.tri_outward(high[1], high[2], ridge[1], inside, walls);
+    }
+    if windows && b.0 == Building::HOUSE && holes.is_empty() {
+        crate::fittings::fit(m, g, road, &corners, eaves, n);
     }
     // A chimney on an older house near the road.
     if windows && styled && b.0 == Building::HOUSE && style.year > 0 && style.year < 1975 {
@@ -6220,9 +6332,14 @@ pub fn houses(route: &Route) -> (FlatMesh, Vec<Vec3>) {
     let road = Corridor::of(route);
     let mut m = FlatMesh::new();
     let mut chimneys = Vec::new();
+    // The fronts of the shops, by house.
+    let mut holes: HashMap<usize, Vec<Hole>> = HashMap::new();
+    for front in crate::shop::fronts(route) {
+        holes.entry(front.house).or_default().push(front.hole());
+    }
     for (n, b) in route.buildings.iter().enumerate() {
         let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
-        chimneys.extend(building(
+        chimneys.extend(building_with(
             &mut m,
             &route.grid,
             &road,
@@ -6230,6 +6347,7 @@ pub fn houses(route: &Route) -> (FlatMesh, Vec<Vec3>) {
             n as u32 * 7,
             close,
             route.climate,
+            holes.get(&n).map_or(&[], Vec::as_slice),
         ));
     }
     (m, chimneys)
@@ -7448,6 +7566,9 @@ pub struct World {
     /// The same squares, in the colours they glow in from the evening,
     /// lit from behind (`lit_from_behind`): drawn instead.
     pub stained_lit: Vec<FlatMesh>,
+    /// The panes of the shops, by squares: clear, what is behind them seen
+    /// through a little of the sky.
+    pub panes: Vec<FlatMesh>,
     /// Where the night's lights go (`night.rs`).
     pub nightscape: Nightscape,
     /// The tops of the chimneys, which smoke now and then (`smoke.rs`).
@@ -7509,7 +7630,11 @@ impl World {
         // which hid their lead and the hours' marks).
         let mut stained = houses.take_upright(&STAINED.map(rgb));
         stained.append(landmarks.take_upright(&[rgb(crate::steeple::DIAL)]));
-        let stained_lit = stained.repainted(lit_from_behind);
+        let mut stained_lit = stained.repainted(lit_from_behind);
+        // The shops' rooms, the same way: by day, and lit from the evening.
+        let shops = crate::shop::rooms(route);
+        stained.append(shops.rooms);
+        stained_lit.append(shops.rooms_lit);
         let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
         said(Step::StreetLamps);
         let (lamp_posts, lamp_heads, mut lamp_lights) = street_lamps(route);
@@ -7518,6 +7643,7 @@ impl World {
         for (windows, from) in [(&lit, EVENING), (&late, LATE)] {
             window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
         }
+        window_lights.extend(shops.lights.into_iter().map(|at| (at, EVENING)));
         said(Step::Ground);
         let (ground, mut water) = terrain_parts(route, slabs, look);
         // A canal on its bridge: its water is water too.
@@ -7663,6 +7789,7 @@ impl World {
             glowing,
             stained,
             stained_lit,
+            panes: shops.panes.tiles(TILE_M),
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,
@@ -10136,8 +10263,13 @@ pub mod tests {
         assert_eq!(world.stained.len(), world.stained_lit.len());
         let night = colors(&world.stained_lit);
         assert_eq!(day.len(), night.len());
+        // (The shops' rooms are drawn the same way, under lamps of their
+        // own.)
+        let dial = rgb(crate::steeple::DIAL);
         for (by_day, at_night) in day.iter().zip(&night) {
-            assert_eq!(*at_night, lit_from_behind(*by_day));
+            if glass.contains(by_day) || *by_day == dial {
+                assert_eq!(*at_night, lit_from_behind(*by_day));
+            }
         }
         let (dial, lit) = (rgb(crate::steeple::DIAL), rgb(crate::steeple::DIAL_LIT));
         assert_eq!(lit_from_behind(dial), lit);

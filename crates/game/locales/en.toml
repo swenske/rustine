@@ -1992,3 +1992,16 @@ tagline = "Indoor cycling, only prettier."
 hello = "Hello {name}"
 hello_alone = "Hello"
 preparing = "The velodrome is getting ready…"
+
+# What the front of a shop with no name says it is.
+[shop]
+bakery = "Bakery"
+cafe = "Café"
+bar = "Bar"
+restaurant = "Restaurant"
+grocery = "Grocer's"
+butcher = "Butcher's"
+flowers = "Florist"
+books = "Bookshop"
+fashion = "Fashion"
+beauty = "Hairdresser"

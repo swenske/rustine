@@ -253,6 +253,16 @@ pub fn glowing(albedo: [f32; 4], glow: [f32; 3]) -> (Gd<StandardMaterial3D>, f32
     (material, strongest)
 }
 
+/// A shop's pane: clear, with a little of its colour and of the sky in it.
+pub fn clear_glass() -> Gd<StandardMaterial3D> {
+    let mut material = StandardMaterial3D::new_gd();
+    material.set_transparency(godot::classes::base_material_3d::Transparency::ALPHA);
+    material.set_albedo(crate::convert::srgb([0.62, 0.72, 0.76, 0.12]));
+    material.set_roughness(0.06);
+    material.set_specular(0.7);
+    material
+}
+
 /// How much brighter than their colours stained glass and clock faces
 /// lit from behind are, before the camera's dimming: brighter, the
 /// tone mapping washes the glass's deep colours out to pastels.

@@ -1992,3 +1992,16 @@ tagline = "Rollentraining, nur schöner."
 hello = "Hallo {name}"
 hello_alone = "Hallo"
 preparing = "Das Velodrom wird vorbereitet…"
+
+# What the front of a shop with no name says it is.
+[shop]
+bakery = "Bäckerei"
+cafe = "Café"
+bar = "Bar"
+restaurant = "Restaurant"
+grocery = "Lebensmittel"
+butcher = "Metzgerei"
+flowers = "Blumen"
+books = "Buchhandlung"
+fashion = "Mode"
+beauty = "Friseur"

@@ -596,11 +596,27 @@ pub fn car_parks(route: &Route) -> FlatMesh {
             g,
             level: route.level_of(n),
         };
+        let (low, high) = outline.iter().fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(low, high), p| (low.min(*p), high.max(*p)),
+        );
+        // A way none of whose box is near its own runs neither in it nor
+        // along it: all of a town's, walked metre by metre for each car
+        // park, took seconds.
+        let by = |way: &Way| {
+            let more = Vec2::splat(way.width / 2.0 + 2.0);
+            let (from, to) = way.points.iter().fold(
+                (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+                |(from, to), p| (from.min(Vec2::from(*p)), to.max(Vec2::from(*p))),
+            );
+            from.cmple(high + more).all() && to.cmpge(low - more).all()
+        };
         // Its aisles: the ways of the data that run in it or along it, and
         // a track that goes through it, drawn only outside (`Paved`).
         let aisles: Vec<(Vec<Vec2>, f32)> = route
             .ways
             .iter()
+            .filter(|way| (way.parking || way.kind == Way::TRACK) && by(way))
             .filter(|way| {
                 (way.parking && way.runs_by(ring))
                     || (way.kind == Way::TRACK && runs_in(&outline, way))
@@ -621,7 +637,7 @@ pub fn car_parks(route: &Route) -> FlatMesh {
                 || ways.within(p.x, p.y, |way| {
                     matches!(way.kind, Way::ROAD | Way::MOTORWAY).then_some(
                         way.width / 2.0
-                            + if way.street && !way.parking {
+                            + if crate::route::paved_beside(way) && !way.parking {
                                 crate::route::WAY_PAVEMENT_M - 0.15
                             } else {
                                 -0.1
@@ -644,10 +660,6 @@ pub fn car_parks(route: &Route) -> FlatMesh {
         }
         // The houses that may touch it: all of a town's, looked at for
         // every bay, took tens of seconds.
-        let (low, high) = outline.iter().fold(
-            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
-            |(low, high), p| (low.min(*p), high.max(*p)),
-        );
         let (low, high) = (low - Vec2::splat(1.0), high + Vec2::splat(1.0));
         let houses: Vec<&[[f32; 2]]> = route
             .buildings
