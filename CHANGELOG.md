@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.105.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.104.0...v0.105.0) (2026-12-30)
+
+### Features
+
+* cars in the bays, and the fronts of post offices and side streets ([084b8de](https://gitlab.sw-servers.net/swenske/rustine/commit/084b8de8eedb32b2013b0e6874c18375d2263426)), references [#44](https://gitlab.sw-servers.net/swenske/rustine/issues/44)
+
 ## [0.104.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.103.1...v0.104.0) (2026-12-30)
 
 ### Features
